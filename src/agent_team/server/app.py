@@ -16,7 +16,10 @@ from agent_team.llm import get_active_model, set_active_model
 from agent_team.llm.registry import (
     get_provider, set_provider, get_active_provider_name, list_providers,
 )
-from agent_team.server.models import AskMode, AskRequest, AskResponse
+from agent_team.server.models import (
+    AskMode, AskRequest, AskResponse,
+    ChatRequest, ChatResponse,
+)
 from agent_team.agents.definitions import AgentMode
 from agent_team.plans.storage import save_plan_markdown
 from agent_team.security.validator import validate_plan_input, ValidationError
@@ -166,6 +169,139 @@ async def ask(request: AskRequest):
         plan_file_path=str(plan_path),
         phase_outputs=phase_outputs,
         file_changes=file_changes,
+    )
+
+
+_MCP_REGISTRY = None
+_MCP_READY = False
+
+
+async def _get_mcp_registry():
+    """Lazy singleton MCPRegistry used by /chat. Avoids reconnecting per request.
+
+    Covers every enabled MCP server (tavily, local-db, …), not just web
+    search — connect_all() has always been broad; only the previous name
+    was narrow.
+    """
+    global _MCP_REGISTRY, _MCP_READY
+    if _MCP_READY:
+        return _MCP_REGISTRY
+    try:
+        from agent_team.mcp.registry import MCPRegistry
+        reg = MCPRegistry()
+        await reg.connect_all()
+        _MCP_REGISTRY = reg
+    except Exception:
+        _MCP_REGISTRY = None
+    _MCP_READY = True
+    return _MCP_REGISTRY
+
+
+def _last_user_message(messages: list[dict]) -> str:
+    for msg in reversed(messages):
+        if msg.get("role") == "user":
+            return (msg.get("content") or "").strip()
+    return ""
+
+
+async def _fetch_web_context(query: str) -> str | None:
+    """Run a Tavily search and return formatted context, or None on failure."""
+    if not query:
+        return None
+    registry = await _get_mcp_registry()
+    if registry is None:
+        return None
+    try:
+        result = await registry.call_tool_by_name("tavily_search", {"query": query})
+    except Exception:
+        return None
+    if result.is_error or not result.content:
+        return None
+    return result.content.strip()
+
+
+_WEB_HINT_FALLBACK = (
+    "\n\nThis is a factual question. If the answer depends on "
+    "current/latest information (versions, releases, news, prices), "
+    "say 'As of my training data …' and recommend the user verify "
+    "with the official source."
+)
+
+
+@app.post("/chat", response_model=ChatResponse)
+async def chat(req: ChatRequest):
+    """Non-streaming LLM call routed through the backend's active provider.
+
+    Used by the CLI so provider state lives in exactly one place. When
+    ``needs_web`` is set and Tavily is configured, a web search runs first
+    and the results are injected into the system prompt; otherwise we fall
+    back to a "As of my training data…" prompt hint so the model stops
+    inventing current facts.
+
+    Connected MCP tools (tavily, local-db, …) are advertised to the model
+    so it can emit TOOL_CALL blocks. Those blocks are executed in a
+    bounded loop (MAX_TOOL_ROUNDS) and the results are fed back for a
+    follow-up turn before the final answer is returned.
+    """
+    from agent_team.llm import call_llm
+    from agent_team.mcp.tool_executor import execute_tool_calls
+    from agent_team.config import MAX_TOOL_ROUNDS, MAX_CONTEXT_TOKENS
+
+    system_prompt = req.system_prompt
+    if req.needs_web:
+        query = _last_user_message(req.messages)
+        web_context = await _fetch_web_context(query)
+        if web_context:
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                f"Web search results for: {query!r}\n"
+                f"---\n{web_context}\n---\n"
+                "Ground your answer in these results. Cite sources inline "
+                "(e.g., [source: <url>])."
+            )
+        else:
+            system_prompt = f"{system_prompt}{_WEB_HINT_FALLBACK}"
+
+    registry = await _get_mcp_registry()
+    tools_prompt = registry.format_tools_prompt() if registry else ""
+    if tools_prompt:
+        system_prompt = f"{system_prompt}\n\n{tools_prompt}"
+
+    messages = list(req.messages)  # we'll append across rounds
+    tool_round = 0
+    while True:
+        text = await call_llm(
+            system_prompt=system_prompt,
+            messages=messages,
+            temperature=req.temperature,
+            model_override=req.model_override,
+        )
+        if not registry or "TOOL_CALL:" not in text:
+            break
+        tool_round += 1
+        if tool_round > MAX_TOOL_ROUNDS:
+            break
+        try:
+            updated_text, exec_log = await execute_tool_calls(text, registry)
+        except Exception:
+            break
+        if not exec_log:
+            break
+        text = updated_text
+        messages.append({"role": "assistant", "content": text})
+        messages.append({"role": "user", "content": (
+            "Tool results are embedded above as TOOL_RESULT blocks. "
+            "Review the results and continue. "
+            "Make additional tool calls if needed, or provide your final answer."
+        )})
+        total_tokens = sum(len(m.get("content", "")) // 4 for m in messages)
+        if total_tokens > MAX_CONTEXT_TOKENS:
+            break
+
+    return ChatResponse(
+        response=text,
+        provider=get_active_provider_name(),
+        model=get_active_model(),
     )
 
 

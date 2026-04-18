@@ -223,6 +223,9 @@ class GraphExecutor:
         node.status = NodeStatus.RUNNING
 
         try:
+            if node.config.stage == "planner" and hasattr(self.team, "_discover_library_references"):
+                await self.team._discover_library_references()
+
             if node.config.is_synthesis:
                 output = await self._run_synthesis_node(node)
             else:

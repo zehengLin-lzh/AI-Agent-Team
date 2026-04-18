@@ -2,6 +2,102 @@
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **`/llm` provider switch now applies to chat/query replies.** The CLI
+  process used to keep its own `_active_provider` module global, so
+  `/llm ollama` only switched the backend subprocess and in-CLI `call_llm`
+  paths kept hitting the old provider (reproduced: switch to ollama, type
+  `hi`, get a 429 from `openrouter.ai`). All four in-CLI LLM call sites
+  (`_direct_reply`, `classify_intent` slow-path, `/learn-this`,
+  auto-feedback) now route through a new backend endpoint so provider
+  state lives in exactly one place.
+- **Timeliness questions (e.g., "latest version of X") now actually
+  search the web.** Previously the intent router correctly set
+  `needs_web=True` but `_direct_reply` only appended a prompt hint
+  telling the model to say "As of my training data…", never running a
+  search. QUERY replies with `needs_web=True` now call Tavily via MCP
+  on the backend and inject the results into the system prompt; without
+  Tavily configured, the old prompt-hint fallback kicks in.
+- **MCP tools (local-db, …) are now reachable from CLI chat.** Asking
+  "what tables do I have on my local database" used to return a generic
+  `SHOW TABLES` SQL snippet because `/chat` never advertised tools or
+  executed TOOL_CALL blocks. The handler now injects
+  `MCPRegistry.format_tools_prompt()` and runs the same tool-call →
+  tool-result loop used by the agent pipeline (capped at
+  `MAX_TOOL_ROUNDS=3`), so the model can discover the schema and answer
+  from real data.
+- **Anti-hallucination guardrails tightened around MCP tool use.**
+  Verified a real failure where PLANNER ("Atlas") wrote
+  `SELECT * FROM pip_packages` and prescribed `db_query` to verify pip
+  installs — two classes of hallucination the previous rules didn't
+  cover. `format_tools_prompt()` (`mcp/registry.py`) now includes two
+  concrete anti-patterns: **tool-domain mismatch** (don't use a DB tool
+  for non-DB facts; prescribe a shell step instead) and **fabricating
+  schema** (no SQL before list/describe). PLANNER's anti-hallucination
+  block (`agents/definitions.py`) gains matching rules 6 and 7.
+- **Root-cause fix for PLANNER emitting stale external-library
+  identifiers.** The same Atlas run also produced three
+  training-data-era hallucinations the surface rules couldn't catch:
+  `airflow.providers.google.common.hooks.secret_manager.SecretManagerHook`
+  (wrong — real path is `...google.cloud.hooks.secret_manager.GoogleCloudSecretManagerHook`),
+  `@apply_defaults` (removed in Airflow 2.1), and a non-existent
+  `google_secret_manager` connection type. Root cause: PLANNER is a
+  one-shot generator with no structural requirement to verify specific
+  names, so it ships memorised-but-wrong identifiers when the tool-use
+  loop never fires. Two layers now close that gap:
+    - **Pre-PLANNER library discovery** (`agents/library_extractor.py` +
+      `runner.py:_discover_library_references`). Before PLANNER runs,
+      the runner extracts candidate refs (dotted imports, `from X
+      import Y`, allowlisted framework keywords) from the task and
+      THINKER output, runs `tavily_search` on each, and injects
+      sanitized snippets as `VERIFIED_REFERENCES` in PLANNER's context.
+      No-ops when Tavily isn't connected or no refs surface — safe for
+      DB-only and conversational tasks.
+    - **Cite-or-tag enforcement.** New PLANNER rule 8 (`definitions.py`)
+      requires every concrete external identifier to carry either
+      `[source: tavily_search]` (citing a TOOL_CALL result or the
+      `VERIFIED REFERENCE MATERIAL` block) or `[UNVERIFIED]`. REVIEWER
+      gains a mandatory UNVERIFIED check that blocks plans with
+      `[UNVERIFIED]` tags in implementation-critical locations and
+      instructs the next-round `TOOL_CALL` to resolve them.
+    - `format_tools_prompt()` also gets a "when to use each tool class"
+      mini-table so the model has a clearer prior (library/API →
+      web-search, schema → DB list/describe, filesystem/packages →
+      shell step for EXECUTOR).
+    - **Discovery hook wired into the Task-Graph execution path**
+      (`task_graph.py:GraphExecutor._execute_node`). The hook in
+      `runner._run_legacy_pipeline` only fired when `USE_TASK_GRAPH=False`
+      (legacy loop); with the default Task-Graph path
+      `_discover_library_references` never ran and `VERIFIED_REFERENCES`
+      stayed empty. The graph executor now calls it before any `planner`
+      stage node, matching the legacy behavior.
+    - End-to-end verified against the original Atlas task with
+      `anthropic/claude-sonnet-4`: 0× `common.hooks`, 0× `@apply_defaults`,
+      0× `google_secret_manager`, 54× correct `GoogleCloudSecretManagerHook`,
+      19× real `google_cloud_default` connection, 25× `[source: …]` inline
+      citations, 7× `[UNVERIFIED]` tags on items Tavily didn't cover.
+
+### Added
+
+- `POST /chat` backend endpoint (`server/app.py`) — non-streaming LLM call
+  using the backend's active provider. Request: `{system_prompt, messages,
+  temperature, model_override?, needs_web?}`; response: `{response,
+  provider, model}`. When `needs_web=true`, the handler runs a Tavily
+  search on the last user message and prepends results to the system
+  prompt before calling the LLM. A lazy module-scope singleton
+  (`_get_mcp_registry`) holds the connected MCP servers across requests
+  so the process doesn't re-fork subprocesses per `/chat` call — it
+  covers every enabled MCP (tavily, local-db, …), not just Tavily.
+- `cli/backend_client.py` — thin HTTP client (`remote_call_llm`) used by
+  every CLI-side LLM call site; raises `BackendUnavailable` when the
+  backend is unreachable (no in-process fallback). Now accepts
+  `needs_web` pass-through.
+
+---
+
 ## v8.0.0 — General Availability (2026-04-17)
 
 Rolls up the v8.0 alpha series (Phases 1-3 — EventEmitter, Task Graph,
