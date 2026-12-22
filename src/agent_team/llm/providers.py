@@ -372,17 +372,20 @@ class OpenRouterProvider(OpenAICompatProvider):
     name = "openrouter"
     api_base = "https://openrouter.ai/api/v1"
     key_provider = "openrouter"
-    default_model = "nvidia/nemotron-3-super-120b-a12b:free"
+    default_model = "nvidia/nemotron-3.5-lightning:free"
     max_tokens = 4096
     models = [
-        # Free tier models (verified available April 2026)
-        "nvidia/nemotron-3-super-120b-a12b:free",
-        "meta-llama/llama-3.3-70b-instruct:free",
+        # Free tier models (verified listed by OpenRouter 2026-12-22).
+        # The order is also the fallback order when one is rate limited
+        # or retired. Free models come and go: check
+        # https://openrouter.ai/models?q=free when these stop working.
+        "nvidia/nemotron-3.5-lightning:free",
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "nvidia/nemotron-3.5-super-vl:free",
+        "recursive/flint-v1.1:free",
         "google/gemma-4-31b-it:free",
-        "qwen/qwen3-coder:free",
-        "nousresearch/hermes-3-llama-3.1-405b:free",
         # Paid models (use your credits)
-        "anthropic/claude-sonnet-4",
+        "anthropic/claude-sonnet-5.6",
         "openai/gpt-4o",
         "google/gemini-2.5-pro-preview",
     ]

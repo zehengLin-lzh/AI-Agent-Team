@@ -12,7 +12,10 @@ EMBEDDING_MODEL = "nomic-embed-text"
 
 PROVIDER_MODELS = {
     "ollama": {"fast": "qwen2.5-coder:7b", "reasoning": "qwen3:14b"},
-    "openrouter": {"fast": "qwen/qwen3-coder:free", "reasoning": "google/gemma-4-31b-it:free"},
+    "openrouter": {
+        "fast": "nvidia/nemotron-3.5-lightning:free",
+        "reasoning": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    },
 }
 
 def _detect_provider() -> str:

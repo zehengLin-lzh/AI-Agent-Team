@@ -44,6 +44,26 @@
 
 ### Fixed
 
+- **A fresh clone can start the backend again.** The unanchored
+  `plans/` rule in `.gitignore` (meant for the generated `plans/`
+  folder at the repo root) also ignored the source package
+  `src/agent_team/plans/`, so `storage.py` was never committed and
+  `server/app.py` failed on import anywhere but the original machine.
+  The runtime-data rules are now anchored (`/data/`, `/plans/`,
+  `/skills/pending/`) and the package is tracked.
+- **OpenRouter defaults point at models that exist.** The default
+  (`nvidia/nemotron-3-super-120b-a12b:free`) and the fast tier
+  (`qwen/qwen3-coder:free`) were both withdrawn from the free tier and
+  answered 404, so every agent failed out of the box. Defaults are now
+  `nvidia/nemotron-3.5-lightning:free` (default and fast tier) and
+  `nvidia/nemotron-3-ultra-550b-a55b:free` (reasoning tier); the model
+  list drops the four free models and one paid model
+  (`anthropic/claude-sonnet-4` → `anthropic/claude-sonnet-5.6`) that
+  OpenRouter no longer lists.
+- **A retired free model no longer fails the run.** Streaming calls
+  already rotated to another free model on 429/503; they now do the
+  same when a `:free` model answers 404, with a status line naming the
+  switch. A 404 for a non-free model is still reported as an error.
 - **Cancelling or erroring inside `AgentTeam.run` no longer turns into a
   `NameError`.** `runner.py` caught and raised `WebSocketDisconnect`
   without importing it, so any exception or cancellation that reached
