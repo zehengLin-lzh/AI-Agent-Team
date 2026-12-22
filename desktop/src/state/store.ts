@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import { ApiClient, ApiError, OfflineError, type NewTask } from "../api/client";
 import { TaskStream, type StreamState } from "../api/stream";
-import { resolveBackend, restartBackend, saveBackend } from "../platform";
-import type { Backend, ChangedFile, Meta, ModelInfo, Task } from "../types";
+import { backendProgress, isDesktopApp, resolveBackend, restartBackend, saveBackend } from "../platform";
+import { announce } from "./announce";
+import type { Backend, ChangedFile, Meta, ModelInfo, SetupStatus, StartupProgress, Task } from "../types";
 import { isActive } from "../types";
 import { applyEvent, applyEvents, emptyTimeline, type Timeline } from "./timeline";
 
@@ -56,6 +57,10 @@ interface State {
   connection: Connection;
   /** Why the desktop shell could not start the backend. */
   startupError: string;
+  /** Desktop app: how far starting the backend has got. */
+  startup: StartupProgress | null;
+  /** Whether a model is available to run tasks; null until known. */
+  setup: SetupStatus | null;
   meta: Meta | null;
   model: ModelInfo | null;
   tasks: Task[];
@@ -76,6 +81,7 @@ interface State {
   setBackend: (backend: Backend) => Promise<void>;
   refresh: () => Promise<void>;
   refreshModel: () => Promise<void>;
+  refreshSetup: () => Promise<void>;
   select: (id: string | null) => void;
   closeTab: (id: string) => void;
   setLayout: (patch: Partial<Layout>) => void;
@@ -96,6 +102,9 @@ function loadRecent(): string[] {
   const saved = loadJson(RECENT_KEY);
   return Array.isArray(saved) ? saved.filter((p) => typeof p === "string") : [];
 }
+
+/** False until the task list has been read once from the current backend. */
+let listed = false;
 
 export const useStore = create<State>((set, get) => {
   const follow = (id: string) => {
@@ -150,10 +159,11 @@ export const useStore = create<State>((set, get) => {
   const connect = async (backend: Backend) => {
     for (const stream of streams.values()) stream.close();
     streams.clear();
+    listed = false;
     set({
       backend, api: new ApiClient(backend), connection: "connecting",
       meta: null, model: null, tasks: [], selected: null, timelines: {}, streamStates: {},
-      changes: {},
+      changes: {}, setup: null,
     });
     try {
       set({ meta: await get().api!.meta() });
@@ -162,6 +172,7 @@ export const useStore = create<State>((set, get) => {
     }
     await get().refresh();
     void get().refreshModel();
+    void get().refreshSetup();
     if (get().connection === "ok") {
       // Tabs for tasks this backend no longer has are dropped.
       const known = new Set(get().tasks.map((t) => t.id));
@@ -175,13 +186,20 @@ export const useStore = create<State>((set, get) => {
   const open = async (locate: () => Promise<Backend>) => {
     if (poller) clearInterval(poller);
     poller = null;
-    set({ connection: "connecting", startupError: "" });
+    set({ connection: "connecting", startupError: "", startup: null });
+    // A first start installs Python and the libraries; say so while it runs.
+    const watch = isDesktopApp
+      ? setInterval(() => void backendProgress().then((startup) => startup && set({ startup })), 500)
+      : null;
     let backend: Backend;
     try {
       backend = await locate();
     } catch (error) {
       set({ connection: "failed", startupError: error instanceof Error ? error.message : String(error) });
       return;
+    } finally {
+      if (watch) clearInterval(watch);
+      set({ startup: null });
     }
     await connect(backend);
     poller = setInterval(() => void get().refresh(), POLL_MS);
@@ -192,6 +210,8 @@ export const useStore = create<State>((set, get) => {
     api: null,
     connection: "connecting",
     startupError: "",
+    startup: null,
+    setup: null,
     meta: null,
     model: null,
     tasks: [],
@@ -222,16 +242,27 @@ export const useStore = create<State>((set, get) => {
       try {
         const tasks = await api.listTasks();
         const wasDown = get().connection !== "ok";
+        announce(listed ? get().tasks : null, tasks, get().selected);
+        listed = true;
         set({ tasks, connection: "ok" });
         // Following every active task lets the list say which agent is at work.
         for (const task of tasks) if (isActive(task.status)) follow(task.id);
         if (wasDown) {
           if (!get().meta) set({ meta: await api.meta() });
           void get().refreshModel();
+          void get().refreshSetup();
         }
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) set({ connection: "unauthorized" });
         else if (error instanceof OfflineError) set({ connection: "offline" });
+      }
+    },
+
+    refreshSetup: async () => {
+      try {
+        set({ setup: await get().api!.setupStatus() });
+      } catch {
+        /* an older backend has no such endpoint; say nothing */
       }
     },
 

@@ -1,15 +1,14 @@
 """API key management — store, load, mask keys from a local .env file.
 
-Keys are stored in {REPO_ROOT}/.env and auto-loaded on startup.
+Keys are stored in `.env` in the checkout (or in AGENT_TEAM_DATA_HOME) and
+auto-loaded on startup.
 Keys are NEVER logged or displayed in full — always masked.
 """
 import os
 import re
 from pathlib import Path
 
-from agent_team.config import REPO_ROOT
-
-ENV_FILE = REPO_ROOT / ".env"
+from agent_team.config import ENV_FILE
 
 # Provider → env var name mapping
 PROVIDER_KEY_NAMES: dict[str, str] = {
@@ -104,6 +103,8 @@ def save_key(provider: str, key_value: str) -> None:
         new_lines.append(f'# {provider.capitalize()} API key')
         new_lines.append(f'{env_var}="{key_value}"')
 
+    ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
+
     ENV_FILE.write_text("\n".join(new_lines) + "\n")
 
 
@@ -123,6 +124,7 @@ def remove_key(provider: str) -> bool:
         ln for ln in lines
         if not ln.strip().startswith(f"{env_var}=")
     ]
+    ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
     ENV_FILE.write_text("\n".join(new_lines) + "\n")
     return True
 

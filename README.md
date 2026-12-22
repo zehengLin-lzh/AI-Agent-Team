@@ -130,6 +130,18 @@ npm --prefix desktop run tauri build
 
 The app lands in `desktop/src-tauri/target/release/bundle/macos/`. It starts the backend itself when it opens and stops it when it quits, so there is nothing else to run. It is unsigned and uses this checkout and `uv`; set `AGENT_TEAM_HOME` if you move the checkout. If the backend fails to start, the window shows the reason; the full output is in `~/Library/Logs/dev.matagent.desktop/backend.log`. `npm --prefix desktop run tauri dev` runs the app with hot reload.
 
+**An app you can give to someone else** (Apple-silicon Macs):
+
+```bash
+npm --prefix desktop run bundle
+```
+
+This makes `desktop/src-tauri/target/release/bundle/dmg/Mat Agent Team_<version>_aarch64.dmg` (about 22 MB). That app carries the backend and its own `uv`, so the other person needs neither this repository nor Python. The first time it opens it downloads Python and the libraries (a minute or two, needs the internet); after that it opens in a second or two. Everything it writes (API keys, `mcp.json`, databases, the Python environment) goes to `~/Library/Application Support/dev.matagent.desktop/`, never into the app. They still need an API key or a running Ollama; the app says so until one is there. The app is not signed by Apple, so macOS asks before the first open: see [docs/INSTALL.md](docs/INSTALL.md) ([中文](docs/INSTALL.zh.md)). Updating means installing a newer dmg over the old app; the data stays.
+
+A bundled app opened from `bin/mat-agent-desktop` still runs this checkout with your own keys and data, because the script sets `AGENT_TEAM_HOME`.
+
+**Notifications.** The desktop app posts a system notification when an agent is waiting for your answer, when a task ends with changes to review, and when a task fails, unless you are looking at that task. The Dock icon shows how many tasks are waiting on you. Switches and a test button are in Settings.
+
 The backend only accepts browser requests from `localhost`. Phone access is planned.
 
 ### CLI Commands
@@ -335,6 +347,7 @@ curl -X POST localhost:8000/tasks -H 'Content-Type: application/json' \
 - **Replying over the stream**: send `{"type": "reply", "content": "..."}` on the WebSocket.
 - **Isolation**: a task that writes into a git repository with at least one commit gets a branch (`task/<title>-<id>`) and a worktree under `data/worktrees/` (`AGENT_TEAM_WORKTREES_DIR`), cut from `HEAD`. When it ends with changes its `review` is `pending` until you accept or discard. A merge that would conflict or overwrite uncommitted changes is refused with 409 `{code, message, files}` and leaves the repository as it was.
 - **Concurrency**: `AGENT_TEAM_MAX_CONCURRENT_TASKS` (default 2). Isolated tasks can share a repository; two tasks cannot write into the same non-git `execution_path` at once (HTTP 409).
+- **Where files are written**: API keys (`.env`), `mcp.json`, `data/`, `plans/` and learned skills live in the checkout. Set `AGENT_TEAM_DATA_HOME` to keep them somewhere else; the packaged desktop app does.
 - **Access token** (optional): set `AGENT_TEAM_API_TOKEN` to require `Authorization: Bearer <token>` on every `/tasks` endpoint. A WebSocket client that cannot set headers sends `{"type": "auth", "token": "..."}` as its first message.
 - **Limits**: tasks that were active when the backend stopped are marked `interrupted`, not resumed.
 

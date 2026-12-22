@@ -43,6 +43,44 @@ function ConnectionNotice({ onSettings }: { onSettings: () => void }) {
   );
 }
 
+/** Desktop app only: the first start downloads Python and the libraries. */
+function StartupPreparing() {
+  const { t } = useTranslation();
+  const detail = useStore((s) => s.startup?.detail ?? "");
+  return (
+    <div role="status" className="mx-auto flex w-full max-w-[40rem] flex-col gap-4 p-5 sm:p-8">
+      <h1 className="text-2xl font-bold leading-tight">{t("startup.preparing")}</h1>
+      <p className="text-ink-soft">{t("startup.preparingHint")}</p>
+      <div className="h-1.5 overflow-hidden rounded-full bg-line" aria-hidden>
+        <div className="progress-slide h-full w-1/3 rounded-full bg-accent" />
+      </div>
+      <p className="min-h-[1.5rem] truncate font-mono text-sm text-ink-soft">{detail}</p>
+    </div>
+  );
+}
+
+/** No model can answer yet: say what to do before the first task fails. */
+function SetupNotice({ onSettings }: { onSettings: () => void }) {
+  const { t } = useTranslation();
+  const setup = useStore((s) => s.setup);
+  const connected = useStore((s) => s.connection === "ok");
+  const refreshSetup = useStore((s) => s.refreshSetup);
+  if (!connected || !setup || setup.ready) return null;
+  const message =
+    setup.active_provider === "ollama"
+      ? setup.has_any_key
+        ? t("setup.ollamaDownHaveKey")
+        : t("setup.ollamaDownNoKey")
+      : t("setup.keyMissing", { provider: setup.active_provider });
+  return (
+    <div role="status" className="flex shrink-0 flex-wrap items-center gap-3 bg-wait-wash px-4 py-2">
+      <span className="min-w-0 flex-1">{message}</span>
+      <Button onClick={onSettings}>{t("conn.openSettings")}</Button>
+      <Button onClick={() => void refreshSetup()}>{t("setup.recheck")}</Button>
+    </div>
+  );
+}
+
 /** Desktop app only: the backend could not be started, so nothing else can work. */
 function StartupFailure() {
   const { t } = useTranslation();
@@ -51,6 +89,7 @@ function StartupFailure() {
   return (
     <div role="alert" className="mx-auto flex w-full max-w-[46rem] flex-col gap-4 p-5 sm:p-8">
       <h1 className="text-2xl font-bold leading-tight text-fail">{t("startup.failed")}</h1>
+      <p className="text-ink-soft">{t("startup.failedHint")}</p>
       <pre className="overflow-x-auto whitespace-pre-wrap rounded-md border border-line bg-code p-4 font-mono text-sm leading-snug">
         {reason}
       </pre>
@@ -82,6 +121,8 @@ export function App() {
   const selected = useStore((s) => s.selected);
   const task = useStore((s) => s.tasks.find((x) => x.id === s.selected));
   const failed = useStore((s) => s.connection === "failed");
+  const preparing = useStore((s) => s.connection === "connecting" && s.startup?.step === "preparing");
+  const refreshSetup = useStore((s) => s.refreshSetup);
   const waiting = useStore((s) => s.tasks.filter((x) => x.status === "waiting_for_user").length);
   const layout = useStore((s) => s.layout);
   const setLayout = useStore((s) => s.setLayout);
@@ -152,7 +193,8 @@ export function App() {
         </IconButton>
       </header>
 
-      <ConnectionNotice onSettings={() => setSettingsOpen(true)} />
+      {!preparing && <ConnectionNotice onSettings={() => setSettingsOpen(true)} />}
+      <SetupNotice onSettings={() => setSettingsOpen(true)} />
 
       <div className="flex min-h-0 flex-1">
         {/* On a wide window the task list is always there; on a narrow one it is a drawer. */}
@@ -185,6 +227,8 @@ export function App() {
           <main className="min-h-0 flex-1 overflow-y-auto">
             {failed ? (
               <StartupFailure />
+            ) : preparing ? (
+              <StartupPreparing />
             ) : selected ? (
               <TaskView
                 key={selected}
@@ -217,7 +261,14 @@ export function App() {
       <StatusBar />
 
       <JumpPalette open={jumpOpen} onClose={() => setJumpOpen(false)} />
-      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => {
+          setSettingsOpen(false);
+          // A key may just have been added.
+          void refreshSetup();
+        }}
+      />
     </div>
   );
 }

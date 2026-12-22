@@ -1,0 +1,43 @@
+import i18n from "i18next";
+import { setDockBadge, systemNotify } from "../platform";
+import type { Task } from "../types";
+import { loadPrefs, noticesFor, oneLine, waitingCount, worthSending, type Notice } from "./notify";
+
+const sent = new Set<string>();
+
+function wording(notice: Notice): { title: string; body: string } {
+  const { task } = notice;
+  const t = i18n.t.bind(i18n);
+  if (notice.kind === "question") {
+    return {
+      title: t("notify.questionTitle", { title: task.title, agent: task.pending_question?.agent || t("notify.anAgent") }),
+      body: oneLine(task.pending_question?.question ?? ""),
+    };
+  }
+  if (notice.kind === "review") {
+    return {
+      title: t("notify.reviewTitle", { title: task.title }),
+      body: t("notify.reviewBody", { count: task.review_files }),
+    };
+  }
+  return { title: t("notify.failedTitle", { title: task.title }), body: oneLine(task.error ?? "") };
+}
+
+/**
+ * Tell the user what changed between two readings of the task list, and keep
+ * the Dock badge at the number of tasks waiting on them.
+ */
+export function announce(before: Task[] | null, after: Task[], selected: string | null): void {
+  void setDockBadge(waitingCount(after));
+  const due = worthSending(
+    noticesFor(before, after),
+    loadPrefs(),
+    { focused: document.hasFocus(), selected },
+    sent,
+  );
+  for (const notice of due) {
+    sent.add(notice.key);
+    const { title, body } = wording(notice);
+    void systemNotify(title, body);
+  }
+}

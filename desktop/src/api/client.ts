@@ -1,5 +1,5 @@
 import type {
-  Backend, ChangedFile, KeyStatus, Meta, ModelInfo, ProviderInfo, RepoStatus, Task, TaskEvent,
+  Backend, ChangedFile, KeyStatus, Meta, ModelInfo, ProviderInfo, RepoStatus, SetupStatus, Task, TaskEvent,
 } from "../types";
 
 export class ApiError extends Error {
@@ -69,6 +69,7 @@ export class ApiClient {
   }
 
   meta = () => this.request<Meta>("GET", "/meta");
+  setupStatus = () => this.request<SetupStatus>("GET", "/setup-status");
 
   listTasks = async () => (await this.request<{ tasks: Task[] }>("GET", "/tasks")).tasks;
   getTask = (id: string) => this.request<Task>("GET", `/tasks/${id}`);

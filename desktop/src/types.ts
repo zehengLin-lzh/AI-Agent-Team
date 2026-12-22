@@ -109,3 +109,18 @@ export interface Backend {
   url: string;
   token: string;
 }
+
+/** Desktop app: how far starting the backend has got. */
+export interface StartupProgress {
+  step: "preparing" | "starting" | "ready" | "failed";
+  /** Latest line of installer output while preparing. */
+  detail: string;
+}
+
+/** Whether a task could run right now. */
+export interface SetupStatus {
+  ready: boolean;
+  active_provider: string;
+  ollama_running: boolean;
+  has_any_key: boolean;
+}

@@ -18,13 +18,26 @@ PROVIDER_MODELS = {
     },
 }
 
+DATA_HOME_ENV = "AGENT_TEAM_DATA_HOME"
+_CODE_ROOT = Path(__file__).resolve().parent.parent.parent  # src/agent_team/ → repo root
+
+
+def _state_root() -> Path:
+    """Where files that get written live: API keys, mcp.json, databases, plans.
+
+    The checkout itself by default. A packaged app keeps its code in a
+    read-only bundle, so it points AGENT_TEAM_DATA_HOME somewhere writable.
+    """
+    home = os.environ.get(DATA_HOME_ENV, "").strip()
+    return Path(home).expanduser().resolve() if home else _CODE_ROOT
+
+
 def _detect_provider() -> str:
     """Quick provider detection for config-time defaults."""
     if os.environ.get("OPENROUTER_API_KEY"):
         return "openrouter"
     try:
-        from pathlib import Path as _P
-        env_file = _P(__file__).resolve().parent.parent.parent / ".env"
+        env_file = _state_root() / ".env"
         if env_file.exists():
             for line in env_file.read_text().splitlines():
                 if line.startswith("OPENROUTER_API_KEY=") and line.split("=", 1)[1].strip():
@@ -103,10 +116,18 @@ SUBAGENT_MAX_INPUT_TOKENS = 2000
 SUBAGENT_MAX_OUTPUT_TOKENS = 1000
 DISCUSSION_MAX_OUTPUT_TOKENS = 2000
 PLAN_DIR_ENV = "AGENT_TEAM_PLAN_DIR"
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent  # src/agent_team/ → repo root
-CONFIG_FILE = REPO_ROOT / "agent_team.config.json"
-DEFAULT_PLAN_DIR = REPO_ROOT / "plans"
-DATA_DIR = REPO_ROOT / "data"
+REPO_ROOT = _CODE_ROOT  # the code: read-only in a packaged app
+STATE_ROOT = _state_root()  # everything that gets written
+CONFIG_FILE = STATE_ROOT / "agent_team.config.json"
+ENV_FILE = STATE_ROOT / ".env"
+MCP_CONFIG_FILE = STATE_ROOT / "mcp.json"
+DEFAULT_PLAN_DIR = STATE_ROOT / "plans"
+DATA_DIR = STATE_ROOT / "data"
+BUILTIN_SKILLS_DIR = REPO_ROOT / "skills"
+# Skills learned or approved by the user; the same folder unless the code is read-only.
+USER_SKILLS_DIR = STATE_ROOT / "skills"
+# Where files go when a task names no project folder.
+DEFAULT_OUTPUT_DIR = REPO_ROOT if STATE_ROOT == REPO_ROOT else STATE_ROOT / "output"
 MEMORY_DB_PATH = DATA_DIR / "memory.db"
 SESSIONS_DIR = DATA_DIR / "sessions"
 TASKS_DB_PATH = Path(os.getenv("AGENT_TEAM_TASKS_DB") or DATA_DIR / "tasks.db")

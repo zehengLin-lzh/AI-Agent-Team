@@ -24,13 +24,44 @@ class MCPServerDef:
         return self.type == "sse"
 
 
+# Servers a fresh install can run with nothing but the `uvx` it ships with.
+_SEEDABLE_COMMANDS = {"uvx"}
+
+
+def seed_default_config() -> bool:
+    """Give a packaged install a starting mcp.json. Returns True if one was written.
+
+    Only when state is kept apart from the code (AGENT_TEAM_DATA_HOME) and no
+    mcp.json exists there yet. Entries from mcp.json.example that need Node,
+    an API key or a path on the author's machine are left out.
+    """
+    from agent_team.config import MCP_CONFIG_FILE, REPO_ROOT, STATE_ROOT
+
+    example = REPO_ROOT / "mcp.json.example"
+    if STATE_ROOT == REPO_ROOT or MCP_CONFIG_FILE.exists() or not example.is_file():
+        return False
+    try:
+        servers = json.loads(example.read_text(encoding="utf-8")).get("mcpServers", {})
+        kept = {
+            name: sdef for name, sdef in servers.items()
+            if sdef.get("command") in _SEEDABLE_COMMANDS and not sdef.get("env")
+        }
+        MCP_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        MCP_CONFIG_FILE.write_text(json.dumps({"mcpServers": kept}, indent=2) + "\n", encoding="utf-8")
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 class MCPConfig:
     """Load and save MCP server configuration from mcp.json."""
 
     def __init__(self, config_path: Path | None = None):
-        from agent_team.config import REPO_ROOT
-        self.config_path = config_path or (REPO_ROOT / "mcp.json")
+        from agent_team.config import MCP_CONFIG_FILE
+        self.config_path = config_path or MCP_CONFIG_FILE
         self.servers: dict[str, MCPServerDef] = {}
+        if config_path is None:
+            seed_default_config()
         self.load()
 
     def load(self):
@@ -76,6 +107,8 @@ class MCPConfig:
                 entry["url"] = server.url
 
             data["mcpServers"][name] = entry
+
+        self.config_path.parent.mkdir(parents=True, exist_ok=True)
 
         self.config_path.write_text(
             json.dumps(data, indent=2, ensure_ascii=False) + "\n",

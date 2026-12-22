@@ -5,6 +5,9 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
+    "core:window:allow-set-badge-count",
+    "core:app:allow-version",
+    "notification:default",
     "dialog:allow-open",
     "opener:allow-reveal-item-in-dir",
     {

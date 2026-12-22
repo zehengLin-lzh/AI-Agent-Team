@@ -6,6 +6,36 @@
 
 ### Added
 
+- **An app you can hand to someone else (phase 4).** `npm --prefix desktop
+  run bundle` builds a dmg for Apple-silicon Macs whose app carries the
+  backend and its own `uv` (a pinned release, checksum-verified at build
+  time). The first time it opens it downloads Python and the libraries
+  into `~/Library/Application Support/dev.matagent.desktop/`, showing
+  what it is doing; later starts take a second or two and reinstall only
+  when the app's version or `uv.lock` changes. Nothing is written into
+  the app. Only files git knows about are packed, so no keys, databases
+  or pending skills go along. The app is ad-hoc signed, not signed by
+  Apple: `docs/INSTALL.md` (and `INSTALL.zh.md`) explain the first open.
+  A build made with plain `tauri build`, `tauri dev`, or opened with
+  `AGENT_TEAM_HOME` set (as `bin/mat-agent-desktop` does) still runs the
+  checkout, as before.
+- **`AGENT_TEAM_DATA_HOME`.** When set, everything the backend writes
+  (`.env`, `mcp.json`, `agent_team.config.json`, `data/`, `plans/`,
+  learned skills) goes there instead of into the checkout; built-in
+  skills are still read from the code. Unset, nothing changes. A new
+  data home gets a starting `mcp.json` with the servers that need only
+  `uvx`.
+- **Desktop notifications (phase 4).** A system notification when an
+  agent is waiting for an answer, when a task ends with changes to
+  review, and when a task fails, unless that task is on screen. Each
+  moment is announced once and nothing is replayed when the app opens.
+  The Dock icon counts the tasks waiting on you. Settings has a master
+  switch, one switch per kind, and a test button.
+- **First-use hint.** `GET /setup-status` reports whether a task could
+  run (Ollama reachable, or a key for the selected provider) without
+  spending anything; the UI shows what to do until it can.
+- Settings shows the app version (now 0.2.0).
+
 - **Worktree isolation and change review (phase 3).** A task whose project
   folder is a git repository now works on its own branch
   (`task/<title>-<id>`) in its own worktree under `data/worktrees/`, cut

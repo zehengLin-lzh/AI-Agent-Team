@@ -233,3 +233,19 @@ button:disabled {
   overflow: hidden;
   mask-image: linear-gradient(to bottom, #000 55%, transparent);
 }
+
+/* First start: something is happening, for as long as it takes. */
+@keyframes progress-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+.progress-slide {
+  animation: progress-slide 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-slide {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}

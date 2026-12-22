@@ -237,9 +237,8 @@ class TestExtractorStaging:
         """High-confidence pattern → candidate appears in skills/pending/."""
         from agent_team.learning import extractor as extractor_mod
 
-        monkeypatch.setattr(
-            "agent_team.config.REPO_ROOT", tmp_path, raising=False
-        )
+        monkeypatch.setattr("agent_team.config.USER_SKILLS_DIR", tmp_path / "skills")
+        monkeypatch.setattr("agent_team.config.BUILTIN_SKILLS_DIR", tmp_path / "skills")
 
         async def fake_promote(pattern, *, llm_caller=None):
             return Skill(

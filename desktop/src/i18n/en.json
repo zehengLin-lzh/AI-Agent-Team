@@ -121,7 +121,18 @@
     "saveKey": "Save key",
     "remove": "Remove",
     "getKey": "Get a key",
-    "keysUnavailable": "Connect to the backend to manage keys."
+    "keysUnavailable": "Connect to the backend to manage keys.",
+    "notifications": "Notifications",
+    "notificationsHint": "A system notification when you are not looking at the task. The number on the Dock icon is how many tasks are waiting on you.",
+    "notifyEnabled": "Turn on notifications",
+    "notify": {
+      "question": "When an agent is waiting for your answer",
+      "review": "When a task ends with changes to review",
+      "failed": "When a task fails"
+    },
+    "notifyDenied": "The system is not letting this app post notifications. Turn them on in System Settings → Notifications → Mat Agent Team.",
+    "notifyTest": "Send a test notification",
+    "version": "Version {{version}}"
   },
   "error": {
     "generic": "Something went wrong: {{reason}}"
@@ -129,7 +140,10 @@
   "startup": {
     "failed": "The backend could not start",
     "retry": "Try again",
-    "starting": "Starting the backend…"
+    "starting": "Starting the backend…",
+    "preparing": "Getting things ready",
+    "preparingHint": "Only the first time: downloading Python and the libraries the app needs. About 1–2 minutes, and it needs an internet connection. After this, opening takes a few seconds.",
+    "failedHint": "If this is the first time you open the app: this step downloads Python and the libraries, so it needs the internet. Check your connection and try again. The details are below."
   },
   "tabs": {
     "label": "Open tasks",
@@ -209,5 +223,21 @@
       "no_base_branch": "There is no branch to merge into. You can keep the branch instead.",
       "nothing_to_accept": "This task has no changes to accept."
     }
+  },
+  "setup": {
+    "ollamaDownNoKey": "Tasks cannot run yet: Ollama is not running and there is no API key. Add an API key in Settings, then pick that provider in the status bar below; or install and start Ollama.",
+    "ollamaDownHaveKey": "Ollama is selected but is not running. Start Ollama, or pick a provider you have a key for in the status bar below.",
+    "keyMissing": "The selected provider, {{provider}}, has no API key yet. Add one in Settings, or pick another provider in the status bar below.",
+    "recheck": "Check again"
+  },
+  "notify": {
+    "questionTitle": "{{title}}: {{agent}} is waiting for your answer",
+    "anAgent": "an agent",
+    "reviewTitle": "{{title}}: changes to review",
+    "reviewBody_one": "{{count}} file",
+    "reviewBody_other": "{{count}} files",
+    "failedTitle": "{{title}} failed",
+    "testTitle": "Mat Agent Team",
+    "testBody": "Notifications are working."
   }
 }

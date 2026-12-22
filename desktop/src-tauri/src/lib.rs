@@ -5,7 +5,7 @@ mod backend;
 
 use std::sync::Arc;
 
-use backend::{BackendInfo, Supervisor};
+use backend::{BackendInfo, Progress, Supervisor};
 use tauri::{Manager, RunEvent, State};
 
 /// Where the backend is and the token to reach it. Waits while it starts.
@@ -15,6 +15,12 @@ async fn backend_info(supervisor: State<'_, Arc<Supervisor>>) -> Result<BackendI
     tauri::async_runtime::spawn_blocking(move || supervisor.wait())
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// How far start-up has got, for the start-up screen. Answers at once.
+#[tauri::command]
+fn backend_progress(supervisor: State<'_, Arc<Supervisor>>) -> Progress {
+    supervisor.progress()
 }
 
 /// Stop the backend (if any) and start it again, e.g. after a failed start.
@@ -34,14 +40,20 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
-            let log_dir = app.path().app_log_dir()?;
-            let supervisor = Arc::new(Supervisor::new(log_dir.join("backend.log")));
+            let paths = app.path();
+            let supervisor = Arc::new(Supervisor::new(
+                paths.app_log_dir()?.join("backend.log"),
+                paths.resource_dir().ok(),
+                paths.app_data_dir()?,
+                app.package_info().version.to_string(),
+            ));
             supervisor.start();
             app.manage(supervisor);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![backend_info, restart_backend])
+        .invoke_handler(tauri::generate_handler![backend_info, backend_progress, restart_backend])
         .build(tauri::generate_context!())
         .expect("failed to build the app")
         .run(|app, event| {

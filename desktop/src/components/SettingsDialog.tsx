@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { appVersion, isDesktopApp, notifyPermission, systemNotify, type NotifyPermission } from "../platform";
+import { loadPrefs, savePrefs, type NotifyPrefs } from "../state/notify";
 import { useTranslation } from "react-i18next";
 import { getLanguageChoice, setLanguageChoice, type LanguageChoice } from "../i18n";
 import { backendIsEditable } from "../platform";
@@ -73,6 +75,69 @@ function KeyRow({ entry, onChange }: { entry: KeyStatus; onChange: (keys: KeySta
   );
 }
 
+const NOTICE_KINDS = ["question", "review", "failed"] as const;
+
+/** Desktop app only: which moments post a system notification. */
+function NotificationSettings({ open }: { open: boolean }) {
+  const { t } = useTranslation();
+  const [prefs, setPrefs] = useState<NotifyPrefs>(loadPrefs);
+  const [permission, setPermission] = useState<NotifyPermission | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setPrefs(loadPrefs());
+    void notifyPermission(false).then(setPermission);
+  }, [open]);
+
+  const change = (patch: Partial<NotifyPrefs>) => {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    savePrefs(next);
+    // Turning it on is the moment to let the system ask.
+    if (patch.enabled) void notifyPermission(true).then(setPermission);
+  };
+
+  return (
+    <section>
+      <h3 className="font-bold">{t("settings.notifications")}</h3>
+      <p className="mb-2 text-sm text-ink-soft">{t("settings.notificationsHint")}</p>
+      <label className="flex items-center gap-2 py-1">
+        <input type="checkbox" checked={prefs.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
+        <span>{t("settings.notifyEnabled")}</span>
+      </label>
+      <div className="ml-6 flex flex-col">
+        {NOTICE_KINDS.map((kind) => (
+          <label key={kind} className={`flex items-center gap-2 py-1 ${prefs.enabled ? "" : "text-ink-soft"}`}>
+            <input
+              type="checkbox"
+              disabled={!prefs.enabled}
+              checked={prefs[kind]}
+              onChange={(e) => change({ [kind]: e.target.checked })}
+            />
+            <span>{t(`settings.notify.${kind}`)}</span>
+          </label>
+        ))}
+      </div>
+      {prefs.enabled && permission === "denied" && (
+        <p role="status" className="mt-2 text-sm text-fail">
+          {t("settings.notifyDenied")}
+        </p>
+      )}
+      <div className="mt-2">
+        <Button
+          onClick={() =>
+            void systemNotify(t("notify.testTitle"), t("notify.testBody")).then(() =>
+              notifyPermission(false).then(setPermission),
+            )
+          }
+        >
+          {t("settings.notifyTest")}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -85,6 +150,11 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
   const [keys, setKeys] = useState<KeyStatus[] | null>(null);
+  const [version, setVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    void appVersion().then(setVersion);
+  }, []);
 
   useEffect(() => {
     const el = dialog.current;
@@ -189,6 +259,10 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             <p className="text-ink-soft">{connected ? t("model.loading") : t("settings.keysUnavailable")}</p>
           )}
         </section>
+
+        {isDesktopApp && <NotificationSettings open={open} />}
+
+        {version && <p className="text-sm text-ink-soft">{t("settings.version", { version })}</p>}
       </div>
     </dialog>
   );
