@@ -14,18 +14,30 @@ PENDING_SUBDIR = "pending"
 
 
 class SkillRegistry:
-    def __init__(self, skills_dir: Path | None = None):
-        from agent_team.config import REPO_ROOT
-        self.skills_dir = skills_dir or (REPO_ROOT / "skills")
+    def __init__(self, skills_dir: Path | None = None, builtin_dir: Path | None = None):
+        from agent_team.config import BUILTIN_SKILLS_DIR, USER_SKILLS_DIR
+        # Where skills are written: candidates, and the ones the user approves.
+        self.skills_dir = skills_dir or USER_SKILLS_DIR
+        # Skills shipped with the code, read-only. Ignored when it is the same
+        # folder, or when a caller picked its own skills_dir.
+        self.builtin_dir = builtin_dir if skills_dir is None or builtin_dir else None
+        if self.builtin_dir is None and skills_dir is None:
+            self.builtin_dir = BUILTIN_SKILLS_DIR
+        if self.builtin_dir == self.skills_dir:
+            self.builtin_dir = None
         self.skills: dict[str, Skill] = {}
         self._load_all()
 
     def _load_all(self):
-        """Load approved skills (skipping the pending/ subdirectory)."""
-        if not self.skills_dir.exists():
-            return
-        for skill in load_skills_from_dir(self.skills_dir, exclude_subdirs=[PENDING_SUBDIR]):
-            self.skills[skill.name] = skill
+        """Load approved skills (skipping the pending/ subdirectory).
+
+        The user's skills win over a built-in one of the same name.
+        """
+        for folder in (self.builtin_dir, self.skills_dir):
+            if folder is None or not folder.exists():
+                continue
+            for skill in load_skills_from_dir(folder, exclude_subdirs=[PENDING_SUBDIR]):
+                self.skills[skill.name] = skill
 
     def reload(self):
         """Reload approved skills from disk."""

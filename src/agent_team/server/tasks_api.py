@@ -127,6 +127,18 @@ async def get_changes(task_id: str, manager: TaskManager = Depends(get_manager))
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@router.get("/{task_id}/change-stats", dependencies=_http)
+async def get_change_stats(task_id: str, manager: TaskManager = Depends(get_manager)):
+    """How many files and lines an isolated task has changed: `{files,
+    additions, deletions}`. The same numbers as `/changes`, without the diffs."""
+    try:
+        return await manager.change_stats(task_id)
+    except TaskNotFoundError:
+        raise HTTPException(status_code=404, detail="Task not found")
+    except worktree.GitError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 @router.post("/{task_id}/accept", dependencies=_http)
 async def accept_task(task_id: str, body: AcceptRequest | None = None,
                       manager: TaskManager = Depends(get_manager)):

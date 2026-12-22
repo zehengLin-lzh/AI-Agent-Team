@@ -57,6 +57,13 @@ export interface ChangedFile {
   truncated: boolean;
 }
 
+/** How much an isolated task has changed, without the diffs. */
+export interface ChangeStats {
+  files: number;
+  additions: number;
+  deletions: number;
+}
+
 /** What a task would find in a folder. */
 export interface RepoStatus {
   exists: boolean;
@@ -108,4 +115,19 @@ export interface Backend {
   /** Origin of the backend, e.g. http://localhost:8000 — no trailing slash. */
   url: string;
   token: string;
+}
+
+/** Desktop app: how far starting the backend has got. */
+export interface StartupProgress {
+  step: "preparing" | "starting" | "ready" | "failed";
+  /** Latest line of installer output while preparing. */
+  detail: string;
+}
+
+/** Whether a task could run right now. */
+export interface SetupStatus {
+  ready: boolean;
+  active_provider: string;
+  ollama_running: boolean;
+  has_any_key: boolean;
 }

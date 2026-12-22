@@ -3,7 +3,7 @@ import difflib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from agent_team.config import REPO_ROOT
+from agent_team.config import DEFAULT_OUTPUT_DIR
 
 _MAX_PREVIEW_LINES = 30
 _MAX_DIFF_LINES = 200
@@ -92,7 +92,7 @@ def _resolve_base_dir(execution_path: str | None) -> Path:
     if execution_path:
         p = Path(execution_path).expanduser().resolve()
         return p if p.is_dir() else p.parent
-    return REPO_ROOT
+    return DEFAULT_OUTPUT_DIR
 
 
 def _compute_diff(old_content: str, new_content: str, file_path: str) -> str:

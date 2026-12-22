@@ -41,22 +41,20 @@ function AgentTurn({ item, startOpen }: { item: AgentItem; startOpen: boolean })
 
   return (
     <article
-      className="border-l-[3px] pl-4"
+      className="border-l-2 pl-3.5"
       style={{ borderColor: item.color || "var(--line)" }}
       aria-busy={item.streaming}
     >
-      <header className="mb-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <h3 className="font-bold">{item.name}</h3>
-        {item.model && <span className="text-sm text-ink-soft">{item.model}</span>}
+      <header className="mb-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-small">
+        <h3 className="font-semibold">{item.name}</h3>
+        {item.model && <span className="font-mono text-mini text-ink-faint">{item.model}</span>}
         {item.streaming && (
-          <span className="inline-flex items-center gap-1.5 text-sm text-run">
-            <span aria-hidden className="breathe size-2 rounded-full bg-current" />
+          <span className="inline-flex items-center gap-1.5 text-run">
+            <span aria-hidden className="breathe size-[0.4375rem] rounded-full bg-current" />
             {t("task.working")}
           </span>
         )}
-        {item.toolCalls > 0 && (
-          <span className="text-sm text-ink-soft">{t("task.tools", { count: item.toolCalls })}</span>
-        )}
+        {item.toolCalls > 0 && <span className="text-ink-faint">{t("task.tools", { count: item.toolCalls })}</span>}
       </header>
 
       {item.text ? (
@@ -64,11 +62,11 @@ function AgentTurn({ item, startOpen }: { item: AgentItem; startOpen: boolean })
           <Prose text={readableText(item.text)} />
         </div>
       ) : (
-        !item.streaming && !item.error && <p className="text-ink-soft">{t("task.noOutput")}</p>
+        !item.streaming && !item.error && <p className="text-ink-faint">{t("task.noOutput")}</p>
       )}
 
       {item.error && (
-        <p role="alert" className="mt-2 max-w-[72ch] rounded-md bg-fail-wash px-3 py-2 text-fail [overflow-wrap:anywhere]">
+        <p role="alert" className="mt-2 max-w-[78ch] rounded-lg bg-fail-wash px-3 py-2 text-fail [overflow-wrap:anywhere]">
           {item.error}
         </p>
       )}
@@ -78,7 +76,7 @@ function AgentTurn({ item, startOpen }: { item: AgentItem; startOpen: boolean })
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="mt-1 cursor-pointer font-bold text-accent underline"
+          className="mt-1 cursor-pointer text-small font-medium text-accent hover:underline"
         >
           {open ? t("task.showLess") : t("task.showAll")}
         </button>
@@ -104,19 +102,21 @@ function Question({
   const answered = item.answer !== undefined;
   return (
     <section
-      className={`rounded-md border-l-[3px] border-wait px-4 py-3 ${answered ? "bg-surface" : "bg-wait-wash"}`}
+      className={`max-w-[78ch] rounded-lg border px-3.5 py-3 ${
+        answered ? "border-line bg-surface" : "border-wait-line bg-wait-wash"
+      }`}
     >
-      <h3 className="mb-1 font-bold text-wait">
+      <h3 className={`mb-1 text-small font-semibold ${answered ? "text-ink-soft" : "text-wait"}`}>
         {t("question.asks", { agent: asker || item.agent || t("question.someone") })}
       </h3>
       <Prose text={item.question} />
       {answered ? (
-        <p className="mt-3">
-          <span className="font-bold">{t("question.yourAnswer")}: </span>
+        <p className="mt-2.5 border-t border-line pt-2.5 text-read">
+          <span className="text-small text-ink-soft">{t("question.yourAnswer")}: </span>
           {item.answer}
         </p>
       ) : (
-        open && <p className="mt-2 text-ink-soft">{t("question.answerBelow")}</p>
+        open && <p className="mt-2 text-small text-ink-soft">{t("question.answerBelow")}</p>
       )}
     </section>
   );
@@ -129,14 +129,14 @@ function ReviewNote({ item }: { item: ReviewItem }) {
   const { t } = useTranslation();
   if (item.review === "pending") {
     return (
-      <p className="max-w-[72ch] rounded-md border-l-[3px] border-accent bg-accent-wash px-4 py-3">
-        <span className="font-bold">{t("review.note.pending", { count: item.files })}</span>{" "}
+      <p className="max-w-[78ch] rounded-lg bg-accent-wash px-3.5 py-2.5">
+        <span className="font-semibold">{t("review.note.pending", { count: item.files })}</span>{" "}
         {t("review.note.pendingHint")}
       </p>
     );
   }
   return (
-    <p className={`font-bold ${item.review === "merged" ? "text-done" : "text-ink-soft"}`}>
+    <p className={`font-medium ${item.review === "merged" ? "text-done" : "text-ink-soft"}`}>
       {t(`review.done.${item.review}`, { branch: item.branch, base: item.baseBranch })}
     </p>
   );
@@ -147,8 +147,8 @@ type FilesItem = Extract<TimelineItem, { kind: "files" }>;
 function Files({ item }: { item: FilesItem }) {
   const { t } = useTranslation();
   return (
-    <section className="rounded-md border border-line bg-surface px-4 py-3">
-      <h3 className="font-bold">
+    <section className="max-w-[78ch] rounded-lg border border-line bg-surface px-3.5 py-3">
+      <h3 className="text-small font-semibold">
         {t("files.heading")}
         {item.baseDir && (
           <span className="ml-2 font-normal text-ink-soft">{t("files.in", { dir: item.baseDir })}</span>
@@ -157,14 +157,14 @@ function Files({ item }: { item: FilesItem }) {
       <ul className="mt-1">
         {item.files.map((file) => (
           <li key={file.path} className="py-1">
-            <span className="font-mono text-sm [overflow-wrap:anywhere]">{file.path}</span>
-            <span className={`ml-2 text-sm ${file.isNew ? "text-done" : "text-ink-soft"}`}>
+            <span className="font-mono text-small [overflow-wrap:anywhere]">{file.path}</span>
+            <span className={`ml-2 text-small ${file.isNew ? "text-done" : "text-ink-soft"}`}>
               {file.isNew ? t("files.new") : t("files.changed")}
             </span>
             {file.diff && (
               <details className="mt-1">
-                <summary className="cursor-pointer text-sm text-accent underline">{t("files.diff")}</summary>
-                <pre className="mt-1 overflow-x-auto rounded-md border border-line bg-code p-3 font-mono text-sm leading-snug">
+                <summary className="cursor-pointer text-small text-accent hover:underline">{t("files.diff")}</summary>
+                <pre className="mt-1 overflow-x-auto rounded-md border border-line bg-code p-3 font-mono text-small leading-snug">
                   {file.diff}
                 </pre>
               </details>
@@ -193,19 +193,19 @@ export function Timeline({
   for (const item of items) if (item.kind === "agent") names.set(item.agent, item.name);
 
   return (
-    <ol className="flex flex-col gap-4">
+    <ol className="flex flex-col gap-4 text-read">
       {items
         .filter((item) => !(item.kind === "review" && item.review === "pending" && item.id !== lastReview))
         .map((item) => (
         <li key={item.id}>
           {item.kind === "user" && (
-            <p className="max-w-[72ch] whitespace-pre-wrap rounded-md bg-raised px-4 py-3 text-base leading-snug shadow-[inset_0_0_0_1px_var(--line)]">
+            <p className="max-w-[78ch] whitespace-pre-wrap rounded-lg border border-line bg-surface px-3.5 py-2.5 leading-normal">
               {item.text}
             </p>
           )}
           {item.kind === "agent" && <AgentTurn item={item} startOpen={item.streaming || item.id === lastAgent} />}
           {item.kind === "status" && (
-            <p className={`pl-[19px] text-[13px] ${item.phase === "retry" ? "text-run" : "text-ink-soft"}`}>
+            <p className={`pl-4 text-small ${item.phase === "retry" ? "text-warn" : "text-ink-faint"}`}>
               {item.text}
             </p>
           )}
@@ -219,19 +219,19 @@ export function Timeline({
           {item.kind === "review" && <ReviewNote item={item} />}
           {item.kind === "files" && <Files item={item} />}
           {item.kind === "error" && (
-            <p role="alert" className="max-w-[72ch] rounded-md bg-fail-wash px-4 py-3 text-fail [overflow-wrap:anywhere]">
+            <p role="alert" className="max-w-[78ch] rounded-lg bg-fail-wash px-3.5 py-2.5 text-fail [overflow-wrap:anywhere]">
               {item.text}
             </p>
           )}
           {item.kind === "end" && (
             <p
-              className={`border-t border-line pt-4 font-bold ${
+              className={`border-t border-line pt-3 text-small font-medium ${
                 item.status === "completed" ? "text-done" : item.status === "failed" ? "text-fail" : "text-ink-soft"
               }`}
             >
               {t(`end.${item.status}`)}
               {item.error && (
-                <span className="mt-1 block max-w-[72ch] font-normal [overflow-wrap:anywhere]">{item.error}</span>
+                <span className="mt-1 block max-w-[78ch] font-normal [overflow-wrap:anywhere]">{item.error}</span>
               )}
             </p>
           )}

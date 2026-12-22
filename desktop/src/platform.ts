@@ -1,4 +1,4 @@
-import type { Backend } from "./types";
+import type { Backend, StartupProgress } from "./types";
 
 const URL_KEY = "matAgent.backendUrl";
 const TOKEN_KEY = "matAgent.backendToken";
@@ -76,4 +76,66 @@ export async function revealPath(path: string): Promise<void> {
   if (!isDesktopApp) return;
   const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
   await revealItemInDir(path);
+}
+
+/** Desktop app only: how far starting the backend has got; null elsewhere. */
+export async function backendProgress(): Promise<StartupProgress | null> {
+  if (!isDesktopApp) return null;
+  try {
+    return await invoke<StartupProgress>("backend_progress");
+  } catch {
+    return null;
+  }
+}
+
+/** Desktop app only: the app's own version, e.g. "0.2.0". */
+export async function appVersion(): Promise<string | null> {
+  if (!isDesktopApp) return null;
+  try {
+    const { getVersion } = await import("@tauri-apps/api/app");
+    return await getVersion();
+  } catch {
+    return null;
+  }
+}
+
+export type NotifyPermission = "granted" | "denied" | "unavailable";
+
+/**
+ * Whether the system lets this app post notifications. With `ask`, the
+ * system's own prompt is shown if the user has not answered it yet.
+ */
+export async function notifyPermission(ask: boolean): Promise<NotifyPermission> {
+  if (!isDesktopApp) return "unavailable";
+  try {
+    const { isPermissionGranted, requestPermission } = await import("@tauri-apps/plugin-notification");
+    if (await isPermissionGranted()) return "granted";
+    if (!ask) return "denied";
+    return (await requestPermission()) === "granted" ? "granted" : "denied";
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** Post a system notification. False if it could not be handed over. */
+export async function systemNotify(title: string, body: string): Promise<boolean> {
+  if ((await notifyPermission(true)) !== "granted") return false;
+  try {
+    const { sendNotification } = await import("@tauri-apps/plugin-notification");
+    sendNotification({ title, body });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Number on the Dock icon; 0 clears it. Does nothing outside the desktop app. */
+export async function setDockBadge(count: number): Promise<void> {
+  if (!isDesktopApp) return;
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().setBadgeCount(count > 0 ? count : undefined);
+  } catch {
+    /* a missing badge is not worth interrupting anyone for */
+  }
 }

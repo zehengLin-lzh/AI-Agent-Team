@@ -42,10 +42,10 @@ export function JumpPalette({ open, onClose }: { open: boolean; onClose: () => v
         role="dialog"
         aria-modal="true"
         aria-label={t("jump.label")}
-        className="w-full max-w-[36rem] overflow-hidden rounded-lg border border-line bg-surface shadow-2xl"
+        className="w-full max-w-[34rem] overflow-hidden rounded-xl border border-line-strong bg-surface shadow-pop"
       >
-        <div className="flex items-center gap-2 border-b border-line px-3 focus-within:shadow-[inset_0_-2px_0_var(--accent)]">
-          <Search size={16} aria-hidden className="shrink-0 text-ink-soft" />
+        <div className="flex items-center gap-2 border-b border-line px-3">
+          <Search size={14} aria-hidden className="shrink-0 text-ink-soft" />
           <input
             autoFocus
             role="combobox"
@@ -69,10 +69,10 @@ export function JumpPalette({ open, onClose }: { open: boolean; onClose: () => v
                 setIndex(Math.max(active - 1, 0));
               } else if (e.key === "Enter" && results[active]) go(results[active].id);
             }}
-            className="h-11 min-w-0 flex-1 bg-transparent text-base placeholder:text-ink-soft/70 focus-visible:outline-none"
+            className="h-10 min-w-0 flex-1 bg-transparent text-read placeholder:text-ink-faint focus-visible:outline-none"
           />
         </div>
-        <ul id="jump-results" role="listbox" className="max-h-[50vh] overflow-y-auto p-1.5">
+        <ul id="jump-results" role="listbox" className="max-h-[50vh] overflow-y-auto p-1">
           {results.length === 0 && <li className="px-3 py-4 text-ink-soft">{t("jump.none")}</li>}
           {results.map((task, i) => (
             <li
@@ -82,19 +82,19 @@ export function JumpPalette({ open, onClose }: { open: boolean; onClose: () => v
               aria-selected={i === active}
               onMouseMove={() => setIndex(i)}
               onClick={() => go(task.id)}
-              className={`flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 ${
-                i === active ? "bg-raised shadow-[inset_0_0_0_1px_var(--line)]" : ""
+              className={`flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 ${
+                i === active ? "bg-accent-wash" : ""
               }`}
             >
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-bold">{task.title}</span>
+                <span className="block truncate font-medium">{task.title}</span>
                 {projectPath(task) && (
-                  <span className="block truncate text-[13px] text-ink-soft">
+                  <span className="block truncate text-small text-ink-soft">
                     {projectName(projectPath(task))}
                   </span>
                 )}
               </span>
-              <StatusLabel status={task.status} className="shrink-0 text-[13px]" />
+              <StatusLabel status={task.status} className="shrink-0 text-small" />
             </li>
           ))}
         </ul>

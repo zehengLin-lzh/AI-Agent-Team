@@ -3,13 +3,13 @@ import { useTranslation } from "react-i18next";
 import type { TaskStatus } from "../types";
 
 const STATUS_COLOR: Record<TaskStatus, string> = {
-  queued: "text-ink-soft",
+  queued: "text-ink-faint",
   running: "text-run",
   waiting_for_user: "text-wait",
   completed: "text-done",
   failed: "text-fail",
-  cancelled: "text-ink-soft",
-  interrupted: "text-ink-soft",
+  cancelled: "text-ink-faint",
+  interrupted: "text-ink-faint",
 };
 
 /** The dot alone, for places where the status is named next to it or in a tooltip. */
@@ -18,7 +18,7 @@ export function StatusDot({ status }: { status: TaskStatus }) {
   return (
     <span
       aria-hidden
-      className={`inline-block size-2 shrink-0 rounded-full border-[1.5px] border-current ${STATUS_COLOR[status]} ${
+      className={`inline-block size-[0.4375rem] shrink-0 rounded-full border-[1.5px] border-current ${STATUS_COLOR[status]} ${
         hollow ? "" : "bg-current"
       } ${status === "running" ? "breathe" : ""}`}
     />
@@ -49,7 +49,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       {...rest}
-      className={`inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-soft hover:bg-raised hover:text-ink ${className}`}
+      className={`inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-soft hover:bg-hover hover:text-ink aria-pressed:bg-accent-wash aria-pressed:text-accent ${className}`}
     >
       {children}
     </button>
@@ -58,9 +58,9 @@ export function IconButton({
 
 type Variant = "primary" | "quiet" | "danger";
 const VARIANT: Record<Variant, string> = {
-  primary: "bg-accent text-accent-ink hover:brightness-110 border-transparent",
-  quiet: "bg-raised text-ink border-line hover:border-ink-soft",
-  danger: "bg-raised text-fail border-line hover:border-fail",
+  primary: "bg-accent-solid text-accent-ink border-transparent hover:brightness-110",
+  quiet: "bg-raised text-ink border-line-strong hover:bg-hover",
+  danger: "bg-raised text-fail border-line-strong hover:border-fail",
 };
 
 export function Button({
@@ -73,7 +73,7 @@ export function Button({
     <button
       type="button"
       {...rest}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 font-bold cursor-pointer ${VARIANT[variant]} ${className}`}
+      className={`inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-small font-medium ${VARIANT[variant]} ${className}`}
     >
       {children}
     </button>
@@ -81,7 +81,24 @@ export function Button({
 }
 
 export const fieldClass =
-  "w-full rounded-md border border-line bg-raised px-3 py-2 placeholder:text-ink-soft/70";
+  "w-full rounded-md border border-line-strong bg-raised px-2.5 py-1.5 placeholder:text-ink-faint focus:border-accent focus-visible:outline-none";
+
+/** A select drawn like the other fields, with its own chevron. */
+export const selectClass = `${fieldClass} cursor-pointer bg-[length:0.9rem] bg-[right_0.4rem_center] bg-no-repeat pr-7 bg-[image:var(--chevron)]`;
+
+/** A small rounded label in a bar: a count, a branch, a state. */
+export const chipClass =
+  "inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border border-line bg-raised px-2 text-small text-ink-soft";
+
+/** The heading strip of a side panel. */
+export function PanelHeader({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <header className="flex h-9 shrink-0 items-center gap-1 border-b border-line pl-3 pr-1">
+      <h2 className="mr-auto truncate text-small font-semibold text-ink-soft">{title}</h2>
+      {children}
+    </header>
+  );
+}
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

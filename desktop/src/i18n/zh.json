@@ -121,7 +121,24 @@
     "saveKey": "保存 key",
     "remove": "删除",
     "getKey": "获取 key",
-    "keysUnavailable": "连上后端后才能管理 key。"
+    "keysUnavailable": "连上后端后才能管理 key。",
+    "notifications": "通知",
+    "notificationsHint": "你没在看这个任务时，用系统通知提醒你。Dock 图标上的数字是等你处理的任务数。",
+    "notifyEnabled": "开启通知",
+    "notify": {
+      "question": "agent 等你回答时",
+      "review": "任务结束、有改动等你审时",
+      "failed": "任务失败时"
+    },
+    "notifyDenied": "系统没有允许这个 App 发通知。到「系统设置 → 通知 → Mat Agent Team」里打开。",
+    "notifyTest": "发一条测试通知",
+    "version": "版本 {{version}}",
+    "textSize": "字号",
+    "size": {
+      "small": "小",
+      "medium": "中",
+      "large": "大"
+    }
   },
   "error": {
     "generic": "出错了：{{reason}}"
@@ -129,7 +146,10 @@
   "startup": {
     "failed": "后端没能启动",
     "retry": "重试",
-    "starting": "正在启动后端…"
+    "starting": "正在启动后端…",
+    "preparing": "正在准备运行环境",
+    "preparingHint": "只有第一次打开需要这一步：下载 Python 和所需的组件，大约 1–2 分钟，需要联网。之后打开只要几秒。",
+    "failedHint": "如果这是第一次打开：这一步要联网下载 Python 和所需的组件。检查网络后点「重试」。下面是详细原因。"
   },
   "tabs": {
     "label": "打开的任务",
@@ -209,5 +229,40 @@
       "no_base_branch": "找不到可以合并进去的分支。可以选择「只保留分支」。",
       "nothing_to_accept": "这个任务没有可以接受的改动。"
     }
+  },
+  "setup": {
+    "ollamaDownNoKey": "还不能运行任务：没有找到正在运行的 Ollama，也没有 API key。在设置里添加一个 API key，然后在底部状态栏选择对应的服务商；或者安装并启动 Ollama。",
+    "ollamaDownHaveKey": "当前选的是 Ollama，但它没有在运行。启动 Ollama，或在底部状态栏换成你有 key 的服务商。",
+    "keyMissing": "当前选的服务商 {{provider}} 还没有 API key。在设置里添加，或在底部状态栏换一个服务商。",
+    "recheck": "重新检查"
+  },
+  "notify": {
+    "questionTitle": "{{title}}：{{agent}} 在等你回答",
+    "anAgent": "agent",
+    "reviewTitle": "{{title}}：有改动等你审",
+    "reviewBody": "{{count}} 个文件",
+    "reviewBody_other": "{{count}} 个文件",
+    "failedTitle": "{{title}} 失败了",
+    "testTitle": "Mat Agent Team",
+    "testBody": "通知可以正常显示。"
+  },
+  "git": {
+    "label": "Git 状态",
+    "flowHint": "任务在分支 {{branch}} 上，从 {{base}} 分出",
+    "notRepo": "不是 Git 仓库",
+    "changesHint": "显示或隐藏这个任务的改动",
+    "yours": "你的仓库",
+    "clean": "干净",
+    "dirty_other": "{{count}} 个未提交",
+    "detached": "未在分支上",
+    "dirtyHint": "你自己还没提交的文件。任务看不到它们；合并时如果会覆盖它们，会被拦下。",
+    "cleanHint": "你的仓库里没有未提交的文件。",
+    "noChanges": "还没有改动"
+  },
+  "rail": {
+    "label": "面板",
+    "tasks": "任务列表",
+    "changes": "改动",
+    "noChanges": "这个任务没有可审的改动"
   }
 }

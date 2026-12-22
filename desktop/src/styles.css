@@ -1,68 +1,99 @@
 @import "tailwindcss";
-@import "@fontsource/atkinson-hyperlegible/400.css";
-@import "@fontsource/atkinson-hyperlegible/700.css";
 
-/* Ink-on-slate palette, drawn dark first: this is a workbench that stays
-   open beside an editor. Colour is reserved for state: who is speaking (the
-   rail beside each agent), what a task needs from you, and what a diff
-   adds or removes. */
+/* A workbench that sits beside an editor all day, so it is drawn like one:
+   neutral graphite panels, hairline dividers, small dense type. Colour is
+   kept for state: who is speaking (the rail beside each agent), what a task
+   needs from you, and what a diff adds or removes. */
 :root {
-  --canvas: #e9edf2;
-  --surface: #f7f9fb;
+  --canvas: #ffffff;
+  --surface: #f5f6f8;
   --raised: #ffffff;
-  --ink: #1b2430;
-  --ink-soft: #55616f;
-  --line: #cfd6de;
-  --accent: #0e5f7a;
+  --hover: #e8eaee;
+  --line: #e0e2e7;
+  --line-strong: #c6c9d1;
+  --ink: #1f2329;
+  --ink-soft: #5a606b;
+  --ink-faint: #868c97;
+  --accent: #2f6fe4;
+  --accent-solid: #3574f0;
   --accent-ink: #ffffff;
-  --run: #9a6200;
-  --wait: #a3257c;
-  --wait-wash: #fbeaf5;
-  --done: #23704a;
-  --fail: #ad2f25;
-  --fail-wash: #fbeceb;
-  --code: #eef1f5;
-  --accent-wash: #dcedf3;
-  --add-wash: #dff3e7;
-  --del-wash: #fbe6e3;
+  --accent-wash: #e4ecfd;
+  --run: #1d8348;
+  --wait: #9a5f06;
+  --wait-wash: #fdf4e1;
+  --wait-line: #ecd39c;
+  --warn: #9a5f06;
+  --done: #1d8348;
+  --fail: #c13a3a;
+  --fail-wash: #fdeaea;
+  --code: #f2f3f5;
+  --add-wash: #e2f5e7;
+  --del-wash: #fde7e7;
+  --shadow: 0 12px 40px rgb(15 20 30 / 0.18);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235a606b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --canvas: #12171d;
-    --surface: #1a2028;
-    --raised: #232b35;
-    --ink: #e7ecf1;
-    --ink-soft: #9aa7b5;
-    --line: #333d49;
-    --accent: #63c3df;
-    --accent-ink: #0b1a21;
-    --run: #e5ad4a;
-    --wait: #f08fd0;
-    --wait-wash: #3a2233;
-    --done: #6fcf9b;
-    --fail: #f2877c;
-    --fail-wash: #3b2322;
-    --code: #151b22;
-    --accent-wash: #17303a;
-    --add-wash: #173224;
-    --del-wash: #3a2222;
+    --canvas: #17181b;
+    --surface: #1e1f23;
+    --raised: #26282d;
+    --hover: #2d3036;
+    --line: #2c2e34;
+    --line-strong: #3d4048;
+    --ink: #d8dade;
+    --ink-soft: #9195a0;
+    --ink-faint: #686c76;
+    --accent: #6ea4ff;
+    --accent-solid: #3574f0;
+    --accent-ink: #ffffff;
+    --accent-wash: #212f4b;
+    --run: #62bb7e;
+    --wait: #e2a84f;
+    --wait-wash: #2b2617;
+    --wait-line: #5a4a22;
+    --warn: #e2a84f;
+    --done: #62bb7e;
+    --fail: #e87474;
+    --fail-wash: #38201f;
+    --code: #121316;
+    --add-wash: #1b3324;
+    --del-wash: #3b2022;
+    --shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%239195a0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   }
 }
 
 @theme inline {
-  --font-sans: "Atkinson Hyperlegible", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+  /* Sizes are in rem so the text-size setting (the root font size) moves all of them together. */
+  --text-mini: 0.6875rem;
+  --text-mini--line-height: 1.4;
+  --text-small: 0.75rem;
+  --text-small--line-height: 1.45;
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.45;
+  --text-read: 0.875rem;
+  --text-read--line-height: 1.6;
+  --text-title: 1.125rem;
+  --text-title--line-height: 1.3;
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-raised: var(--raised);
+  --color-hover: var(--hover);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
+  --color-accent-solid: var(--accent-solid);
   --color-accent-ink: var(--accent-ink);
   --color-run: var(--run);
   --color-wait: var(--wait);
   --color-wait-wash: var(--wait-wash);
+  --color-wait-line: var(--wait-line);
+  --color-warn: var(--warn);
   --color-done: var(--done);
   --color-fail: var(--fail);
   --color-fail-wash: var(--fail-wash);
@@ -70,6 +101,18 @@
   --color-accent-wash: var(--accent-wash);
   --color-add-wash: var(--add-wash);
   --color-del-wash: var(--del-wash);
+  --shadow-pop: var(--shadow);
+}
+
+/* Text size: small is the default; the setting is in Settings. */
+html {
+  font-size: 16px;
+}
+html[data-text="medium"] {
+  font-size: 17.5px;
+}
+html[data-text="large"] {
+  font-size: 19.5px;
 }
 
 html,
@@ -82,25 +125,40 @@ body {
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
-  /* The frame (lists, tabs, bars) is set a step smaller than what agents
-     write, which stays at 16px for reading. */
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: var(--text-ui);
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  /* The window is an app, not a page: nothing is selected by a stray drag
+     across the chrome. What agents write and what a diff shows opt back in. */
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+.selectable,
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.selectable {
+  cursor: auto;
 }
 /* In the base layer so a utility (the tab strip hides its scrollbar) can override it. */
 @layer base {
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--line) transparent;
+    scrollbar-color: var(--line-strong) transparent;
   }
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
+/* In the base layer so a field that draws its own focus (a box that lights
+   up around it) can switch this ring off with a utility. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
 }
 
 button,
@@ -111,8 +169,12 @@ textarea {
   color: inherit;
 }
 button:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
+}
+select {
+  appearance: none;
+  -webkit-appearance: none;
 }
 
 /* A dot that breathes while an agent is writing or a task is running. */
@@ -132,9 +194,9 @@ button:disabled {
 
 /* Agent output is Markdown. Measure is capped for comfortable reading. */
 .prose-agent {
-  max-width: 72ch;
+  max-width: 78ch;
   overflow-wrap: anywhere;
-  font-size: 1rem;
+  font-size: var(--text-read);
   line-height: 1.6;
 }
 .prose-agent > :first-child {
@@ -157,17 +219,17 @@ button:disabled {
 .prose-agent h4 {
   margin: 1.2em 0 0.4em;
   line-height: 1.3;
-  font-weight: 700;
+  font-weight: 600;
 }
 .prose-agent h1 {
-  font-size: 1.3rem;
+  font-size: 1.1rem;
 }
 .prose-agent h2 {
-  font-size: 1.15rem;
+  font-size: 1rem;
 }
 .prose-agent h3,
 .prose-agent h4 {
-  font-size: 1rem;
+  font-size: var(--text-read);
 }
 .prose-agent ul,
 .prose-agent ol {
@@ -232,4 +294,20 @@ button:disabled {
   max-height: 7.5em;
   overflow: hidden;
   mask-image: linear-gradient(to bottom, #000 55%, transparent);
+}
+
+/* First start: something is happening, for as long as it takes. */
+@keyframes progress-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+.progress-slide {
+  animation: progress-slide 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-slide {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
 }

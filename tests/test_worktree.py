@@ -156,6 +156,40 @@ class TestIsolation:
         assert "+X = 1" in changes["new/util.py"]["diff"]
 
     @pytest.mark.asyncio
+    async def test_change_stats_counts_files_and_lines_without_diffs(self, repo, store, trees):
+        manager = TaskManager(store, writing({**EDIT, "docs/readme.md": None}), worktrees_dir=trees)
+        task = manager.create("Edit", execution_path=str(repo))
+        await _finish(manager, task.id)
+
+        full = await manager.changes(task.id)
+        assert await manager.change_stats(task.id) == {
+            "files": len(full),
+            "additions": sum(c["additions"] for c in full),
+            "deletions": sum(c["deletions"] for c in full),
+        }
+
+    @pytest.mark.asyncio
+    async def test_asking_for_changes_from_two_places_at_once_does_not_collide(self, repo, store, trees):
+        """The changes panel and the top bar both ask while a task runs. Each
+        read stages the worktree, and two git processes on one index fail
+        with "index.lock: File exists" unless they take turns."""
+        manager = TaskManager(store, writing(EDIT), worktrees_dir=trees)
+        task = manager.create("Edit", execution_path=str(repo))
+        await _finish(manager, task.id)
+
+        asks = [manager.changes(task.id) for _ in range(12)] + [manager.change_stats(task.id) for _ in range(12)]
+        answers = await asyncio.gather(*asks)
+        assert all(len(a) == 2 for a in answers[:12])
+        assert all(a["files"] == 2 for a in answers[12:])
+
+    @pytest.mark.asyncio
+    async def test_change_stats_is_zero_for_a_task_with_no_worktree(self, store, trees, tmp_path):
+        manager = TaskManager(store, writing({}), worktrees_dir=trees)
+        task = manager.create("Plain", execution_path=str(tmp_path))
+        await _finish(manager, task.id)
+        assert await manager.change_stats(task.id) == {"files": 0, "additions": 0, "deletions": 0}
+
+    @pytest.mark.asyncio
     async def test_no_changes_leaves_nothing_behind(self, repo, store, trees):
         manager = TaskManager(store, writing({}), worktrees_dir=trees)
         task = manager.create("Look only", execution_path=str(repo))
@@ -514,6 +548,9 @@ class TestApi:
         assert task["isolated"] and task["review"] == "pending" and task["review_files"] == 2
         files = client.get(f"/tasks/{task['id']}/changes").json()["files"]
         assert [f["path"] for f in files] == ["app.py", "new/util.py"]
+        stats = client.get(f"/tasks/{task['id']}/change-stats").json()
+        assert stats["files"] == 2 and stats["additions"] >= 2
+        assert client.get("/tasks/nope/change-stats").status_code == 404
 
         merged = client.post(f"/tasks/{task['id']}/accept", json={"mode": "merge"})
         assert merged.status_code == 200 and merged.json()["review"] == "merged"

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { appVersion, isDesktopApp, notifyPermission, systemNotify, type NotifyPermission } from "../platform";
+import { loadPrefs, savePrefs, type NotifyPrefs } from "../state/notify";
+import { TEXT_SIZES, loadTextSize, saveTextSize, type TextSize } from "../state/prefs";
 import { useTranslation } from "react-i18next";
 import { getLanguageChoice, setLanguageChoice, type LanguageChoice } from "../i18n";
 import { backendIsEditable } from "../platform";
 import { useStore } from "../state/store";
 import type { KeyStatus } from "../types";
-import { Button, errorMessage, fieldClass } from "./ui";
+import { Button, errorMessage, fieldClass, selectClass } from "./ui";
 
 function KeyRow({ entry, onChange }: { entry: KeyStatus; onChange: (keys: KeyStatus[]) => void }) {
   const { t } = useTranslation();
@@ -27,20 +30,20 @@ function KeyRow({ entry, onChange }: { entry: KeyStatus; onChange: (keys: KeySta
   };
 
   return (
-    <li className="border-t border-line py-3">
+    <li className="border-t border-line py-2.5">
       <div className="flex flex-wrap items-baseline gap-x-3">
-        <span className="font-bold">{entry.provider}</span>
-        <span className={`font-mono text-sm ${entry.set ? "text-done" : "text-ink-soft"}`}>
+        <span className="font-medium">{entry.provider}</span>
+        <span className={`font-mono text-small ${entry.set ? "text-done" : "text-ink-soft"}`}>
           {entry.set ? entry.masked : t("settings.notSet")}
         </span>
         {entry.url && (
-          <a href={entry.url} target="_blank" rel="noreferrer noopener" className="ml-auto text-sm text-accent underline">
+          <a href={entry.url} target="_blank" rel="noreferrer noopener" className="ml-auto text-small text-accent hover:underline">
             {t("settings.getKey")}
           </a>
         )}
       </div>
       <form
-        className="mt-2 flex flex-wrap gap-2"
+        className="mt-1.5 flex flex-wrap gap-2"
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           void run(() => api.setKey(entry.provider, value));
@@ -53,7 +56,7 @@ function KeyRow({ entry, onChange }: { entry: KeyStatus; onChange: (keys: KeySta
           onChange={(e) => setValue(e.target.value)}
           aria-label={`${entry.provider} — ${t("settings.keyPlaceholder")}`}
           placeholder={t("settings.keyPlaceholder")}
-          className={`${fieldClass} min-w-0 flex-1 font-mono text-sm`}
+          className={`${fieldClass} h-7 min-w-0 flex-1 py-0 font-mono text-small`}
         />
         <Button type="submit" disabled={busy || !value.trim()}>
           {t("settings.saveKey")}
@@ -65,11 +68,75 @@ function KeyRow({ entry, onChange }: { entry: KeyStatus; onChange: (keys: KeySta
         )}
       </form>
       {error && (
-        <p role="alert" className="mt-1 text-sm text-fail">
+        <p role="alert" className="mt-1 text-small text-fail">
           {error}
         </p>
       )}
     </li>
+  );
+}
+
+const NOTICE_KINDS = ["question", "review", "failed"] as const;
+
+/** Desktop app only: which moments post a system notification. */
+function NotificationSettings({ open }: { open: boolean }) {
+  const { t } = useTranslation();
+  const [prefs, setPrefs] = useState<NotifyPrefs>(loadPrefs);
+  const [permission, setPermission] = useState<NotifyPermission | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setPrefs(loadPrefs());
+    void notifyPermission(false).then(setPermission);
+  }, [open]);
+
+  const change = (patch: Partial<NotifyPrefs>) => {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    savePrefs(next);
+    // Turning it on is the moment to let the system ask.
+    if (patch.enabled) void notifyPermission(true).then(setPermission);
+  };
+
+  return (
+    <section>
+      <h3 className="font-semibold">{t("settings.notifications")}</h3>
+      <p className="mb-2 text-small text-ink-soft">{t("settings.notificationsHint")}</p>
+      <label className="flex items-center gap-2 py-1">
+        <input type="checkbox" className="size-3.5 accent-[var(--accent-solid)]" checked={prefs.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
+        <span>{t("settings.notifyEnabled")}</span>
+      </label>
+      <div className="ml-6 flex flex-col">
+        {NOTICE_KINDS.map((kind) => (
+          <label key={kind} className={`flex items-center gap-2 py-1 ${prefs.enabled ? "" : "text-ink-soft"}`}>
+            <input
+              type="checkbox"
+              className="size-3.5 accent-[var(--accent-solid)]"
+              disabled={!prefs.enabled}
+              checked={prefs[kind]}
+              onChange={(e) => change({ [kind]: e.target.checked })}
+            />
+            <span>{t(`settings.notify.${kind}`)}</span>
+          </label>
+        ))}
+      </div>
+      {prefs.enabled && permission === "denied" && (
+        <p role="status" className="mt-2 text-small text-fail">
+          {t("settings.notifyDenied")}
+        </p>
+      )}
+      <div className="mt-2">
+        <Button
+          onClick={() =>
+            void systemNotify(t("notify.testTitle"), t("notify.testBody")).then(() =>
+              notifyPermission(false).then(setPermission),
+            )
+          }
+        >
+          {t("settings.notifyTest")}
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -82,9 +149,15 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const setBackend = useStore((s) => s.setBackend);
 
   const [language, setLanguage] = useState<LanguageChoice>(getLanguageChoice());
+  const [textSize, setTextSize] = useState<TextSize>(loadTextSize);
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
   const [keys, setKeys] = useState<KeyStatus[] | null>(null);
+  const [version, setVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    void appVersion().then(setVersion);
+  }, []);
 
   useEffect(() => {
     const el = dialog.current;
@@ -106,19 +179,43 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
       ref={dialog}
       onClose={onClose}
       aria-labelledby="settings-title"
-      className="m-auto max-h-[90vh] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-line bg-surface p-0 text-ink backdrop:bg-black/40"
+      className="m-auto max-h-[88vh] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line-strong bg-surface p-0 text-ink shadow-pop backdrop:bg-black/45"
     >
-      <header className="sticky top-0 flex items-center justify-between border-b border-line bg-surface px-5 py-3">
-        <h2 id="settings-title" className="text-xl font-bold">
+      <header className="sticky top-0 z-10 flex h-11 items-center justify-between border-b border-line bg-surface pl-4 pr-2">
+        <h2 id="settings-title" className="text-title font-semibold">
           {t("settings.title")}
         </h2>
         <Button onClick={onClose}>{t("settings.close")}</Button>
       </header>
 
-      <div className="flex flex-col gap-7 px-5 py-5">
-        <section>
+      <div className="flex flex-col gap-6 px-4 py-4">
+        <section className="flex flex-wrap gap-x-8 gap-y-4">
+          <div className="flex flex-col gap-1">
+            <span id="text-size-label" className="font-semibold">
+              {t("settings.textSize")}
+            </span>
+            {/* Shown at its own size, so the choice can be seen before it is made. */}
+            <div role="radiogroup" aria-labelledby="text-size-label" className="flex h-8 items-stretch rounded-md border border-line-strong bg-raised p-0.5">
+              {TEXT_SIZES.map((size, i) => (
+                <button
+                  key={size}
+                  type="button"
+                  role="radio"
+                  aria-checked={textSize === size}
+                  onClick={() => {
+                    setTextSize(size);
+                    saveTextSize(size);
+                  }}
+                  style={{ fontSize: `${13 + i * 2}px` }}
+                  className="min-w-12 cursor-pointer rounded px-2.5 leading-none text-ink-soft aria-checked:bg-accent-wash aria-checked:font-medium aria-checked:text-ink"
+                >
+                  {t(`settings.size.${size}`)}
+                </button>
+              ))}
+            </div>
+          </div>
           <label className="flex flex-col gap-1">
-            <span className="font-bold">{t("settings.language")}</span>
+            <span className="font-semibold">{t("settings.language")}</span>
             <select
               value={language}
               onChange={(e) => {
@@ -126,7 +223,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
                 setLanguage(choice);
                 setLanguageChoice(choice);
               }}
-              className={`${fieldClass} max-w-xs`}
+              className={`${selectClass} h-8 w-44 py-0`}
             >
               <option value="system">{t("settings.system")}</option>
               <option value="zh">中文</option>
@@ -137,7 +234,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
 
         {backendIsEditable && (
           <section>
-            <h3 className="mb-2 font-bold">{t("settings.connection")}</h3>
+            <h3 className="mb-2 font-semibold">{t("settings.connection")}</h3>
             <form
               className="flex flex-col gap-3"
               onSubmit={(e) => {
@@ -153,7 +250,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   spellCheck={false}
-                  className={`${fieldClass} font-mono text-sm`}
+                  className={`${fieldClass} font-mono text-small`}
                 />
               </label>
               <label className="flex flex-col gap-1">
@@ -163,9 +260,9 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
                   autoComplete="off"
                   value={token}
                   onChange={(e) => setToken(e.target.value)}
-                  className={`${fieldClass} font-mono text-sm`}
+                  className={`${fieldClass} font-mono text-small`}
                 />
-                <span className="text-sm text-ink-soft">{t("settings.tokenHint")}</span>
+                <span className="text-small text-ink-soft">{t("settings.tokenHint")}</span>
               </label>
               <div>
                 <Button type="submit" variant="primary">
@@ -177,8 +274,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         )}
 
         <section>
-          <h3 className="font-bold">{t("settings.keys")}</h3>
-          <p className="mb-2 text-sm text-ink-soft">{t("settings.keysHint")}</p>
+          <h3 className="font-semibold">{t("settings.keys")}</h3>
+          <p className="mb-2 text-small text-ink-soft">{t("settings.keysHint")}</p>
           {keys ? (
             <ul>
               {keys.map((entry) => (
@@ -189,6 +286,10 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             <p className="text-ink-soft">{connected ? t("model.loading") : t("settings.keysUnavailable")}</p>
           )}
         </section>
+
+        {isDesktopApp && <NotificationSettings open={open} />}
+
+        {version && <p className="text-small text-ink-soft">{t("settings.version", { version })}</p>}
       </div>
     </dialog>
   );

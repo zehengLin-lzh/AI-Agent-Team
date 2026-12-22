@@ -4,6 +4,14 @@ A local-first AI agent team that thinks, plans, codes, and reviews — powered b
 
 ## Demo
 
+**Desktop app**: one task from the request to the merge.
+
+![Desktop demo](demo/desktop-demo.gif)
+
+The app in this recording is the real one. What the agents say is scripted demo data, so the recording needs no model or API key and comes out the same every time; `bash demo/desktop/record.sh` makes it again.
+
+**CLI**
+
 ![CLI Demo](demo/cli-demo.gif)
 
 ---
@@ -119,6 +127,10 @@ Opens the desktop app if you have built it; otherwise builds the browser version
 
 When the project folder is a git repository, each task works on its own branch in its own worktree, so your files are untouched until you say so. The Changes panel on the right shows what the task changed; from there you accept (merge into the branch you were on), keep the branch for later, or discard. Changes you have not committed are not seen by the task. A folder that is not a git repository is written to directly and has no review step. ⌘K jumps to a task by name.
 
+The window is laid out like an editor. The bar along the top is the git status of what you are looking at: the project, the branch the task started from and the task's own branch, how many files the task has changed with lines added and removed (click it to open Changes), and your own checkout, either clean or with its count of uncommitted files. The strip of icons at the far left shows and hides the task list and the Changes panel; the task list, the conversation and Changes can each be dragged wider or narrower. Text is small by default; Settings has three text sizes.
+
+To try the app without a model or a key, run `uv run python demo/desktop/serve.py` and open `http://127.0.0.1:8765/app/`. It serves the real UI and backend with scripted agents and a small sample repository in a temporary folder.
+
 To work on the UI itself, run the backend and `npm --prefix desktop run dev` (hot reload at `http://localhost:5173`). Tests: `npm --prefix desktop test`.
 
 **Desktop app.** Build it once (needs [Rust](https://rustup.rs) as well as Node.js):
@@ -129,6 +141,18 @@ npm --prefix desktop run tauri build
 ```
 
 The app lands in `desktop/src-tauri/target/release/bundle/macos/`. It starts the backend itself when it opens and stops it when it quits, so there is nothing else to run. It is unsigned and uses this checkout and `uv`; set `AGENT_TEAM_HOME` if you move the checkout. If the backend fails to start, the window shows the reason; the full output is in `~/Library/Logs/dev.matagent.desktop/backend.log`. `npm --prefix desktop run tauri dev` runs the app with hot reload.
+
+**An app you can give to someone else** (Apple-silicon Macs):
+
+```bash
+npm --prefix desktop run bundle
+```
+
+This makes `desktop/src-tauri/target/release/bundle/dmg/Mat Agent Team_<version>_aarch64.dmg` (about 22 MB). That app carries the backend and its own `uv`, so the other person needs neither this repository nor Python. The first time it opens it downloads Python and the libraries (a minute or two, needs the internet); after that it opens in a second or two. Everything it writes (API keys, `mcp.json`, databases, the Python environment) goes to `~/Library/Application Support/dev.matagent.desktop/`, never into the app. They still need an API key or a running Ollama; the app says so until one is there. The app is not signed by Apple, so macOS asks before the first open: see [docs/INSTALL.md](docs/INSTALL.md) ([中文](docs/INSTALL.zh.md)). Updating means installing a newer dmg over the old app; the data stays.
+
+A bundled app opened from `bin/mat-agent-desktop` still runs this checkout with your own keys and data, because the script sets `AGENT_TEAM_HOME`.
+
+**Notifications.** The desktop app posts a system notification when an agent is waiting for your answer, when a task ends with changes to review, and when a task fails, unless you are looking at that task. The Dock icon shows how many tasks are waiting on you. Switches and a test button are in Settings.
 
 The backend only accepts browser requests from `localhost`. Phone access is planned.
 
@@ -321,6 +345,7 @@ A task is a pipeline run that keeps going when the client disconnects. Events ar
 | POST | `/tasks/{id}/reply` | Answer an agent's question: `{content}` |
 | POST | `/tasks/{id}/cancel` | Cancel |
 | GET | `/tasks/{id}/changes` | Files an isolated task changed, with diffs |
+| GET | `/tasks/{id}/change-stats` | Just the totals: `{files, additions, deletions}` |
 | POST | `/tasks/{id}/accept` | `{mode}`: `merge` into the starting branch, or `keep` the task's branch |
 | POST | `/tasks/{id}/discard` | Delete the task's changes, worktree and branch |
 | GET | `/repo-status?path=` | Whether a folder can be isolated, its branch, uncommitted file count |
@@ -335,6 +360,7 @@ curl -X POST localhost:8000/tasks -H 'Content-Type: application/json' \
 - **Replying over the stream**: send `{"type": "reply", "content": "..."}` on the WebSocket.
 - **Isolation**: a task that writes into a git repository with at least one commit gets a branch (`task/<title>-<id>`) and a worktree under `data/worktrees/` (`AGENT_TEAM_WORKTREES_DIR`), cut from `HEAD`. When it ends with changes its `review` is `pending` until you accept or discard. A merge that would conflict or overwrite uncommitted changes is refused with 409 `{code, message, files}` and leaves the repository as it was.
 - **Concurrency**: `AGENT_TEAM_MAX_CONCURRENT_TASKS` (default 2). Isolated tasks can share a repository; two tasks cannot write into the same non-git `execution_path` at once (HTTP 409).
+- **Where files are written**: API keys (`.env`), `mcp.json`, `data/`, `plans/` and learned skills live in the checkout. Set `AGENT_TEAM_DATA_HOME` to keep them somewhere else; the packaged desktop app does.
 - **Access token** (optional): set `AGENT_TEAM_API_TOKEN` to require `Authorization: Bearer <token>` on every `/tasks` endpoint. A WebSocket client that cannot set headers sends `{"type": "auth", "token": "..."}` as its first message.
 - **Limits**: tasks that were active when the backend stopped are marked `interrupted`, not resumed.
 

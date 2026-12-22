@@ -419,6 +419,38 @@ async def chat(req: ChatRequest):
     )
 
 
+@app.get("/setup-status")
+async def setup_status():
+    """Whether a task could run right now, without spending anything to find out.
+
+    A new install has neither a running Ollama nor an API key; the UI uses this
+    to say so before the first task fails.
+    """
+    from agent_team.config import OLLAMA_BASE_URL
+    from agent_team.llm.keys import PROVIDER_KEY_NAMES, has_key
+
+    active = get_active_provider_name()
+    key_provider = getattr(get_provider(), "key_provider", None)
+    ollama_running = False
+    try:
+        async with httpx.AsyncClient(timeout=1.5) as client:
+            ollama_running = (await client.get(f"{OLLAMA_BASE_URL}/api/tags")).status_code == 200
+    except httpx.HTTPError:
+        pass
+    if active == "ollama":
+        ready = ollama_running
+    elif key_provider:
+        ready = has_key(key_provider)
+    else:
+        ready = True
+    return {
+        "ready": ready,
+        "active_provider": active,
+        "ollama_running": ollama_running,
+        "has_any_key": any(has_key(p) for p in PROVIDER_KEY_NAMES),
+    }
+
+
 @app.get("/health")
 async def health():
     provider = get_provider()

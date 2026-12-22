@@ -208,8 +208,19 @@ class TaskManager:
         task = self.get(task_id)
         if not (task.worktree_path and task.base_commit):
             return []
-        files = await asyncio.to_thread(wt.changes, task.worktree_path, task.base_commit)
+        # Reading stages the worktree's index, so reads take turns with each
+        # other and with whatever else is running git on this repository.
+        async with self._repo_lock(task.repo_path or task.worktree_path):
+            files = await asyncio.to_thread(wt.changes, task.worktree_path, task.base_commit)
         return [f.to_dict() for f in files]
+
+    async def change_stats(self, task_id: str) -> dict:
+        """Files and lines the task has changed so far, without the diffs."""
+        task = self.get(task_id)
+        if not (task.worktree_path and task.base_commit):
+            return {"files": 0, "additions": 0, "deletions": 0}
+        async with self._repo_lock(task.repo_path or task.worktree_path):
+            return await asyncio.to_thread(wt.change_stats, task.worktree_path, task.base_commit)
 
     def _reviewable(self, task_id: str) -> Task:
         task = self.get(task_id)

@@ -196,6 +196,26 @@ def changes(worktree: str | Path, base_commit: str) -> list[FileChange]:
     return result
 
 
+def change_stats(worktree: str | Path, base_commit: str) -> dict:
+    """How much the task changed since `base_commit`, without the diffs.
+
+    Cheap enough to ask for every few seconds while agents are writing.
+    """
+    stats = {"files": 0, "additions": 0, "deletions": 0}
+    worktree = Path(worktree)
+    if not worktree.is_dir():
+        return stats
+    _git(worktree, "add", "-A")
+    counts = _git(worktree, "diff", "--cached", "--no-renames", "--numstat", "-z", base_commit).stdout
+    for entry in (e for e in counts.split("\0") if e):
+        added, deleted, _path = entry.split("\t", 2)
+        stats["files"] += 1
+        if added != "-":  # "-" marks a binary file, which has no line counts
+            stats["additions"] += int(added)
+            stats["deletions"] += int(deleted)
+    return stats
+
+
 def _commit(worktree: Path, base_commit: str, message: str) -> None:
     """Commit whatever the task left uncommitted. Raises if there is nothing at all."""
     _git(worktree, "add", "-A")

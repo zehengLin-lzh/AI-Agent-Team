@@ -19,11 +19,11 @@ export function StatusBar() {
   const tokens = useStore((s) => (s.selected ? s.timelines[s.selected]?.totalTokens : null));
 
   return (
-    <footer className="flex h-8 shrink-0 items-center gap-4 overflow-hidden border-t border-line bg-surface px-3 text-[13px] text-ink-soft">
+    <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden border-t border-line bg-surface px-3 text-small text-ink-soft">
       <span className="inline-flex shrink-0 items-center gap-1.5">
         <span
           aria-hidden
-          className={`inline-block size-2 rounded-full bg-current ${DOT[connection]} ${
+          className={`inline-block size-[0.4375rem] rounded-full bg-current ${DOT[connection]} ${
             connection === "connecting" ? "breathe" : ""
           }`}
         />
@@ -32,7 +32,7 @@ export function StatusBar() {
       <ModelPicker />
       {running > 0 && <span className="shrink-0">{t("bar.running", { count: running })}</span>}
       {tokens != null && (
-        <span className="ml-auto shrink-0">
+        <span className="ml-auto shrink-0 font-mono">
           {t("bar.tokens", { count: tokens, formatParams: { count: {} } })}
         </span>
       )}

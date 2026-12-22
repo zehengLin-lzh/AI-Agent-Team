@@ -22,8 +22,9 @@ cd "$REPO_ROOT"
 
 APP="desktop/src-tauri/target/release/bundle/macos/Mat Agent Team.app"
 if [[ $# -eq 0 && -d "$APP" ]]; then
-  # The app starts and stops its own backend.
-  exec open "$APP"
+  # The app starts and stops its own backend. From here it always runs this
+  # checkout (your keys, your data), even if the app carries its own backend.
+  exec open --env "AGENT_TEAM_HOME=$REPO_ROOT" "$APP"
 fi
 
 if [[ "${1:-}" == "--rebuild" || ! -f desktop/dist/index.html ]]; then
