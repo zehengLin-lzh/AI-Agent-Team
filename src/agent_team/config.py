@@ -106,6 +106,10 @@ DEFAULT_PLAN_DIR = REPO_ROOT / "plans"
 DATA_DIR = REPO_ROOT / "data"
 MEMORY_DB_PATH = DATA_DIR / "memory.db"
 SESSIONS_DIR = DATA_DIR / "sessions"
+TASKS_DB_PATH = DATA_DIR / "tasks.db"
+# Pipelines that may run at once; further tasks wait as "queued".
+# Kept low by default because a local Ollama model serves them all.
+MAX_CONCURRENT_TASKS = max(1, int(os.getenv("AGENT_TEAM_MAX_CONCURRENT_TASKS", "2")))
 MAX_CONTEXT_TOKENS = 24000
 MAX_INPUT_LENGTH = 50000
 OLLAMA_NUM_CTX = 16384  # Ollama context window — must be set explicitly

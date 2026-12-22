@@ -47,6 +47,7 @@ That's it. `mat-agent-cli` gives you the interactive terminal, `mat-agent` start
 | `src/agent_team/files/` | Code file writer + directory scaffolding |
 | `src/agent_team/security/` | Command sandbox, input validation, workspace isolation |
 | `src/agent_team/skills/` | Skill registry + SKILL.md loader |
+| `src/agent_team/tasks/` | Background tasks — persisted, resumable pipeline runs |
 | `skills/` | Skill definitions (thinking, coding, brainstorming, architecture, execution) |
 | `data/` | Runtime data — SQLite, sessions (gitignored) |
 | `plans/` | Generated plans (gitignored) |
@@ -279,6 +280,34 @@ docker run --gpus all -p 8080:80 \
 
 export HF_API_URL="http://localhost:8080"
 ```
+
+---
+
+## Tasks API (background runs)
+
+A task is a pipeline run that keeps going when the client disconnects. Events are stored in `data/tasks.db`, so a client can reconnect and resume. Several tasks can run at once.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/tasks` | Create a task: `{prompt, mode, execution_path, plan_only}` |
+| GET | `/tasks` | List tasks with status and any pending question |
+| GET | `/tasks/{id}` | One task |
+| GET | `/tasks/{id}/events?after=N` | Stored events after sequence `N` |
+| WS | `/tasks/{id}/stream?after=N` | Replay, then live events until the task ends |
+| POST | `/tasks/{id}/reply` | Answer an agent's question: `{content}` |
+| POST | `/tasks/{id}/cancel` | Cancel |
+
+```bash
+curl -X POST localhost:8000/tasks -H 'Content-Type: application/json' \
+  -d '{"prompt": "Write a function that reverses a string", "plan_only": true}'
+```
+
+- **Statuses**: `queued`, `running`, `waiting_for_user`, `completed`, `failed`, `cancelled`, `interrupted`.
+- **Resuming**: every stored event has an increasing `seq`. Reconnect with `?after=<last seq you saw>`. Live-only events (`token`, `agent_partial`) have `seq: null`.
+- **Replying over the stream**: send `{"type": "reply", "content": "..."}` on the WebSocket.
+- **Concurrency**: `AGENT_TEAM_MAX_CONCURRENT_TASKS` (default 2). Two tasks cannot write into the same `execution_path` at once (HTTP 409).
+- **Access token** (optional): set `AGENT_TEAM_API_TOKEN` to require `Authorization: Bearer <token>` on every `/tasks` endpoint. A WebSocket client that cannot set headers sends `{"type": "auth", "token": "..."}` as its first message.
+- **Limits**: tasks that were active when the backend stopped are marked `interrupted`, not resumed.
 
 ---
 

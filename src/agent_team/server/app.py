@@ -1,5 +1,6 @@
 """Agent Team Backend -- FastAPI application."""
 import json
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -23,8 +24,84 @@ from agent_team.server.models import (
 from agent_team.agents.definitions import AgentMode
 from agent_team.plans.storage import save_plan_markdown
 from agent_team.security.validator import validate_plan_input, ValidationError
+from agent_team.server.tasks_api import router as tasks_router
+from agent_team.tasks import Task, TaskEmitter, TaskManager, TaskStore
 
-app = FastAPI(title="Mat Agent Team v8.0")
+
+async def build_team(
+    emitter,
+    *,
+    execution_path: str | None = None,
+    plan_only: bool = False,
+    reuse_plan: bool = False,
+    prior_phase_outputs: dict | None = None,
+    session_context: str = "",
+    announce_mcp: bool = False,
+) -> AgentTeam:
+    """Create an AgentTeam and attach MCP tools — shared by /ws, /ask and tasks.
+
+    With announce_mcp the outcome of the MCP setup is emitted as a status
+    event; without it a failure is silently skipped.
+    """
+    team = AgentTeam(
+        emitter,
+        execution_path=execution_path,
+        plan_only=plan_only,
+        reuse_plan=reuse_plan,
+        prior_phase_outputs=prior_phase_outputs,
+    )
+    if session_context:
+        team.session_context = session_context
+
+    try:
+        from agent_team.mcp.registry import MCPRegistry
+        mcp_reg = MCPRegistry()
+        await mcp_reg.connect_all()
+        tools_prompt = mcp_reg.format_tools_prompt()
+        if tools_prompt:
+            team.mcp_tools_prompt = tools_prompt
+            team.mcp_registry = mcp_reg
+            if announce_mcp:
+                await emitter.emit("status", {
+                    "phase": "mcp",
+                    "message": f"MCP: {len(mcp_reg.get_all_tools())} tools loaded",
+                })
+    except Exception as exc:
+        if announce_mcp:
+            import traceback
+            await emitter.emit("status", {
+                "phase": "mcp",
+                "message": f"MCP setup skipped: {exc}",
+            })
+            traceback.print_exc()
+    return team
+
+
+async def _run_task_pipeline(emitter: TaskEmitter, task: Task) -> None:
+    team = await build_team(
+        emitter,
+        execution_path=task.execution_path,
+        plan_only=task.plan_only,
+        announce_mcp=True,
+    )
+    await team.run(task.prompt, mode=task.mode)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    store = TaskStore()
+    manager = TaskManager(store, _run_task_pipeline)
+    manager.recover()
+    app.state.task_manager = manager
+    try:
+        yield
+    finally:
+        await manager.shutdown()
+        store.close()
+
+
+app = FastAPI(title="Mat Agent Team v8.0", lifespan=_lifespan)
+app.include_router(tasks_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -52,39 +129,15 @@ async def websocket_endpoint(websocket: WebSocket):
                 return
 
             emitter = WebSocketEmitter(websocket)
-            team = AgentTeam(
+            team = await build_team(
                 emitter,
                 execution_path=data.get("execution_path"),
                 plan_only=data.get("plan_only", False),
                 reuse_plan=data.get("reuse_plan", False),
                 prior_phase_outputs=data.get("phase_outputs"),
+                session_context=data.get("session_context", ""),
+                announce_mcp=True,
             )
-
-            # Inject session context if provided
-            session_ctx = data.get("session_context", "")
-            if session_ctx:
-                team.session_context = session_ctx
-
-            # Inject MCP tools if available
-            try:
-                from agent_team.mcp.registry import MCPRegistry
-                mcp_reg = MCPRegistry()
-                await mcp_reg.connect_all()
-                tools_prompt = mcp_reg.format_tools_prompt()
-                if tools_prompt:
-                    team.mcp_tools_prompt = tools_prompt
-                    team.mcp_registry = mcp_reg
-                    await emitter.emit("status", {
-                        "phase": "mcp",
-                        "message": f"MCP: {len(mcp_reg.get_all_tools())} tools loaded",
-                    })
-            except Exception as exc:
-                import traceback
-                await emitter.emit("status", {
-                    "phase": "mcp",
-                    "message": f"MCP setup skipped: {exc}",
-                })
-                traceback.print_exc()
 
             mode = data.get("mode", "coding")
             await team.run(data["content"], mode=mode)
@@ -120,23 +173,11 @@ async def ask(request: AskRequest):
     try:
         # Use AgentTeam with CallbackEmitter — no WebSocket needed
         emitter = CallbackEmitter()
-        team = AgentTeam(
+        team = await build_team(
             emitter,
             execution_path=execution_path,
             plan_only=(mode == AskMode.PLAN_ONLY),
         )
-
-        # Inject MCP tools if available
-        try:
-            from agent_team.mcp.registry import MCPRegistry
-            mcp_reg = MCPRegistry()
-            await mcp_reg.connect_all()
-            tools_prompt = mcp_reg.format_tools_prompt()
-            if tools_prompt:
-                team.mcp_tools_prompt = tools_prompt
-                team.mcp_registry = mcp_reg
-        except Exception:
-            pass
 
         await team.run(user_plan_with_context, mode=agent_mode.value)
         phase_outputs = dict(team.phase_outputs)

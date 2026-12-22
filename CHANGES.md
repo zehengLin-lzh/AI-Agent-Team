@@ -4,8 +4,53 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Tasks API — pipeline runs that outlive the connection.** Until now a
+  run lived and died with its `/ws` WebSocket: close the window and the
+  work was gone, and one connection meant one run. The new `/tasks`
+  endpoints run each task in the background, store its events in
+  `data/tasks.db`, and let any client reconnect with
+  `/tasks/{id}/stream?after=<last seq>` to resume without gaps or
+  repeats. This is the foundation for the desktop and mobile apps.
+  - `POST /tasks`, `GET /tasks`, `GET /tasks/{id}`,
+    `GET /tasks/{id}/events?after=N`, `WS /tasks/{id}/stream?after=N`,
+    `POST /tasks/{id}/reply`, `POST /tasks/{id}/cancel`.
+  - Task statuses: `queued`, `running`, `waiting_for_user`, `completed`,
+    `failed`, `cancelled`, `interrupted`. A question from an agent is
+    kept on the task as `pending_question` until it is answered.
+  - Several tasks run at once, up to `AGENT_TEAM_MAX_CONCURRENT_TASKS`
+    (default 2); the rest wait as `queued`.
+  - Two tasks may not write into the same `execution_path` at the same
+    time (HTTP 409). Plan-only tasks are exempt.
+  - Streamed tokens are sent live but not stored one by one; each
+    agent's full text is stored once as an `agent_text` event when it
+    finishes, and a client joining mid-stream gets an `agent_partial`
+    catch-up.
+  - Optional access token: set `AGENT_TEAM_API_TOKEN` and every `/tasks`
+    endpoint requires `Authorization: Bearer <token>` (a WebSocket may
+    instead send `{"type":"auth","token":"..."}` as its first message).
+  - New package `agent_team.tasks` (`TaskStore`, `TaskEmitter`,
+    `TaskManager`) and `agent_team/server/tasks_api.py`.
+  - Known limits: the active provider/model is process-wide, so
+    switching it affects tasks already running; tasks active when the
+    backend stops are marked `interrupted` and are not resumed.
+
+### Changed
+
+- `/ws` and `/ask` now build their `AgentTeam` through one shared
+  `build_team()` helper in `server/app.py` (also used by tasks). No
+  change in behaviour.
+
 ### Fixed
 
+- **Cancelling or erroring inside `AgentTeam.run` no longer turns into a
+  `NameError`.** `runner.py` caught and raised `WebSocketDisconnect`
+  without importing it, so any exception or cancellation that reached
+  the `except WebSocketDisconnect` clause was replaced by
+  `NameError: name 'WebSocketDisconnect' is not defined` (a cancelled
+  task ended as `failed`, and declining a plan raised instead of
+  stopping quietly). The name is now imported.
 - **`/llm` provider switch now applies to chat/query replies.** The CLI
   process used to keep its own `_active_provider` module global, so
   `/llm ollama` only switched the backend subprocess and in-CLI `call_llm`

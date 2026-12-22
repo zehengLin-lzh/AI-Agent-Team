@@ -6,6 +6,8 @@ import json
 import re
 from typing import TYPE_CHECKING
 
+from fastapi import WebSocketDisconnect
+
 if TYPE_CHECKING:
     from agent_team.events import EventEmitter
 
