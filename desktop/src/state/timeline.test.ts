@@ -136,6 +136,25 @@ describe("timeline", () => {
     expect(tl.items[0]).toMatchObject({ kind: "question", answer: "yes" });
   });
 
+  it("keeps an ask question by question, with the answers the reply carries", () => {
+    seq = 0;
+    let tl = applyEvents(emptyTimeline(), [
+      stored("stages", { stages: ["orchestrator", "planner"] }),
+      stored("waiting_for_user", {
+        agent: "ORCH_IVOR", question: "1. Time?",
+        questions: [{ id: "q1", text: "Time?", multi: false, options: ["Full", "Part"] }, { text: "" }],
+      }),
+    ]);
+    expect(tl.stages).toEqual(["orchestrator", "planner"]);
+    expect(tl.items[0]).toMatchObject({
+      kind: "question",
+      questions: [{ id: "q1", text: "Time?", multi: false, options: ["Full", "Part"] }],
+    });
+
+    tl = applyEvent(tl, stored("user_reply", { content: "Part", answers: [{ question: "Time?", answer: "Part" }] }));
+    expect(tl.items[0]).toMatchObject({ answer: "Part", answers: [{ question: "Time?", answer: "Part" }] });
+  });
+
   it("normalises both shapes of file_changes", () => {
     seq = 0;
     const tl = applyEvents(emptyTimeline(), [

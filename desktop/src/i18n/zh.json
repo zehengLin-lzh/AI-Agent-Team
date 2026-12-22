@@ -69,13 +69,8 @@
     "notIsolatedHint": "这个文件夹不是 git 仓库，任务直接写入其中，不能审改动。"
   },
   "question": {
-    "asks": "{{agent}} 提问",
     "someone": "团队",
-    "send": "发送回答",
-    "sending": "正在发送…",
-    "yourAnswer": "你的回答",
-    "replyTo": "回答 {{agent}}",
-    "answerBelow": "在下方输入你的回答。"
+    "yourAnswer": "你的回答"
   },
   "files": {
     "heading": "写入的文件",
@@ -266,5 +261,60 @@
     "tasks": "任务列表",
     "changes": "改动",
     "noChanges": "这个任务没有可审的改动"
+  },
+  "stage": {
+    "understand": "理解需求",
+    "ask": "需要你确认",
+    "analyze": "分析",
+    "plan": "计划",
+    "build": "执行",
+    "review": "评审",
+    "result": "结果",
+    "other": "其他"
+  },
+  "step": {
+    "understand": "理解",
+    "ask": "提问",
+    "analyze": "分析",
+    "plan": "计划",
+    "build": "执行",
+    "review": "评审",
+    "result": "结果",
+    "other": "其他"
+  },
+  "section": {
+    "progress": "任务进度",
+    "done": "完成",
+    "failed": "出错",
+    "runningBy": "{{agent}} 正在输出…",
+    "waiting": "等你回答",
+    "answered": "已回答",
+    "notAnswered": "没有回答",
+    "rounds": "查看过程（{{count}} 轮）",
+    "rounds_other": "查看过程（{{count}} 轮）",
+    "fullText": "查看完整内容",
+    "preparing": "正在准备…",
+    "and": "、"
+  },
+  "brief": {
+    "want": "你要的",
+    "kind": "类型",
+    "open": "还不确定"
+  },
+  "ask": {
+    "count": "问题 {{n}} / {{total}}",
+    "pickOne": "选一个",
+    "pickAny": "可以选多个",
+    "write": "写下你的回答",
+    "other": "其他，我自己写",
+    "otherLabel": "自己写答案",
+    "skip": "让 agent 决定",
+    "skipped": "没有偏好，由你决定",
+    "prev": "上一题",
+    "next": "下一题",
+    "submit": "提交回答",
+    "sending": "正在发送…",
+    "needAnswer": "先选一个，或者点「让 agent 决定」。",
+    "needText": "先写下回答，或者点「让 agent 决定」。"
   }
 }

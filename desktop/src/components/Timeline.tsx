@@ -1,15 +1,18 @@
-import { useState } from "react";
+import { Check } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { TimelineItem } from "../state/timeline";
+import {
+  buildSections, parseBrief, readableText,
+  type AgentItem, type QuestionItem, type ResultItem, type Section, type Step,
+} from "../state/sections";
+import type { Timeline as TimelineState, TimelineItem } from "../state/timeline";
+import type { AskedQuestion, ReplyAnswer } from "../types";
+import { isActive } from "../types";
+import { QuestionForm } from "./QuestionForm";
 
-/** Agents end their turn with a machine-readable block meant for the next stage, not the reader. */
-export function readableText(text: string): string {
-  return text
-    .replace(/-{3}HANDOFF-{3}[\s\S]*?(-{3}END_HANDOFF-{3}|$)/g, "")
-    .trimEnd();
-}
+export { readableText };
 
 function Prose({ text }: { text: string }) {
   return (
@@ -26,52 +29,81 @@ function Prose({ text }: { text: string }) {
   );
 }
 
-type AgentItem = Extract<TimelineItem, { kind: "agent" }>;
-
-/**
- * One agent's turn. The rail on the left carries the agent's own colour, so
- * a long run reads as a relay between named speakers rather than a wall of
- * text.
- */
-function AgentTurn({ item, startOpen }: { item: AgentItem; startOpen: boolean }) {
+/** Where the run is, as a row of steps across the top. */
+function StageBar({ steps }: { steps: Step[] }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(startOpen);
-  const long = item.text.length > 500 || item.text.split("\n").length > 7;
-  const collapsed = long && !open && !item.streaming;
-
+  if (steps.length < 2) return null;
   return (
-    <article
-      className="border-l-2 pl-3.5"
-      style={{ borderColor: item.color || "var(--line)" }}
-      aria-busy={item.streaming}
+    <ol
+      aria-label={t("section.progress")}
+      className="@container sticky top-0 z-10 -mx-1 mb-4 flex gap-0.5 bg-canvas px-1 py-1.5 text-small"
     >
-      <header className="mb-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-small">
-        <h3 className="font-semibold">{item.name}</h3>
-        {item.model && <span className="font-mono text-mini text-ink-faint">{item.model}</span>}
-        {item.streaming && (
-          <span className="inline-flex items-center gap-1.5 text-run">
-            <span aria-hidden className="breathe size-[0.4375rem] rounded-full bg-current" />
-            {t("task.working")}
-          </span>
-        )}
-        {item.toolCalls > 0 && <span className="text-ink-faint">{t("task.tools", { count: item.toolCalls })}</span>}
+      {steps.map((step) => (
+        <li
+          key={step.key}
+          aria-current={step.state === "current" ? "step" : undefined}
+          data-state={step.state}
+          className={`flex min-w-0 flex-auto items-center justify-center gap-1 rounded-md px-1.5 py-1 ${
+            step.state === "current"
+              ? "bg-accent-wash font-medium text-accent"
+              : step.state === "done"
+                ? "text-done"
+                : "text-ink-faint"
+          }`}
+        >
+          {/* In a narrow column the colour says it; the tick comes back when there is room. */}
+          {step.state === "done" && <Check size={12} aria-hidden className="hidden shrink-0 @xl:block" />}
+          <span className="truncate">{t(`step.${step.key}`)}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** A numbered section of the page: what it is, who did it, where it stands. */
+function SectionShell({
+  number,
+  title,
+  who,
+  state,
+  children,
+}: {
+  number: number;
+  title: string;
+  who?: string;
+  state?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="border-t border-line pt-3.5 first:border-t-0 first:pt-0">
+      <header className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span
+          aria-hidden
+          className="flex size-5 shrink-0 items-center justify-center rounded-full border border-line-strong text-mini text-ink-soft"
+        >
+          {number}
+        </span>
+        <h3 className="text-[0.9375rem] font-semibold">{title}</h3>
+        {who && <span className="text-small text-ink-soft">{who}</span>}
+        {state && <span className="ml-auto text-small">{state}</span>}
       </header>
+      {children}
+    </section>
+  );
+}
 
-      {item.text ? (
-        <div className={collapsed ? "clamped" : undefined}>
-          <Prose text={readableText(item.text)} />
-        </div>
-      ) : (
-        !item.streaming && !item.error && <p className="text-ink-faint">{t("task.noOutput")}</p>
-      )}
-
-      {item.error && (
-        <p role="alert" className="mt-2 max-w-[78ch] rounded-lg bg-fail-wash px-3 py-2 text-fail [overflow-wrap:anywhere]">
-          {item.error}
-        </p>
-      )}
-
-      {long && !item.streaming && (
+/** Long text is cut short until asked for; text still being written is shown whole. */
+function Foldable({ text, live }: { text: string; live: boolean }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const long = text.length > 900 || text.split("\n").length > 14;
+  const folded = long && !open && !live;
+  return (
+    <>
+      <div className={folded ? "clamped" : undefined}>
+        <Prose text={text} />
+      </div>
+      {long && !live && (
         <button
           type="button"
           aria-expanded={open}
@@ -81,64 +113,189 @@ function AgentTurn({ item, startOpen }: { item: AgentItem; startOpen: boolean })
           {open ? t("task.showLess") : t("task.showAll")}
         </button>
       )}
-    </article>
+    </>
   );
 }
 
-type QuestionItem = Extract<TimelineItem, { kind: "question" }>;
+/** Plain text with its `code` spans set as code. */
+function Inline({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/`([^`]+)`/).map((part, i) =>
+        i % 2 ? (
+          <code key={i} className="rounded bg-code px-1 font-mono text-[0.9em]">{part}</code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
 
-function Question({
-  item,
-  asker,
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2.5 py-0.5 text-read">
+      <dt className="text-ink-soft">{label}</dt>
+      <dd className="[overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  );
+}
+
+/** Every turn of a stage, for the reader who wants to see how it got there. */
+function Turns({ turns, label }: { turns: AgentItem[]; label: string }) {
+  const { t } = useTranslation();
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer text-small text-ink-soft hover:text-ink">{label}</summary>
+      <ol className="mt-2 flex flex-col gap-3 border-l border-line pl-3">
+        {turns.map((turn) => (
+          <li key={turn.id}>
+            <p className="mb-0.5 text-small">
+              <span className="font-semibold">{turn.name}</span>
+              {turn.model && <span className="ml-2 font-mono text-mini text-ink-faint">{turn.model}</span>}
+            </p>
+            {readableText(turn.text) ? (
+              <Prose text={readableText(turn.text)} />
+            ) : (
+              <p className="text-small text-ink-faint">{t("task.noOutput")}</p>
+            )}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function StageSection({
+  section,
+  number,
   open,
 }: {
+  section: Extract<Section, { kind: "stage" }>;
+  number: number;
+  /** Questions of this stage the user has not answered yet. */
+  open: AskedQuestion[];
+}) {
+  const { t } = useTranslation();
+  const { turns, notes, stage } = section;
+  const writing = turns.findLast((turn) => turn.streaming);
+  // What the stage concluded: the turn being written, else the last one that said something.
+  const shown = writing ?? turns.findLast((turn) => readableText(turn.text)) ?? turns[turns.length - 1];
+  const text = shown ? readableText(shown.text) : "";
+  const names = [...new Set(turns.map((turn) => turn.name))].join(t("section.and"));
+  const errors = turns.filter((turn) => turn.error);
+  const tools = turns.reduce((sum, turn) => sum + turn.toolCalls, 0);
+  const brief = stage === "understand" && !writing ? parseBrief(shown?.text ?? "") : null;
+
+  const state = writing ? (
+    <span className="inline-flex items-center gap-1.5 text-run">
+      <span aria-hidden className="breathe size-[0.4375rem] rounded-full bg-current" />
+      {t("section.runningBy", { agent: writing.name })}
+    </span>
+  ) : errors.length ? (
+    <span className="text-fail">{t("section.failed")}</span>
+  ) : (
+    <span className="text-ink-soft">{t("section.done")}</span>
+  );
+
+  return (
+    <SectionShell number={number} title={t(`stage.${stage}`)} who={names} state={state}>
+      <div aria-busy={Boolean(writing)}>
+        {brief ? (
+          <dl>
+            <Row label={t("brief.want")}><Inline text={brief.understanding} /></Row>
+            {brief.kind && <Row label={t("brief.kind")}><Inline text={brief.kind} /></Row>}
+            {open.length > 0 && <Row label={t("brief.open")}>{open.map((q) => q.text).join(" ")}</Row>}
+          </dl>
+        ) : text ? (
+          <Foldable text={text} live={Boolean(writing)} />
+        ) : (
+          !writing && !errors.length && <p className="text-ink-faint">{t("task.noOutput")}</p>
+        )}
+      </div>
+
+      {tools > 0 && <p className="mt-1 text-small text-ink-faint">{t("task.tools", { count: tools })}</p>}
+      {notes.map((note) => (
+        <p key={note.id} className={`mt-1 text-small ${note.phase === "project" ? "text-ink-faint" : "text-warn"}`}>
+          {note.text}
+        </p>
+      ))}
+      {errors.map((turn) => (
+        <p key={turn.id} role="alert" className="mt-2 max-w-[78ch] rounded-lg bg-fail-wash px-3 py-2 text-fail [overflow-wrap:anywhere]">
+          {turn.error}
+        </p>
+      ))}
+
+      {(turns.length > 1 || brief) && (
+        <Turns
+          turns={turns}
+          label={brief && turns.length === 1 ? t("section.fullText") : t("section.rounds", { count: turns.length })}
+        />
+      )}
+    </SectionShell>
+  );
+}
+
+function QuestionSection({
+  item,
+  number,
+  asker,
+  waiting,
+  onReply,
+}: {
   item: QuestionItem;
-  /** The asking agent's display name, when it has spoken before. */
+  number: number;
   asker?: string;
   /** The task is waiting on this question right now. */
-  open: boolean;
+  waiting: boolean;
+  onReply?: (content: string, answers: ReplyAnswer[]) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const answered = item.answer !== undefined;
-  return (
-    <section
-      className={`max-w-[78ch] rounded-lg border px-3.5 py-3 ${
-        answered ? "border-line bg-surface" : "border-wait-line bg-wait-wash"
-      }`}
-    >
-      <h3 className={`mb-1 text-small font-semibold ${answered ? "text-ink-soft" : "text-wait"}`}>
-        {t("question.asks", { agent: asker || item.agent || t("question.someone") })}
-      </h3>
-      <Prose text={item.question} />
-      {answered ? (
-        <p className="mt-2.5 border-t border-line pt-2.5 text-read">
-          <span className="text-small text-ink-soft">{t("question.yourAnswer")}: </span>
-          {item.answer}
-        </p>
-      ) : (
-        open && <p className="mt-2 text-small text-ink-soft">{t("question.answerBelow")}</p>
-      )}
-    </section>
+  // An agent that asked in prose still gets one question, answered by typing.
+  const questions: AskedQuestion[] = item.questions.length
+    ? item.questions
+    : [{ id: "q1", text: item.question, multi: false, options: [] }];
+
+  const state = answered ? (
+    <span className="text-ink-soft">{t("section.answered")}</span>
+  ) : waiting ? (
+    <span className="font-medium text-wait">{t("section.waiting")}</span>
+  ) : (
+    <span className="text-ink-faint">{t("section.notAnswered")}</span>
   );
-}
 
-type ReviewItem = Extract<TimelineItem, { kind: "review" }>;
-
-/** A marker where the task's changes were put up for review, or dealt with. */
-function ReviewNote({ item }: { item: ReviewItem }) {
-  const { t } = useTranslation();
-  if (item.review === "pending") {
-    return (
-      <p className="max-w-[78ch] rounded-lg bg-accent-wash px-3.5 py-2.5">
-        <span className="font-semibold">{t("review.note.pending", { count: item.files })}</span>{" "}
-        {t("review.note.pendingHint")}
-      </p>
-    );
-  }
   return (
-    <p className={`font-medium ${item.review === "merged" ? "text-done" : "text-ink-soft"}`}>
-      {t(`review.done.${item.review}`, { branch: item.branch, base: item.baseBranch })}
-    </p>
+    <SectionShell number={number} title={t("stage.ask")} who={asker} state={state}>
+      {answered ? (
+        item.answers?.length ? (
+          <dl className="flex flex-col gap-1.5">
+            {item.answers.map((a, i) => (
+              <div key={i} className="text-read">
+                <dt className="text-small text-ink-soft">{a.question}</dt>
+                <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{a.answer}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <>
+            <p className="whitespace-pre-wrap text-small text-ink-soft">{item.question}</p>
+            <p className="mt-1 whitespace-pre-wrap text-read">
+              <span className="text-small text-ink-soft">{t("question.yourAnswer")}: </span>
+              {item.answer}
+            </p>
+          </>
+        )
+      ) : waiting && onReply ? (
+        <QuestionForm key={item.id} questions={questions} onReply={onReply} />
+      ) : (
+        <ul className="list-disc pl-5 text-read text-ink-soft">
+          {questions.map((q) => (
+            <li key={q.id} className="whitespace-pre-wrap">{q.text}</li>
+          ))}
+        </ul>
+      )}
+    </SectionShell>
   );
 }
 
@@ -147,16 +304,16 @@ type FilesItem = Extract<TimelineItem, { kind: "files" }>;
 function Files({ item }: { item: FilesItem }) {
   const { t } = useTranslation();
   return (
-    <section className="max-w-[78ch] rounded-lg border border-line bg-surface px-3.5 py-3">
-      <h3 className="text-small font-semibold">
+    <div>
+      <h4 className="text-small font-semibold">
         {t("files.heading")}
         {item.baseDir && (
           <span className="ml-2 font-normal text-ink-soft">{t("files.in", { dir: item.baseDir })}</span>
         )}
-      </h3>
-      <ul className="mt-1">
+      </h4>
+      <ul className="mt-0.5">
         {item.files.map((file) => (
-          <li key={file.path} className="py-1">
+          <li key={file.path} className="py-0.5">
             <span className="font-mono text-small [overflow-wrap:anywhere]">{file.path}</span>
             <span className={`ml-2 text-small ${file.isNew ? "text-done" : "text-ink-soft"}`}>
               {file.isNew ? t("files.new") : t("files.changed")}
@@ -172,71 +329,114 @@ function Files({ item }: { item: FilesItem }) {
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }
 
+function ResultPart({ item }: { item: ResultItem }) {
+  const { t } = useTranslation();
+  switch (item.kind) {
+    case "files":
+      return <Files item={item} />;
+    case "error":
+      return (
+        <p role="alert" className="max-w-[78ch] rounded-lg bg-fail-wash px-3.5 py-2.5 text-fail [overflow-wrap:anywhere]">
+          {item.text}
+        </p>
+      );
+    case "review":
+      return item.review === "pending" ? (
+        <p className="max-w-[78ch] rounded-lg bg-accent-wash px-3.5 py-2.5">
+          <span className="font-semibold">{t("review.note.pending", { count: item.files })}</span>{" "}
+          {t("review.note.pendingHint")}
+        </p>
+      ) : (
+        <p className={`font-medium ${item.review === "merged" ? "text-done" : "text-ink-soft"}`}>
+          {t(`review.done.${item.review}`, { branch: item.branch, base: item.baseBranch })}
+        </p>
+      );
+    case "end":
+      return (
+        <p
+          className={`font-medium ${
+            item.status === "completed" ? "text-done" : item.status === "failed" ? "text-fail" : "text-ink-soft"
+          }`}
+        >
+          {t(`end.${item.status}`)}
+          {item.error && (
+            <span className="mt-1 block max-w-[78ch] font-normal [overflow-wrap:anywhere]">{item.error}</span>
+          )}
+        </p>
+      );
+  }
+}
+
 export function Timeline({
-  items,
-  waiting = false,
+  timeline,
+  onReply,
 }: {
-  items: TimelineItem[];
-  /** The task is waiting for an answer to its last question. */
-  waiting?: boolean;
+  timeline: TimelineState;
+  /** Sends the user's answer to the question the task is waiting on. */
+  onReply?: (content: string, answers: ReplyAnswer[]) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const lastAgent = items.findLast((i) => i.kind === "agent")?.id;
-  const openQuestion = items.findLast((i) => i.kind === "question" && i.answer === undefined)?.id;
-  // Once the changes are dealt with, the note that they were waiting is out of date.
-  const lastReview = items.findLast((i) => i.kind === "review")?.id;
+  const { sections, steps } = buildSections(timeline);
+  const waiting = timeline.status === "waiting_for_user";
+  const active = timeline.status !== null && isActive(timeline.status);
+  const pending = timeline.items.findLast((i) => i.kind === "question" && i.answer === undefined);
   const names = new Map<string, string>();
-  for (const item of items) if (item.kind === "agent") names.set(item.agent, item.name);
+  for (const item of timeline.items) if (item.kind === "agent") names.set(item.agent, item.name);
+  const started = sections.some((s) => s.kind === "stage");
 
+  let number = 0;
   return (
-    <ol className="flex flex-col gap-4 text-read">
-      {items
-        .filter((item) => !(item.kind === "review" && item.review === "pending" && item.id !== lastReview))
-        .map((item) => (
-        <li key={item.id}>
-          {item.kind === "user" && (
-            <p className="max-w-[78ch] whitespace-pre-wrap rounded-lg border border-line bg-surface px-3.5 py-2.5 leading-normal">
-              {item.text}
-            </p>
-          )}
-          {item.kind === "agent" && <AgentTurn item={item} startOpen={item.streaming || item.id === lastAgent} />}
-          {item.kind === "status" && (
-            <p className={`pl-4 text-small ${item.phase === "retry" ? "text-warn" : "text-ink-faint"}`}>
-              {item.text}
-            </p>
-          )}
-          {item.kind === "question" && (
-            <Question
-              item={item}
-              asker={names.get(item.agent)}
-              open={waiting && item.id === openQuestion}
-            />
-          )}
-          {item.kind === "review" && <ReviewNote item={item} />}
-          {item.kind === "files" && <Files item={item} />}
-          {item.kind === "error" && (
-            <p role="alert" className="max-w-[78ch] rounded-lg bg-fail-wash px-3.5 py-2.5 text-fail [overflow-wrap:anywhere]">
-              {item.text}
-            </p>
-          )}
-          {item.kind === "end" && (
-            <p
-              className={`border-t border-line pt-3 text-small font-medium ${
-                item.status === "completed" ? "text-done" : item.status === "failed" ? "text-fail" : "text-ink-soft"
-              }`}
-            >
-              {t(`end.${item.status}`)}
-              {item.error && (
-                <span className="mt-1 block max-w-[78ch] font-normal [overflow-wrap:anywhere]">{item.error}</span>
-              )}
-            </p>
-          )}
-        </li>
-      ))}
-    </ol>
+    <div className="text-read">
+      <StageBar steps={steps} />
+      <div className="flex flex-col gap-3.5">
+        {sections.map((section) => {
+          switch (section.kind) {
+            case "request":
+              return (
+                <p key={section.id} className="max-w-[78ch] whitespace-pre-wrap text-[0.9375rem] font-semibold leading-snug">
+                  {section.text}
+                </p>
+              );
+            case "stage":
+              return (
+                <StageSection
+                  key={section.id}
+                  section={section}
+                  number={++number}
+                  open={
+                    pending?.kind === "question" && waiting && section.stage === "understand" ? pending.questions : []
+                  }
+                />
+              );
+            case "question":
+              return (
+                <QuestionSection
+                  key={section.id}
+                  item={section.item}
+                  number={++number}
+                  asker={names.get(section.item.agent)}
+                  waiting={waiting && section.item.id === pending?.id}
+                  onReply={onReply}
+                />
+              );
+            case "result":
+              return (
+                <SectionShell key={section.id} number={++number} title={t("stage.result")}>
+                  <div className="flex flex-col gap-2.5">
+                    {section.items.map((item) => (
+                      <ResultPart key={item.id} item={item} />
+                    ))}
+                  </div>
+                </SectionShell>
+              );
+          }
+        })}
+        {active && !started && <p className="text-small text-ink-faint">{t("section.preparing")}</p>}
+      </div>
+    </div>
   );
 }

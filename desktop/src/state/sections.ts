@@ -1,0 +1,209 @@
+import { isActive } from "../types";
+import type { Timeline, TimelineItem } from "./timeline";
+
+/**
+ * The conversation as the reader should see it: one section per stage of
+ * the work, rather than one card per agent turn. A stage can take several
+ * turns from several agents (think, discuss, combine); the reader wants
+ * what the stage concluded, with the turns available underneath.
+ */
+
+export type StageKey = "understand" | "analyze" | "plan" | "build" | "review" | "other";
+export type StepKey = StageKey | "ask" | "result";
+
+type Item<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
+export type AgentItem = Item<"agent">;
+export type QuestionItem = Item<"question">;
+export type ResultItem = Item<"files"> | Item<"review"> | Item<"end"> | Item<"error">;
+
+export type Section =
+  | { kind: "request"; id: string; text: string }
+  | {
+      kind: "stage";
+      id: string;
+      stage: StageKey;
+      /** Every turn taken in this stage, oldest first. */
+      turns: AgentItem[];
+      /** Things worth telling the reader that happened during it. */
+      notes: Item<"status">[];
+    }
+  | { kind: "question"; id: string; item: QuestionItem; stage: StageKey }
+  | { kind: "result"; id: string; items: ResultItem[] };
+
+export interface Step {
+  key: StepKey;
+  state: "done" | "current" | "todo";
+}
+
+const BACKEND_STAGES: Record<string, StageKey> = {
+  orchestrator: "understand",
+  thinker: "analyze",
+  planner: "plan",
+  executor: "build",
+  reviewer: "review",
+};
+
+/** The stage an agent works in, from its id (ORCH_LUMUSI, THINK_SOREN, REVIEWER, …). */
+export function stageOf(agentId: string): StageKey {
+  const id = agentId.toUpperCase();
+  if (id.startsWith("ORCH")) return "understand";
+  if (id.startsWith("THINK") || id.startsWith("CHALLENG")) return "analyze";
+  if (id.startsWith("PLAN") || id.startsWith("REFIN")) return "plan";
+  if (id.startsWith("EXEC") || id.includes("EXECUTOR")) return "build";
+  if (id.startsWith("REV") || id.startsWith("QA")) return "review";
+  return "other";
+}
+
+/** Status lines the reader needs; the rest is the pipeline talking to itself. */
+function worthShowing(item: Item<"status">): boolean {
+  if (item.phase === "provider" || item.phase === "retry" || item.phase === "project") return true;
+  return item.phase === "execute" && /^warning/i.test(item.text);
+}
+
+export function buildSections(timeline: Timeline): { sections: Section[]; steps: Step[] } {
+  const sections: Section[] = [];
+  const stages = new Map<StageKey, Extract<Section, { kind: "stage" }>>();
+  let lastStage: Extract<Section, { kind: "stage" }> | undefined;
+  let result: Extract<Section, { kind: "result" }> | undefined;
+  const early: Item<"status">[] = [];
+
+  const stageSection = (stage: StageKey) => {
+    let section = stages.get(stage);
+    if (!section) {
+      section = { kind: "stage", id: `stage-${stage}`, stage, turns: [], notes: early.splice(0) };
+      stages.set(stage, section);
+      sections.push(section);
+    }
+    lastStage = section;
+    return section;
+  };
+  const resultSection = () => {
+    if (!result) {
+      result = { kind: "result", id: "result", items: [] };
+      sections.push(result);
+    }
+    return result;
+  };
+
+  // Only the last "waiting for review" marker is current.
+  const lastReview = timeline.items.findLast((i) => i.kind === "review")?.id;
+
+  for (const item of timeline.items) {
+    switch (item.kind) {
+      case "user":
+        sections.push({ kind: "request", id: item.id, text: item.text });
+        break;
+      case "agent":
+        stageSection(stageOf(item.agent)).turns.push(item);
+        break;
+      case "status":
+        if (worthShowing(item)) (lastStage ? lastStage.notes : early).push(item);
+        break;
+      case "question":
+        sections.push({ kind: "question", id: item.id, item, stage: stageOf(item.agent) });
+        break;
+      case "review":
+        if (item.review === "pending" && item.id !== lastReview) break;
+        resultSection().items.push(item);
+        break;
+      case "files":
+      case "error":
+      case "end":
+        resultSection().items.push(item);
+        break;
+    }
+  }
+  // The result closes the page, whatever order its parts arrived in.
+  if (result) {
+    sections.splice(sections.indexOf(result), 1);
+    sections.push(result);
+  }
+
+  return { sections, steps: buildSteps(timeline, sections) };
+}
+
+function buildSteps(timeline: Timeline, sections: Section[]): Step[] {
+  const seen = sections.flatMap((s) => (s.kind === "stage" ? [s.stage] : []));
+  const planned = timeline.stages.map((name) => BACKEND_STAGES[name] ?? "other");
+  const keys: StepKey[] = [];
+  for (const key of [...planned, ...seen]) if (!keys.includes(key)) keys.push(key);
+  if (!keys.length) return [];
+
+  if (sections.some((s) => s.kind === "question")) {
+    const asker = sections.find((s) => s.kind === "question");
+    const after = asker?.kind === "question" ? keys.indexOf(asker.stage) : 0;
+    keys.splice(after + 1, 0, "ask");
+  }
+  keys.push("result");
+
+  const status = timeline.status;
+  const over = status !== null && !isActive(status);
+  let current: StepKey | null = null;
+  if (over) {
+    current = status === "completed" ? null : "result";
+  } else if (status === "waiting_for_user") {
+    current = "ask";
+  } else {
+    const open = Object.values(timeline.open);
+    const item = timeline.items[open.length ? Math.max(...open) : -1];
+    const last = item?.kind === "agent" ? item : timeline.items.findLast((i) => i.kind === "agent");
+    current = last?.kind === "agent" ? stageOf(last.agent) : keys[0];
+  }
+
+  const at = current === null ? keys.length : keys.indexOf(current);
+  // Once answered, the asking stage runs again with the answers: the questions stay done.
+  const answered = sections.every((s) => s.kind !== "question" || s.item.answer !== undefined);
+  return keys.map((key, index) => ({
+    key,
+    state:
+      index < at || (key === "ask" && answered && current !== "ask") ? "done" : index === at ? "current" : "todo",
+  }));
+}
+
+const HANDOFF = /-{3}HANDOFF-{3}[\s\S]*?(-{3}END_HANDOFF-{3}|$)/g;
+const QUESTIONS = /-{3}\s*QUESTIONS\s*-{3}[\s\S]*?(-{3}\s*END_QUESTIONS\s*-{3}|$)/gi;
+const WAITING = /^WAITING_FOR_USER:[\s\S]*?(\n\n|$)/gm;
+const ROUTING = /^\s*(->|→)\s*Routing to:.*$/gm;
+const OWN_NAME = /^\s*\[[^\]\n]{1,40}\]\s*\n?/;
+const LONE_LABEL = /^([A-Z][A-Za-z][A-Za-z ()/-]{1,48}):[ \t]*$/gm;
+
+/**
+ * An agent's text as a reader wants it: without the blocks meant for the
+ * next stage or for the app (handoff, questions, routing), without the
+ * agent's own name repeated on top, and with its bare "Label:" lines turned
+ * into headings.
+ */
+export function readableText(text: string): string {
+  return text
+    .replace(HANDOFF, "")
+    .replace(QUESTIONS, "")
+    .replace(WAITING, "")
+    .replace(ROUTING, "")
+    .replace(OWN_NAME, "")
+    .replace(LONE_LABEL, "#### $1")
+    .trim();
+}
+
+export interface Brief {
+  understanding: string;
+  kind: string;
+  /** What is left of the text once the lines above are taken out. */
+  rest: string;
+}
+
+const LABELLED = (label: string) =>
+  new RegExp(`^\\s*(?:[-*]\\s*)?\\**\\s*(?:${label})\\s*\\**\\s*[:：]\\s*\\**\\s*(.+)$`, "im");
+
+/** The orchestrator's opening lines, lifted out of its prose. Null when it wrote something else. */
+export function parseBrief(text: string): Brief | null {
+  const clean = readableText(text);
+  const understanding = LABELLED("Understanding").exec(clean);
+  if (!understanding) return null;
+  const kind = LABELLED("Kind of work|Mode").exec(clean);
+  const context = LABELLED("Context used").exec(clean);
+  let rest = clean.replace(understanding[0], "");
+  if (kind) rest = rest.replace(kind[0], "");
+  if (context) rest = rest.replace(context[0], "");
+  const tidy = (value: string) => value.replace(/\*\*/g, "").trim();
+  return { understanding: tidy(understanding[1]), kind: kind ? tidy(kind[1]) : "", rest: rest.trim() };
+}

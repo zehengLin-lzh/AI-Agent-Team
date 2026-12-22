@@ -1,4 +1,4 @@
-import type { Review, TaskEvent, TaskStatus } from "../types";
+import type { AskedQuestion, ReplyAnswer, Review, TaskEvent, TaskStatus } from "../types";
 import { isActive } from "../types";
 
 export interface FileChange {
@@ -22,7 +22,17 @@ export type TimelineItem =
       toolCalls: number;
     }
   | { kind: "status"; id: string; text: string; phase: string }
-  | { kind: "question"; id: string; agent: string; question: string; answer?: string }
+  | {
+      kind: "question";
+      id: string;
+      agent: string;
+      /** The whole ask as plain text. */
+      question: string;
+      /** The same ask one question at a time; empty for an agent that asked in prose. */
+      questions: AskedQuestion[];
+      answer?: string;
+      answers?: ReplyAnswer[];
+    }
   | { kind: "files"; id: string; files: FileChange[]; baseDir?: string }
   | { kind: "error"; id: string; text: string }
   | { kind: "review"; id: string; review: Review; files: number; branch: string; baseBranch: string }
@@ -33,6 +43,8 @@ export interface Timeline {
   /** Highest stored sequence number applied; stored events at or below it are skipped. */
   lastSeq: number;
   status: TaskStatus | null;
+  /** The pipeline stages this run goes through, in order, when the backend said. */
+  stages: string[];
   totalTokens: number | null;
   /** agent id → index of its card that is still streaming. */
   open: Record<string, number>;
@@ -42,7 +54,7 @@ export interface Timeline {
 }
 
 export function emptyTimeline(): Timeline {
-  return { items: [], lastSeq: 0, status: null, totalTokens: null, open: {}, latest: {}, counter: 0 };
+  return { items: [], lastSeq: 0, status: null, stages: [], totalTokens: null, open: {}, latest: {}, counter: 0 };
 }
 
 type AgentItem = Extract<TimelineItem, { kind: "agent" }>;
@@ -164,18 +176,41 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
       }
       break;
 
-    case "waiting_for_user":
+    case "stages":
+      if (Array.isArray(data.stages)) tl.stages = data.stages.map(String);
+      break;
+
+    case "waiting_for_user": {
+      const asked: unknown[] = Array.isArray(data.questions) ? data.questions : [];
       push({
         kind: "question", id: nextId(), agent,
         question: String(data.question ?? ""),
+        questions: asked.map((entry, i): AskedQuestion => {
+          const q = entry as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+          return {
+            id: String(q.id ?? `q${i + 1}`),
+            text: String(q.text ?? ""),
+            multi: Boolean(q.multi),
+            options: Array.isArray(q.options) ? q.options.map(String) : [],
+          };
+        }).filter((q) => q.text),
       });
       break;
+    }
 
     case "user_reply":
       for (let i = tl.items.length - 1; i >= 0; i--) {
         const item = tl.items[i];
         if (item.kind === "question" && item.answer === undefined) {
-          tl.items[i] = { ...item, answer: String(data.content ?? "") };
+          const answers: unknown[] = Array.isArray(data.answers) ? data.answers : [];
+          tl.items[i] = {
+            ...item,
+            answer: String(data.content ?? ""),
+            answers: answers.map((entry): ReplyAnswer => {
+              const a = entry as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+              return { question: String(a.question ?? ""), answer: String(a.answer ?? "") };
+            }),
+          };
           break;
         }
       }

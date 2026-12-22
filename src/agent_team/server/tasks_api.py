@@ -37,8 +37,23 @@ class CreateTaskRequest(BaseModel):
     plan_only: bool = False
 
 
+class ReplyAnswer(BaseModel):
+    question: str
+    answer: str
+
+
 class ReplyRequest(BaseModel):
     content: str
+    # The same reply question by question, for clients that show it that way.
+    answers: list[ReplyAnswer] | None = None
+
+
+def _clean_answers(raw: list) -> list[dict]:
+    """Answers sent over the stream, kept only where they have the expected shape."""
+    return [
+        {"question": str(a.get("question", "")), "answer": str(a.get("answer", ""))}
+        for a in raw if isinstance(a, dict)
+    ]
 
 
 class AcceptRequest(BaseModel):
@@ -93,7 +108,8 @@ async def get_events(task_id: str, after: int = 0,
 async def reply_to_task(task_id: str, body: ReplyRequest,
                         manager: TaskManager = Depends(get_manager)):
     try:
-        return manager.reply(task_id, body.content).to_dict()
+        answers = [a.model_dump() for a in body.answers] if body.answers else None
+        return manager.reply(task_id, body.content, answers).to_dict()
     except TaskNotFoundError:
         raise HTTPException(status_code=404, detail="Task not found")
     except TaskConflictError as exc:
@@ -200,8 +216,12 @@ async def stream_task(websocket: WebSocket, task_id: str, after: int = 0):
                 continue
             if not isinstance(message, dict) or message.get("type") != "reply":
                 continue
+            answers = message.get("answers")
             try:
-                manager.reply(task_id, str(message.get("content", "")))
+                manager.reply(
+                    task_id, str(message.get("content", "")),
+                    _clean_answers(answers) if isinstance(answers, list) else None,
+                )
             except (TaskConflictError, TaskNotFoundError) as exc:
                 await websocket.send_json({
                     "seq": None, "type": "reply_rejected", "data": {"detail": str(exc)},

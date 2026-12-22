@@ -6,6 +6,29 @@
 
 ### Added
 
+- **Questions are now choices, asked once.** An agent that needs a
+  decision ends its answer with a `---QUESTIONS---` block: up to four
+  questions, each single choice, multiple choice or a typed answer. The
+  desktop app shows them one at a time with the agent's options, an
+  option to write something else, and "Let the agents decide". The
+  `waiting_for_user` event carries them as `questions` beside the plain
+  text `question`, which the command line and Telegram keep using; a
+  reply can carry `answers` (`{question, answer}` each), stored on the
+  `user_reply` event. Only the stages that settle what to build
+  (understanding and planning) may ask, each once, and two agents of
+  one stage that both ask produce one ask. The old `WAITING_FOR_USER:`
+  line is still read, as one typed question.
+- **The task page is laid out by stage, not by agent turn.** A row of
+  steps across the top (Understand, Ask, Analyse, Plan, Build, Review,
+  Result) shows where the run is; the backend sends the list as a new
+  `stages` event. Below it each stage is one numbered section showing
+  what it concluded, with every turn that led there one click away. The
+  first section gives what the team understood as three rows (what you
+  want, the kind of work, what is still open) instead of the agent's
+  labelled text. Text meant for the pipeline is no longer shown: the
+  agent's own name repeated on top, routing lines, the question block,
+  and status lines such as the task graph size.
+
 - **Agents now see the project's existing files.** A task with a folder
   reads it once at the start and gives every agent the file listing, the
   full text of the files most relevant to the request (about 8,000
@@ -221,6 +244,22 @@
   change in behaviour.
 
 ### Fixed
+
+- **Your answer to an agent's question now reaches the agents.** It was
+  appended to a record the model never saw, so the next agent asked the
+  same thing again. The answers are now put in front of every agent that
+  runs afterwards, with a note that they are settled.
+- **Discussion rounds are given what the others wrote.** An agent told
+  to "review all perspectives below" got none, and asked the user to
+  send its colleagues' analyses.
+- **The first agent no longer reports the app's mode as the kind of
+  work.** A request for a business plan was labelled "Mode: Coding". It
+  now names what the request actually needs.
+- **A finished task no longer says "Connection lost. Reconnecting…".**
+  Opening a finished task a second time started a live connection that
+  the backend closed at once, and the app retried forever.
+- **The question now names who asked.** The reply box said "Answer
+  Lumusi" when Ivor had asked.
 
 - **Agents could write outside the task's folder.** A file path with
   `..` in an agent's output was followed. Such paths are now skipped, in

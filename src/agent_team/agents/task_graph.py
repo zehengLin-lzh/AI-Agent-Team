@@ -229,12 +229,19 @@ class GraphExecutor:
             if node.config.is_synthesis:
                 output = await self._run_synthesis_node(node)
             else:
+                # A discussion node reviews what its peers wrote: hand it over.
+                instruction = node.config.extra_instruction
+                perspectives = self._peer_perspectives(node)
+                if perspectives:
+                    instruction = f"{instruction}\n\nAll perspectives:\n{perspectives}".strip()
                 output = await self.team.run_agent(
                     node.config.agent_id,
-                    extra_instruction=node.config.extra_instruction,
+                    extra_instruction=instruction,
                 )
                 # Handle user questions
-                await self.team.handle_user_question(output, node.config.agent_id)
+                await self.team.handle_user_question(
+                    output, node.config.agent_id, extra_instruction=instruction,
+                )
                 output = self.team.phase_outputs.get(node.config.agent_id, output)
 
             self.graph.mark_complete(node.id, output)
@@ -259,24 +266,27 @@ class GraphExecutor:
                 f"Node {node.id} failed: {str(e)[:100]}", "error",
             )
 
-    async def _run_synthesis_node(self, node: TaskNode) -> str:
-        """Synthesize outputs from peer nodes."""
-        from agent_team.agents.definitions import SYNTHESIS_PROMPT, AGENT_REGISTRY_MAP
+    def _peer_perspectives(self, node: TaskNode) -> str:
+        """What the node's peers wrote, each under its author's name."""
+        from agent_team.agents.definitions import AGENT_REGISTRY_MAP
+        from agent_team.agents.questions import strip_questions
 
-        peer_outputs = {}
+        parts = []
         for peer_id in node.peers:
             peer_node = self.graph.get_node(peer_id)
-            if peer_node and peer_node.status == NodeStatus.COMPLETED:
+            if peer_node and peer_node.status == NodeStatus.COMPLETED and peer_node.output:
                 spec = AGENT_REGISTRY_MAP.get(peer_node.config.agent_id)
                 label = spec.name if spec else peer_node.config.agent_id
-                peer_outputs[label] = peer_node.output
+                parts.append(f"[{label}]:\n{strip_questions(peer_node.output)}")
+        return "\n\n---\n\n".join(parts)
 
-        if not peer_outputs:
+    async def _run_synthesis_node(self, node: TaskNode) -> str:
+        """Synthesize outputs from peer nodes."""
+        from agent_team.agents.definitions import SYNTHESIS_PROMPT
+
+        perspectives = self._peer_perspectives(node)
+        if not perspectives:
             return ""
-
-        perspectives = "\n\n---\n\n".join(
-            f"[{name}]:\n{out}" for name, out in peer_outputs.items()
-        )
 
         output = await self.team.run_agent(
             node.config.agent_id,
