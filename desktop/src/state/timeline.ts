@@ -1,0 +1,224 @@
+import type { TaskEvent, TaskStatus } from "../types";
+import { isActive } from "../types";
+
+export interface FileChange {
+  path: string;
+  isNew: boolean;
+  diff?: string;
+}
+
+export type TimelineItem =
+  | { kind: "user"; id: string; text: string }
+  | {
+      kind: "agent";
+      id: string;
+      agent: string;
+      name: string;
+      color: string;
+      model: string;
+      text: string;
+      streaming: boolean;
+      error?: string;
+      toolCalls: number;
+    }
+  | { kind: "status"; id: string; text: string; phase: string }
+  | { kind: "question"; id: string; agent: string; question: string; answer?: string }
+  | { kind: "files"; id: string; files: FileChange[]; baseDir?: string }
+  | { kind: "error"; id: string; text: string }
+  | { kind: "end"; id: string; status: TaskStatus; error?: string };
+
+export interface Timeline {
+  items: TimelineItem[];
+  /** Highest stored sequence number applied; stored events at or below it are skipped. */
+  lastSeq: number;
+  status: TaskStatus | null;
+  totalTokens: number | null;
+  /** agent id → index of its card that is still streaming. */
+  open: Record<string, number>;
+  /** agent id → index of its most recent card. */
+  latest: Record<string, number>;
+  counter: number;
+}
+
+export function emptyTimeline(): Timeline {
+  return { items: [], lastSeq: 0, status: null, totalTokens: null, open: {}, latest: {}, counter: 0 };
+}
+
+type AgentItem = Extract<TimelineItem, { kind: "agent" }>;
+
+/**
+ * Fold one event into a timeline, returning a new timeline.
+ *
+ * Stored events (seq != null) are applied at most once, so replaying a log
+ * that overlaps what is already here is harmless. Live-only events (token,
+ * agent_partial) carry no seq and are always applied.
+ */
+export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
+  if (event.seq != null) {
+    if (event.seq <= prev.lastSeq) return prev;
+  }
+  const tl: Timeline = {
+    ...prev,
+    items: prev.items.slice(),
+    open: { ...prev.open },
+    latest: { ...prev.latest },
+    lastSeq: event.seq ?? prev.lastSeq,
+  };
+  const data = event.data ?? {};
+  const agent: string = data.agent ?? "";
+
+  const push = (item: TimelineItem): number => {
+    tl.items.push(item);
+    return tl.items.length - 1;
+  };
+  const nextId = () => `i${tl.counter++}`;
+  const patchAgent = (index: number, patch: Partial<AgentItem>) => {
+    tl.items[index] = { ...(tl.items[index] as AgentItem), ...patch };
+  };
+  const openCard = (): number => {
+    if (tl.open[agent] !== undefined) return tl.open[agent];
+    const index = push({
+      kind: "agent", id: nextId(), agent,
+      name: data.display_name || agent, color: data.color || "", model: data.model || "",
+      text: "", streaming: true, toolCalls: 0,
+    });
+    tl.open[agent] = index;
+    tl.latest[agent] = index;
+    return index;
+  };
+
+  switch (event.type) {
+    case "user_message":
+      push({ kind: "user", id: nextId(), text: String(data.content ?? "") });
+      break;
+
+    case "agent_start":
+      delete tl.open[agent];
+      openCard();
+      break;
+
+    case "token": {
+      const index = openCard();
+      patchAgent(index, { text: (tl.items[index] as AgentItem).text + String(data.content ?? "") });
+      break;
+    }
+
+    // Sent once to a client that joins while an agent is mid-sentence: the
+    // text so far. Tokens that follow continue from it.
+    case "agent_partial":
+      patchAgent(openCard(), { text: String(data.content ?? "") });
+      break;
+
+    // The agent's complete streamed text, stored when it finishes.
+    case "agent_text": {
+      const index = tl.open[agent] ?? tl.latest[agent];
+      if (index !== undefined) patchAgent(index, { text: String(data.content ?? "") });
+      break;
+    }
+
+    case "agent_done": {
+      const index = tl.open[agent];
+      if (index !== undefined) patchAgent(index, { streaming: false });
+      delete tl.open[agent];
+      break;
+    }
+
+    // A capped copy of the output. Only useful for an agent whose text did
+    // not arrive as a stream (non-streaming follow-up rounds).
+    case "agent_output": {
+      const index = tl.latest[agent];
+      const content = String(data.content ?? "");
+      if (index === undefined) {
+        if (content) {
+          const created = openCard();
+          patchAgent(created, { text: content, streaming: false });
+          delete tl.open[agent];
+        }
+      } else if (!(tl.items[index] as AgentItem).text && content) {
+        patchAgent(index, { text: content });
+      }
+      break;
+    }
+
+    case "tool_results": {
+      const index = tl.open[agent] ?? tl.latest[agent];
+      const count = Array.isArray(data.tools_executed) ? data.tools_executed.length : 1;
+      if (index !== undefined) {
+        patchAgent(index, { toolCalls: (tl.items[index] as AgentItem).toolCalls + count });
+      }
+      break;
+    }
+
+    case "error": {
+      const text = String(data.content ?? data.message ?? "Error");
+      const index = agent ? (tl.open[agent] ?? tl.latest[agent]) : undefined;
+      if (index !== undefined) patchAgent(index, { error: text });
+      else push({ kind: "error", id: nextId(), text });
+      break;
+    }
+
+    case "status":
+      if (data.message) {
+        push({ kind: "status", id: nextId(), text: String(data.message), phase: data.phase ?? "" });
+      }
+      break;
+
+    case "waiting_for_user":
+      push({
+        kind: "question", id: nextId(), agent,
+        question: String(data.question ?? ""),
+      });
+      break;
+
+    case "user_reply":
+      for (let i = tl.items.length - 1; i >= 0; i--) {
+        const item = tl.items[i];
+        if (item.kind === "question" && item.answer === undefined) {
+          tl.items[i] = { ...item, answer: String(data.content ?? "") };
+          break;
+        }
+      }
+      break;
+
+    case "file_changes": {
+      const raw: unknown[] = Array.isArray(data.files) ? data.files
+        : Array.isArray(data.changes) ? data.changes : [];
+      const files = raw.map((entry): FileChange => {
+        if (typeof entry === "string") return { path: entry, isNew: false };
+        const f = entry as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        return {
+          path: String(f.path ?? f.file ?? f.name ?? ""),
+          isNew: Boolean(f.is_new ?? f.new ?? f.created),
+          diff: typeof f.diff === "string" && f.diff ? f.diff : undefined,
+        };
+      }).filter((f) => f.path);
+      if (files.length) push({ kind: "files", id: nextId(), files, baseDir: data.base_dir });
+      break;
+    }
+
+    case "complete":
+      if (typeof data.token_summary?.total === "number") tl.totalTokens = data.token_summary.total;
+      break;
+
+    case "task_status": {
+      const status = data.status as TaskStatus;
+      tl.status = status;
+      if (!isActive(status)) {
+        // Nothing can still be streaming once the task is over.
+        for (const index of Object.values(tl.open)) patchAgent(index, { streaming: false });
+        tl.open = {};
+        push({ kind: "end", id: nextId(), status, error: data.error });
+      }
+      break;
+    }
+
+    default:
+      // Unknown and purely informational events (memory_context, …) are not shown.
+      break;
+  }
+  return tl;
+}
+
+export function applyEvents(timeline: Timeline, events: TaskEvent[]): Timeline {
+  return events.reduce(applyEvent, timeline);
+}

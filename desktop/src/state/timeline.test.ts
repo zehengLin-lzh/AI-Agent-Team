@@ -1,0 +1,176 @@
+import { describe, expect, it } from "vitest";
+import type { TaskEvent } from "../types";
+import { applyEvent, applyEvents, emptyTimeline, type TimelineItem } from "./timeline";
+
+let seq = 0;
+const stored = (type: string, data: Record<string, unknown> = {}): TaskEvent => ({ seq: ++seq, type, data });
+const live = (type: string, data: Record<string, unknown> = {}): TaskEvent => ({ seq: null, type, data });
+const agents = (items: TimelineItem[]) =>
+  items.filter((i): i is Extract<TimelineItem, { kind: "agent" }> => i.kind === "agent");
+
+describe("timeline", () => {
+  it("builds an agent card from start, tokens and done", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("user_message", { content: "build it" }),
+      stored("agent_start", { agent: "KAI", display_name: "Kai", color: "#0af", model: "m1" }),
+      live("token", { agent: "KAI", content: "Hel" }),
+      live("token", { agent: "KAI", content: "lo" }),
+    ]);
+    expect(tl.items[0]).toMatchObject({ kind: "user", text: "build it" });
+    expect(agents(tl.items)).toEqual([
+      expect.objectContaining({ name: "Kai", color: "#0af", model: "m1", text: "Hello", streaming: true }),
+    ]);
+
+    const done = applyEvents(tl, [
+      stored("agent_text", { agent: "KAI", content: "Hello" }),
+      stored("agent_done", { agent: "KAI" }),
+      stored("agent_output", { agent: "KAI", content: "Hel" }),
+    ]);
+    expect(agents(done.items)).toEqual([expect.objectContaining({ text: "Hello", streaming: false })]);
+  });
+
+  it("uses the stored full text when replaying a finished task (no tokens)", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("agent_start", { agent: "KAI" }),
+      stored("agent_text", { agent: "KAI", content: "the whole answer" }),
+      stored("agent_done", { agent: "KAI" }),
+      stored("agent_output", { agent: "KAI", content: "the whole" }),
+    ]);
+    expect(agents(tl.items)).toEqual([
+      expect.objectContaining({ text: "the whole answer", streaming: false }),
+    ]);
+  });
+
+  it("joining mid-stream: partial text, then tokens continue from it", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("agent_start", { agent: "KAI" }),
+      live("agent_partial", { agent: "KAI", content: "half " }),
+      live("token", { agent: "KAI", content: "done" }),
+    ]);
+    expect(agents(tl.items)[0].text).toBe("half done");
+  });
+
+  it("reconnecting mid-stream: the partial replaces what was shown, without doubling", () => {
+    seq = 0;
+    let tl = applyEvents(emptyTimeline(), [
+      stored("agent_start", { agent: "KAI" }),
+      live("token", { agent: "KAI", content: "one " }),
+    ]);
+    // connection drops; "two " is missed; on reconnect the server sends the text so far
+    tl = applyEvents(tl, [
+      live("agent_partial", { agent: "KAI", content: "one two " }),
+      live("token", { agent: "KAI", content: "three" }),
+    ]);
+    expect(agents(tl.items)).toHaveLength(1);
+    expect(agents(tl.items)[0].text).toBe("one two three");
+  });
+
+  it("keeps two agents streaming in parallel apart", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("agent_start", { agent: "QUINN" }),
+      stored("agent_start", { agent: "LENA" }),
+      live("token", { agent: "LENA", content: "L1 " }),
+      live("token", { agent: "QUINN", content: "Q1 " }),
+      live("token", { agent: "LENA", content: "L2" }),
+      stored("agent_done", { agent: "QUINN" }),
+      live("token", { agent: "LENA", content: " L3" }),
+    ]);
+    const [quinn, lena] = agents(tl.items);
+    expect(quinn).toMatchObject({ agent: "QUINN", text: "Q1 ", streaming: false });
+    expect(lena).toMatchObject({ agent: "LENA", text: "L1 L2 L3", streaming: true });
+  });
+
+  it("gives an agent that runs twice two separate cards", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("agent_start", { agent: "KAI" }),
+      stored("agent_text", { agent: "KAI", content: "first" }),
+      stored("agent_done", { agent: "KAI" }),
+      stored("agent_start", { agent: "KAI" }),
+      stored("agent_text", { agent: "KAI", content: "second" }),
+      stored("agent_done", { agent: "KAI" }),
+    ]);
+    expect(agents(tl.items).map((a) => a.text)).toEqual(["first", "second"]);
+  });
+
+  it("applies each stored event once, even when a replay overlaps", () => {
+    seq = 0;
+    const events = [
+      stored("user_message", { content: "hi" }),
+      stored("status", { message: "working", phase: "setup" }),
+      stored("agent_start", { agent: "KAI" }),
+    ];
+    const once = applyEvents(emptyTimeline(), events);
+    const twice = applyEvents(once, events);
+    expect(twice.items).toEqual(once.items);
+    expect(twice.lastSeq).toBe(3);
+  });
+
+  it("attaches an agent's error to its card and shows other errors on their own", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("agent_start", { agent: "KAI" }),
+      stored("error", { agent: "KAI", content: "API error (404)" }),
+      stored("agent_done", { agent: "KAI" }),
+      stored("error", { content: "Team error: boom" }),
+    ]);
+    expect(agents(tl.items)[0].error).toBe("API error (404)");
+    expect(tl.items.at(-1)).toMatchObject({ kind: "error", text: "Team error: boom" });
+  });
+
+  it("pairs a question with its reply", () => {
+    seq = 0;
+    let tl = applyEvents(emptyTimeline(), [
+      stored("waiting_for_user", { agent: "ATLAS", question: "Proceed?" }),
+      stored("task_status", { status: "waiting_for_user" }),
+    ]);
+    expect(tl.status).toBe("waiting_for_user");
+    expect(tl.items[0]).toMatchObject({ kind: "question", question: "Proceed?" });
+    expect((tl.items[0] as { answer?: string }).answer).toBeUndefined();
+
+    tl = applyEvent(tl, stored("user_reply", { content: "yes" }));
+    expect(tl.items[0]).toMatchObject({ kind: "question", answer: "yes" });
+  });
+
+  it("normalises both shapes of file_changes", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("file_changes", {
+        files: [{ path: "a.py", is_new: true, diff: "+x" }], base_dir: "/proj",
+      }),
+      stored("file_changes", { changes: [{ path: "b.py" }, "c.py"] }),
+      stored("file_changes", { changes: [] }),
+    ]);
+    const files = tl.items.filter((i) => i.kind === "files");
+    expect(files).toHaveLength(2);
+    expect(files[0]).toMatchObject({ baseDir: "/proj", files: [{ path: "a.py", isNew: true, diff: "+x" }] });
+    expect(files[1]).toMatchObject({ files: [{ path: "b.py", isNew: false }, { path: "c.py", isNew: false }] });
+  });
+
+  it("ends the timeline and stops any streaming card on a final status", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("task_status", { status: "running" }),
+      stored("agent_start", { agent: "KAI" }),
+      live("token", { agent: "KAI", content: "partial" }),
+      stored("complete", { token_summary: { total: 1234 } }),
+      stored("task_status", { status: "cancelled" }),
+    ]);
+    expect(agents(tl.items)[0].streaming).toBe(false);
+    expect(tl.items.at(-1)).toMatchObject({ kind: "end", status: "cancelled" });
+    expect(tl.totalTokens).toBe(1234);
+    expect(tl.status).toBe("cancelled");
+  });
+
+  it("does not mutate the previous timeline", () => {
+    seq = 0;
+    const a = applyEvent(emptyTimeline(), stored("agent_start", { agent: "KAI" }));
+    const snapshot = JSON.stringify(a);
+    applyEvent(a, live("token", { agent: "KAI", content: "x" }));
+    expect(JSON.stringify(a)).toBe(snapshot);
+  });
+});

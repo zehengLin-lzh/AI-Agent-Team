@@ -1,0 +1,55 @@
+#!/bin/bash
+# mat-agent-desktop — open the desktop UI.
+# Usage:
+#   mat-agent-desktop            # the desktop app if it has been built,
+#                                # otherwise the browser version
+#   mat-agent-desktop --browser  # always the browser: http://localhost:8000/app/
+#   mat-agent-desktop --rebuild  # rebuild the browser UI first
+#   PORT=9000 mat-agent-desktop --browser
+#
+# Build the desktop app once with:  npm --prefix desktop run tauri build
+# The browser version is built into desktop/dist and served by the backend at /app.
+
+set -euo pipefail
+
+_SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$_SOURCE" ]]; do _SOURCE="$(readlink "$_SOURCE")"; done
+REPO_ROOT="$(cd "$(dirname "$_SOURCE")/.." && pwd)"
+PORT="${PORT:-8000}"
+URL="http://localhost:$PORT/app/"
+
+cd "$REPO_ROOT"
+
+APP="desktop/src-tauri/target/release/bundle/macos/Mat Agent Team.app"
+if [[ $# -eq 0 && -d "$APP" ]]; then
+  # The app starts and stops its own backend.
+  exec open "$APP"
+fi
+
+if [[ "${1:-}" == "--rebuild" || ! -f desktop/dist/index.html ]]; then
+  command -v npm >/dev/null || { echo "npm is needed to build the UI (install Node.js 20+)." >&2; exit 1; }
+  echo "Building the UI…"
+  [[ -d desktop/node_modules ]] || npm --prefix desktop install
+  npm --prefix desktop run build
+fi
+
+if curl -fsS -o /dev/null "http://localhost:$PORT/health" 2>/dev/null; then
+  echo "A backend is already running on port $PORT. Opening $URL"
+  open "$URL" 2>/dev/null || xdg-open "$URL" 2>/dev/null || echo "Open $URL"
+  exit 0
+fi
+
+# Open the browser once the backend answers.
+(
+  for _ in $(seq 1 60); do
+    if curl -fsS -o /dev/null "http://localhost:$PORT/health" 2>/dev/null; then
+      open "$URL" 2>/dev/null || xdg-open "$URL" 2>/dev/null || echo "Open $URL"
+      exit 0
+    fi
+    sleep 0.5
+  done
+  echo "The backend did not answer on port $PORT." >&2
+) &
+
+export PYTHONPATH="$REPO_ROOT/src:${PYTHONPATH:-}"
+exec uv run uvicorn agent_team.server.app:app --host 127.0.0.1 --port "$PORT"

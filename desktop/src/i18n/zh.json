@@ -1,0 +1,119 @@
+{
+  "app": {
+    "name": "Mat Agent Team"
+  },
+  "nav": {
+    "newTask": "新建任务",
+    "tasks": "任务",
+    "settings": "设置",
+    "openMenu": "显示任务列表",
+    "closeMenu": "隐藏任务列表"
+  },
+  "status": {
+    "queued": "排队中",
+    "running": "运行中",
+    "waiting_for_user": "等你回答",
+    "completed": "已完成",
+    "failed": "失败",
+    "cancelled": "已取消",
+    "interrupted": "已中断"
+  },
+  "mode": {
+    "thinking": "思考",
+    "coding": "写代码",
+    "brainstorming": "头脑风暴",
+    "architecture": "架构设计",
+    "execution": "执行"
+  },
+  "list": {
+    "empty": "还没有任务。描述一个任务，让团队开始工作。"
+  },
+  "compose": {
+    "heading": "想让团队做什么？",
+    "placeholder": "描述任务。写得越具体，计划越好。",
+    "mode": "模式",
+    "folder": "项目文件夹",
+    "folderPlaceholder": "/项目/路径 —— 只出计划可留空",
+    "choose": "选择文件夹",
+    "planOnly": "只出计划，不写文件",
+    "start": "开始任务",
+    "starting": "正在开始…",
+    "folderNeeded": "请选择项目文件夹，或打开「只出计划」。"
+  },
+  "task": {
+    "cancel": "取消任务",
+    "cancelling": "正在取消…",
+    "planOnly": "只出计划",
+    "noFolder": "未选项目文件夹",
+    "tokens": "{{count}} tokens",
+    "reconnecting": "连接断开，正在重连…",
+    "showAll": "展开全部",
+    "showLess": "收起",
+    "working": "正在输出…",
+    "tools": "调用了 {{count}} 次工具",
+    "tools_other": "调用了 {{count}} 次工具",
+    "noOutput": "没有输出。"
+  },
+  "question": {
+    "asks": "{{agent}} 提问",
+    "someone": "团队",
+    "placeholder": "输入你的回答",
+    "send": "发送回答",
+    "sending": "正在发送…",
+    "yourAnswer": "你的回答"
+  },
+  "files": {
+    "heading": "写入的文件",
+    "new": "新建",
+    "changed": "修改",
+    "diff": "查看改动",
+    "in": "位于 {{dir}}"
+  },
+  "end": {
+    "completed": "任务已完成。",
+    "failed": "任务失败。",
+    "cancelled": "任务已取消。",
+    "interrupted": "这个任务运行时后端停止了，没有继续执行。"
+  },
+  "model": {
+    "provider": "服务商",
+    "model": "模型",
+    "loading": "加载中…",
+    "switchFailed": "切换失败：{{reason}}"
+  },
+  "conn": {
+    "connecting": "正在连接后端…",
+    "offline": "连不上后端（{{url}}）。请启动后端，或在设置里修改地址。",
+    "unauthorized": "后端需要访问令牌。请在设置里填写。",
+    "openSettings": "打开设置",
+    "retry": "重试"
+  },
+  "settings": {
+    "title": "设置",
+    "close": "关闭",
+    "language": "语言",
+    "system": "跟随系统",
+    "connection": "后端连接",
+    "url": "地址",
+    "token": "访问令牌",
+    "tokenHint": "只有后端启动时设置了令牌才需要填。",
+    "save": "保存",
+    "saved": "已保存",
+    "keys": "API key",
+    "keysHint": "Key 保存在后端的 .env 文件里，保存后不会再完整显示。",
+    "notSet": "未设置",
+    "keyPlaceholder": "粘贴 key",
+    "saveKey": "保存 key",
+    "remove": "删除",
+    "getKey": "获取 key",
+    "keysUnavailable": "连上后端后才能管理 key。"
+  },
+  "error": {
+    "generic": "出错了：{{reason}}"
+  },
+  "startup": {
+    "failed": "后端没能启动",
+    "retry": "重试",
+    "starting": "正在启动后端…"
+  }
+}

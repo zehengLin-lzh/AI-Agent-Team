@@ -1,0 +1,212 @@
+@import "tailwindcss";
+@import "@fontsource/atkinson-hyperlegible/400.css";
+@import "@fontsource/atkinson-hyperlegible/700.css";
+
+/* Ink-on-slate palette. Colour is reserved for state: who is speaking (the
+   rail beside each agent) and what a task needs from you. */
+:root {
+  --canvas: #e9edf2;
+  --surface: #f7f9fb;
+  --raised: #ffffff;
+  --ink: #1b2430;
+  --ink-soft: #55616f;
+  --line: #cfd6de;
+  --accent: #0e5f7a;
+  --accent-ink: #ffffff;
+  --run: #9a6200;
+  --wait: #a3257c;
+  --wait-wash: #fbeaf5;
+  --done: #23704a;
+  --fail: #ad2f25;
+  --fail-wash: #fbeceb;
+  --code: #eef1f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #12171d;
+    --surface: #1a2028;
+    --raised: #232b35;
+    --ink: #e7ecf1;
+    --ink-soft: #9aa7b5;
+    --line: #333d49;
+    --accent: #63c3df;
+    --accent-ink: #0b1a21;
+    --run: #e5ad4a;
+    --wait: #f08fd0;
+    --wait-wash: #3a2233;
+    --done: #6fcf9b;
+    --fail: #f2877c;
+    --fail-wash: #3b2322;
+    --code: #151b22;
+  }
+}
+
+@theme inline {
+  --font-sans: "Atkinson Hyperlegible", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-run: var(--run);
+  --color-wait: var(--wait);
+  --color-wait-wash: var(--wait-wash);
+  --color-done: var(--done);
+  --color-fail: var(--fail);
+  --color-fail-wash: var(--fail-wash);
+  --color-code: var(--code);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* A dot that breathes while an agent is writing or a task is running. */
+@keyframes breathe {
+  50% {
+    opacity: 0.25;
+  }
+}
+.breathe {
+  animation: breathe 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .breathe {
+    animation: none;
+  }
+}
+
+/* Agent output is Markdown. Measure is capped for comfortable reading. */
+.prose-agent {
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+}
+.prose-agent > :first-child {
+  margin-top: 0;
+}
+.prose-agent > :last-child {
+  margin-bottom: 0;
+}
+.prose-agent p,
+.prose-agent ul,
+.prose-agent ol,
+.prose-agent pre,
+.prose-agent table,
+.prose-agent blockquote {
+  margin: 0 0 0.8em;
+}
+.prose-agent h1,
+.prose-agent h2,
+.prose-agent h3,
+.prose-agent h4 {
+  margin: 1.2em 0 0.4em;
+  line-height: 1.3;
+  font-weight: 700;
+}
+.prose-agent h1 {
+  font-size: 1.3rem;
+}
+.prose-agent h2 {
+  font-size: 1.15rem;
+}
+.prose-agent h3,
+.prose-agent h4 {
+  font-size: 1rem;
+}
+.prose-agent ul,
+.prose-agent ol {
+  padding-left: 1.4em;
+}
+.prose-agent ul {
+  list-style: disc;
+}
+.prose-agent ol {
+  list-style: decimal;
+}
+.prose-agent li {
+  margin: 0.2em 0;
+}
+.prose-agent a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.prose-agent code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--code);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+.prose-agent pre {
+  background: var(--code);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.75em 0.9em;
+  overflow-x: auto;
+  line-height: 1.5;
+}
+.prose-agent pre code {
+  background: none;
+  padding: 0;
+}
+.prose-agent blockquote {
+  border-left: 3px solid var(--line);
+  padding-left: 0.9em;
+  color: var(--ink-soft);
+}
+.prose-agent table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+}
+.prose-agent th,
+.prose-agent td {
+  border: 1px solid var(--line);
+  padding: 0.3em 0.6em;
+  text-align: left;
+}
+.prose-agent hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1em 0;
+}
+
+/* Collapsed agent output: a few lines, fading out. */
+.clamped {
+  max-height: 7.5em;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 55%, transparent);
+}

@@ -6,6 +6,46 @@
 
 ### Added
 
+- **Desktop UI (phase 2a) — `desktop/`.** A React app for the Tasks API:
+  a task list, a new-task form (mode, project folder, plan-only), a live
+  timeline of each agent's output, a reply box when an agent asks a
+  question, cancel, a provider/model picker, and a Settings dialog for
+  API keys, language and the backend address. Chinese and English;
+  light and dark follow the system; on a narrow window the task list
+  becomes a drawer. It talks to the backend only over HTTP and
+  WebSocket, reconnects with `after=<last seq>` after a drop, and
+  returns to the open task after a reload.
+  - Run it with `bin/mat-agent-desktop` (builds once, then serves the UI
+    from the backend at `/app`), or `npm --prefix desktop run dev` while
+    developing.
+- **Desktop app (phase 2b) — `desktop/src-tauri/`.** A Tauri shell
+  around the UI. Opening the app starts the backend on a free local
+  port with a random access token, so nothing else on the machine can
+  call it; quitting the app stops the backend and the MCP servers under
+  it. Adds a native folder chooser for the project folder and opens
+  links in the system browser. If the backend cannot start (no `uv`,
+  repository not found, crash on startup) the window says why and
+  offers to try again; the backend's output is kept in
+  `~/Library/Logs/dev.matagent.desktop/backend.log`.
+  - Build once with `npm --prefix desktop run tauri build` (needs Rust),
+    then `bin/mat-agent-desktop` opens the app. `npm --prefix desktop
+    run tauri dev` runs it with hot reload.
+  - The app is unsigned and still uses this checkout and `uv`; it finds
+    the checkout it was built from, or `AGENT_TEAM_HOME`.
+- The backend exits by itself when `AGENT_TEAM_PARENT_PID` names a
+  process that no longer exists, so a crashed or force-quit desktop app
+  does not leave a backend running.
+- `AGENT_TEAM_TASKS_DB` overrides where the tasks database lives.
+- **`/keys` endpoints** (`GET /keys`, `PUT /keys/{provider}`,
+  `DELETE /keys/{provider}`) so a UI can manage API keys. Responses
+  carry only a masked form, never the key. Guarded by
+  `AGENT_TEAM_API_TOKEN` when it is set.
+- **`GET /meta`** — version, available modes, and whether a token is
+  required.
+- Tasks emit a "Connecting to MCP tools…" status before MCP servers
+  start, so a client is not left with a blank screen for the several
+  seconds that can take.
+
 - **Tasks API — pipeline runs that outlive the connection.** Until now a
   run lived and died with its `/ws` WebSocket: close the window and the
   work was gone, and one connection meant one run. The new `/tasks`
@@ -38,6 +78,15 @@
 
 ### Changed
 
+- **CORS is limited to local origins.** The backend used to answer any
+  website (`allow_origins=["*"]`), which would have let any page you
+  visit call the new key endpoints. It now accepts only `localhost`,
+  `127.0.0.1` and `[::1]` on any port, plus the Tauri app origin. A page
+  opened from `file://` or served from another host can no longer call
+  the API from a browser; non-browser clients (curl, the CLI, the
+  Telegram gateway) are unaffected.
+- The API token helpers moved from `server/tasks_api.py` to
+  `server/auth.py` so `/tasks` and `/keys` share them.
 - `/ws` and `/ask` now build their `AgentTeam` through one shared
   `build_team()` helper in `server/app.py` (also used by tasks). No
   change in behaviour.

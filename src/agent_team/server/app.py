@@ -1,5 +1,8 @@
 """Agent Team Backend -- FastAPI application."""
+import asyncio
 import json
+import os
+import signal
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +27,8 @@ from agent_team.server.models import (
 from agent_team.agents.definitions import AgentMode
 from agent_team.plans.storage import save_plan_markdown
 from agent_team.security.validator import validate_plan_input, ValidationError
+from agent_team.server.auth import required_token
+from agent_team.server.settings_api import router as settings_router
 from agent_team.server.tasks_api import router as tasks_router
 from agent_team.tasks import Task, TaskEmitter, TaskManager, TaskStore
 
@@ -56,6 +61,12 @@ async def build_team(
     try:
         from agent_team.mcp.registry import MCPRegistry
         mcp_reg = MCPRegistry()
+        if announce_mcp and mcp_reg.config.servers:
+            # Starting MCP servers can take a while; without this line a
+            # client sees nothing at all until they are up.
+            await emitter.emit("status", {
+                "phase": "mcp", "message": "Connecting to MCP tools…",
+            })
         await mcp_reg.connect_all()
         tools_prompt = mcp_reg.format_tools_prompt()
         if tools_prompt:
@@ -87,27 +98,88 @@ async def _run_task_pipeline(emitter: TaskEmitter, task: Task) -> None:
     await team.run(task.prompt, mode=task.mode)
 
 
+PARENT_PID_ENV = "AGENT_TEAM_PARENT_PID"
+
+
+def _process_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+async def _exit_when_parent_dies(pid: int, interval: float = 2.0) -> None:
+    """Shut down once the process that started us is gone.
+
+    The desktop shell stops the backend when it quits, but it cannot do so
+    if it crashes or is force-quit. Without this the backend, and the MCP
+    servers under it, would be left running with nothing able to reach them.
+    """
+    while _process_alive(pid):
+        await asyncio.sleep(interval)
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     store = TaskStore()
     manager = TaskManager(store, _run_task_pipeline)
     manager.recover()
     app.state.task_manager = manager
+    watchdog = None
+    parent = os.environ.get(PARENT_PID_ENV, "")
+    if parent.isdigit() and int(parent) > 1:
+        watchdog = asyncio.create_task(_exit_when_parent_dies(int(parent)))
     try:
         yield
     finally:
+        if watchdog:
+            watchdog.cancel()
         await manager.shutdown()
         store.close()
 
 
 app = FastAPI(title="Mat Agent Team v8.0", lifespan=_lifespan)
 app.include_router(tasks_router)
+app.include_router(settings_router)
+
+# Browsers may call this API only from a page served by this machine or
+# from the desktop shell. A wildcard here would let any website the user
+# visits start tasks and write API keys on their computer. Non-browser
+# clients (the CLI, curl) send no Origin and are unaffected.
+LOCAL_ORIGIN_REGEX = (
+    r"^(https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
+    r"|tauri://localhost"
+    r"|https?://tauri\.localhost)$"
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=LOCAL_ORIGIN_REGEX,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _app_version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("ai-agent-team")
+    except Exception:
+        return "unknown"
+
+
+@app.get("/meta")
+async def meta():
+    """What a UI needs to know before it can do anything else."""
+    return {
+        "name": "Mat Agent Team",
+        "version": _app_version(),
+        "modes": [m.value for m in AgentMode],
+        "token_required": required_token() is not None,
+    }
 
 
 # NOTE: Launch uvicorn with generous WebSocket keepalive to support user-input waits:
@@ -445,6 +517,12 @@ async def mcp_status():
     except Exception:
         return {"servers": [], "total_tools": 0}
 
+
+# Serve the built desktop UI (desktop/dist, from `npm run build`) so it can
+# also be opened in a browser at /app — same origin, so no CORS involved.
+desktop_dist = REPO_ROOT / "desktop" / "dist"
+if (desktop_dist / "index.html").exists():
+    app.mount("/app", StaticFiles(directory=str(desktop_dist), html=True), name="desktop")
 
 # Serve frontend static files
 _pkg_dir = Path(__file__).resolve().parent.parent
