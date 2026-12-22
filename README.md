@@ -401,6 +401,18 @@ export HF_API_URL="http://localhost:8080"
 
 A task is a pipeline run that keeps going when the client disconnects. Events are stored in `data/tasks.db`, so a client can reconnect and resume. Several tasks can run at once.
 
+### What the agents see of your project
+
+When a task has a folder (`execution_path`), the folder is read once as the task starts and every agent is given:
+
+- the list of its files (in a git repository, the files git would track: `.gitignore` is honoured);
+- the full text of the files that matter most for the request, up to about 8,000 tokens (`PROJECT_CONTEXT_MAX_TOKENS` in `config.py`). Files named in the request come first, then files whose name or contents match its words;
+- the names of the files it was not shown, each with the reason.
+
+A file is shown whole or not at all, so an agent never edits from a partial view. These are never shown: files that may hold secrets (`.env`, keys, files containing something that looks like a credential), files that are not text, files over 60 KB, and lock files. If a task replaces a file the agents did not see in full, the timeline says so. In a large project only part of the code fits, so name the files you mean in the request.
+
+Agents can write only inside the task's folder: a path that climbs out of it is skipped.
+
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/tasks` | Create a task: `{prompt, mode, execution_path, plan_only}` |

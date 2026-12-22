@@ -605,6 +605,9 @@ IMPORTANT: Produce complete, production-quality output.
 - Use session/scan context to match existing code style and patterns
 - Double-check your output against the verification criteria from PLANNER
 - If you reference an existing file, make sure your changes are compatible
+- To change an existing file, start from its text under PROJECT FILES and output
+  the whole file: your change applied, every other line exactly as it was
+- Do not rewrite a file you were not shown in full. Name it and stop instead
 
 {mode_instructions}
 

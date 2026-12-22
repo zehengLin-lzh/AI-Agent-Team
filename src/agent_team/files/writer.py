@@ -95,6 +95,24 @@ def _resolve_base_dir(execution_path: str | None) -> Path:
     return DEFAULT_OUTPUT_DIR
 
 
+def resolve_inside(base_dir: Path, raw_path: str) -> Path | None:
+    """Where a path named by an agent lands, or None if that is outside the folder.
+
+    An absolute path that is not under the folder is treated as relative to
+    it, as before; a path that climbs out with ".." (or through a symlink)
+    is refused.
+    """
+    base = base_dir.resolve()
+    raw = raw_path.strip()
+    if raw.startswith("/"):
+        absolute = Path(raw).resolve()
+        if absolute == base or base in absolute.parents:
+            return absolute
+        raw = raw.lstrip("/")
+    target = (base / raw).resolve()
+    return target if base in target.parents else None
+
+
 def _compute_diff(old_content: str, new_content: str, file_path: str) -> str:
     """Compute a unified diff between old and new content."""
     old_lines = old_content.splitlines(keepends=True)
@@ -133,7 +151,9 @@ def extract_and_write_files(
     if not matches:
         fallback_files = _extract_single_file_fallback(normalized, planner_output)
         for fname, code in fallback_files:
-            target = base_dir / fname
+            target = resolve_inside(base_dir, fname)
+            if target is None:
+                continue
             is_new = not target.exists()
             preview_text = None
             diff_text = None
@@ -157,16 +177,9 @@ def extract_and_write_files(
     for match in matches:
         raw_path = match.group(1).strip()
         content = match.group(2)
-        # If path is absolute, resolve symlinks and check if under base_dir
-        if raw_path.startswith("/"):
-            abs_path = Path(raw_path).resolve()
-            try:
-                abs_path.relative_to(base_dir)
-                target = abs_path
-            except ValueError:
-                target = base_dir / raw_path.lstrip("/")
-        else:
-            target = base_dir / raw_path
+        target = resolve_inside(base_dir, raw_path)
+        if target is None:
+            continue  # would land outside the task's folder
         if skip_existing and target.exists():
             continue
 

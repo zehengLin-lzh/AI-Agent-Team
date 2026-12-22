@@ -14,7 +14,7 @@ def write_code_artifacts(
 
     Delegates to the existing files/writer.py logic for diff generation.
     """
-    from agent_team.files.writer import _resolve_base_dir
+    from agent_team.files.writer import _resolve_base_dir, resolve_inside
 
     base_dir = _resolve_base_dir(execution_path)
     changes = []
@@ -25,7 +25,9 @@ def write_code_artifacts(
         if not artifact.file_path or not artifact.content.strip():
             continue
 
-        file_path = base_dir / artifact.file_path
+        file_path = resolve_inside(base_dir, artifact.file_path)
+        if file_path is None:
+            continue  # would land outside the task's folder
         file_path.parent.mkdir(parents=True, exist_ok=True)
 
         is_new = not file_path.exists()

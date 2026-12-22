@@ -6,6 +6,16 @@
 
 ### Added
 
+- **Agents now see the project's existing files.** A task with a folder
+  reads it once at the start and gives every agent the file listing, the
+  full text of the files most relevant to the request (about 8,000
+  tokens; `PROJECT_CONTEXT_MAX_TOKENS`), and the names of the files it
+  was not shown. A file is shown whole or not at all. Files that may
+  hold secrets, non-text files, files over 60 KB and lock files are
+  never shown. Before this, agents only ever wrote into the folder: a
+  request to change a file was answered by refusing or by rewriting the
+  file from imagination. The timeline reports what was read, and warns
+  when a file is replaced that the agents had not seen in full.
 - **`auto` model source.** It hands each agent call to the first source
   that can answer and moves on when one is rate limited, out of quota,
   not running, or cut off partway, leaving one line in the task's
@@ -212,6 +222,9 @@
 
 ### Fixed
 
+- **Agents could write outside the task's folder.** A file path with
+  `..` in an agent's output was followed. Such paths are now skipped, in
+  both write paths.
 - **Helper agents used a model from the wrong source.** Sub-agent
   research calls always passed the model chosen at import time, even
   after switching to another source. They now ask the active source for
