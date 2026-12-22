@@ -6,7 +6,7 @@
     "newTask": "New task",
     "tasks": "Tasks",
     "settings": "Settings",
-    "openMenu": "Show tasks",
+    "openMenu": "Show task list",
     "closeMenu": "Hide tasks"
   },
   "status": {
@@ -26,7 +26,11 @@
     "execution": "Execution"
   },
   "list": {
-    "empty": "No tasks yet. Describe one to get the team started."
+    "empty": "No tasks yet. Describe one to get the team started.",
+    "noFolder": "No project folder",
+    "agentRunning": "{{agent}} is working",
+    "toReview_one": "{{count}} file to review",
+    "toReview_other": "{{count}} files to review"
   },
   "compose": {
     "heading": "What should the team work on?",
@@ -38,7 +42,15 @@
     "planOnly": "Plan only, do not write files",
     "start": "Start task",
     "starting": "Starting…",
-    "folderNeeded": "Choose a project folder, or turn on “Plan only”."
+    "folderNeeded": "Choose a project folder, or turn on “Plan only”.",
+    "repo": {
+      "missing": "This folder does not exist.",
+      "plain": "Not a git repository: the task will write straight into this folder, with no review step.",
+      "isolated": "Git repository on branch {{branch}}. The task works on a branch of its own, and you review its changes when it finishes.",
+      "isolatedDetached": "Git repository. The task works on a branch of its own, and you review its changes when it finishes.",
+      "dirty_one": "{{count}} uncommitted file will not be carried into the task.",
+      "dirty_other": "{{count}} uncommitted files will not be carried into the task."
+    }
   },
   "task": {
     "cancel": "Cancel task",
@@ -52,15 +64,18 @@
     "working": "Writing…",
     "tools": "{{count}} tool call",
     "tools_other": "{{count}} tool calls",
-    "noOutput": "No output."
+    "noOutput": "No output.",
+    "notIsolated": "Not isolated",
+    "notIsolatedHint": "This folder is not a git repository, so the task writes straight into it and there is nothing to review."
   },
   "question": {
     "asks": "{{agent}} asks",
     "someone": "The team",
-    "placeholder": "Type your answer",
     "send": "Send answer",
     "sending": "Sending…",
-    "yourAnswer": "Your answer"
+    "yourAnswer": "Your answer",
+    "replyTo": "Answer {{agent}}",
+    "answerBelow": "Type your answer below."
   },
   "files": {
     "heading": "Files written",
@@ -115,5 +130,84 @@
     "failed": "The backend could not start",
     "retry": "Try again",
     "starting": "Starting the backend…"
+  },
+  "tabs": {
+    "label": "Open tasks",
+    "close": "Close “{{title}}”"
+  },
+  "time": {
+    "justNow": "just started",
+    "minutes": "{{n}} min",
+    "hours": "{{h}} h {{m}} min"
+  },
+  "jump": {
+    "open": "Search tasks",
+    "label": "Search tasks",
+    "placeholder": "Type a task name, branch or project",
+    "none": "No matching tasks."
+  },
+  "bar": {
+    "ok": "Backend connected",
+    "connecting": "Connecting to backend",
+    "offline": "Backend not connected",
+    "unauthorized": "Access token needed",
+    "failed": "Backend did not start",
+    "running_one": "{{count}} task running",
+    "running_other": "{{count}} tasks running",
+    "tokens_one": "{{count}} token in this task",
+    "tokens_other": "{{count}} tokens in this task"
+  },
+  "layout": {
+    "resizeList": "Resize task list",
+    "resizeChanges": "Resize changes panel"
+  },
+  "review": {
+    "title": "Changes",
+    "hide": "Hide changes panel",
+    "reveal": "Show the task's folder in Finder",
+    "fileCount_one": "{{count}} file",
+    "fileCount_other": "{{count}} files",
+    "from": "from {{branch}}",
+    "noneYet": "No changes yet. Files the agents write will appear here.",
+    "none": "This task changed no files.",
+    "binary": "Binary file; contents not shown.",
+    "emptyFile": "Empty file.",
+    "truncated": "This diff is long; only the first part is shown.",
+    "whenDone": "You can accept or discard these changes once the task finishes.",
+    "merge": "Accept and merge into {{branch}}",
+    "keep": "Keep branch only",
+    "discard": "Discard",
+    "confirmDiscard": "Discarded changes cannot be recovered.",
+    "discardYes": "Discard changes",
+    "cancel": "Keep them",
+    "detached": "The repository was not on a branch when the task started, so it cannot be merged automatically. You can keep the branch.",
+    "keptHint": "Merge this branch yourself whenever you are ready.",
+    "status": {
+      "added": "Added",
+      "modified": "Modified",
+      "deleted": "Deleted"
+    },
+    "state": {
+      "merged": "Merged",
+      "kept": "Branch kept",
+      "discarded": "Discarded"
+    },
+    "done": {
+      "merged": "Merged into {{base}}.",
+      "kept": "Changes kept on branch {{branch}}.",
+      "discarded": "Changes discarded."
+    },
+    "note": {
+      "pending_one": "{{count}} file is waiting for your review.",
+      "pending_other": "{{count}} files are waiting for your review.",
+      "pendingHint": "They are still on the task's own branch, not in your files. Open Changes to look."
+    },
+    "refused": {
+      "conflict": "Not merged: these changes conflict with {{branch}}. Your repository is unchanged. Conflicting files:",
+      "dirty": "Not merged: it would overwrite your uncommitted changes. Commit or stash these files first:",
+      "not_fast_forward": "{{branch}} has new commits since the task started, and you are on another branch. Switch to {{branch}} and accept again.",
+      "no_base_branch": "There is no branch to merge into. You can keep the branch instead.",
+      "nothing_to_accept": "This task has no changes to accept."
+    }
   }
 }

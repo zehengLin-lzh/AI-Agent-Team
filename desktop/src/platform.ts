@@ -70,3 +70,10 @@ export function installExternalLinks(): void {
     void import("@tauri-apps/plugin-opener").then(({ openUrl }) => openUrl(link.href));
   });
 }
+
+/** Desktop app only: show a folder in the system file manager. */
+export async function revealPath(path: string): Promise<void> {
+  if (!isDesktopApp) return;
+  const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+  await revealItemInDir(path);
+}

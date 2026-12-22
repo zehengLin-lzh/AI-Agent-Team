@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { applyEvents, emptyTimeline } from "../state/timeline";
 import type { TaskEvent } from "../types";
+import { ReplyBar } from "./ReplyBar";
 import { Timeline, readableText } from "./Timeline";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -21,7 +22,7 @@ const asking = (): TaskEvent[] => [
   ev("waiting_for_user", { agent: "ORCH_IVOR", question: "Which database?" }),
 ];
 
-describe("question card", () => {
+describe("questions and review notes", () => {
   let host: HTMLDivElement;
   let root: Root;
   beforeEach(() => {
@@ -40,48 +41,70 @@ describe("question card", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
 
-  it("names the asking agent and sends the typed answer", async () => {
-    const onReply = vi.fn().mockResolvedValue(undefined);
-    const timeline = applyEvents(emptyTimeline(), asking());
-    act(() => root.render(<Timeline items={timeline.items} onReply={onReply} />));
+  const submit = () =>
+    host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
+  it("names the asking agent and points to the reply bar while waiting", () => {
+    const timeline = applyEvents(emptyTimeline(), asking());
+    act(() => root.render(<Timeline items={timeline.items} waiting />));
     expect(host.textContent).toContain("Ivor asks");
     expect(host.textContent).toContain("Which database?");
-    const input = host.querySelector("section input") as HTMLInputElement;
-    const send = host.querySelector("section button[type=submit]") as HTMLButtonElement;
+    expect(host.textContent).toContain("Type your answer below.");
+  });
+
+  it("shows the answer once answered", () => {
+    const timeline = applyEvents(emptyTimeline(), [...asking(), ev("user_reply", { content: "Postgres" })]);
+    act(() => root.render(<Timeline items={timeline.items} />));
+    expect(host.textContent).toContain("Your answer: Postgres");
+    expect(host.textContent).not.toContain("Type your answer below.");
+  });
+
+  it("does not ask for an answer when the task is no longer waiting", () => {
+    const timeline = applyEvents(emptyTimeline(), asking());
+    act(() => root.render(<Timeline items={timeline.items} />));
+    expect(host.textContent).not.toContain("Type your answer below.");
+  });
+
+  it("reply bar sends the trimmed answer", async () => {
+    const onReply = vi.fn().mockResolvedValue(undefined);
+    act(() => root.render(<ReplyBar asker="Ivor" onReply={onReply} />));
+    const input = host.querySelector("input") as HTMLInputElement;
+    const send = host.querySelector("button[type=submit]") as HTMLButtonElement;
+    expect(input.placeholder).toBe("Answer Ivor");
     expect(send.disabled).toBe(true);
 
     act(() => type(input, "  Postgres "));
     expect(send.disabled).toBe(false);
     await act(async () => {
-      host.querySelector("section form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      submit();
     });
     expect(onReply).toHaveBeenCalledExactlyOnceWith("Postgres");
   });
 
-  it("shows the answer and no input once answered", () => {
-    const timeline = applyEvents(emptyTimeline(), [...asking(), ev("user_reply", { content: "Postgres" })]);
-    act(() => root.render(<Timeline items={timeline.items} onReply={vi.fn()} />));
-    expect(host.querySelector("section input")).toBeNull();
-    expect(host.textContent).toContain("Your answer: Postgres");
-  });
-
-  it("offers no reply box when the task is not waiting", () => {
-    const timeline = applyEvents(emptyTimeline(), asking());
-    act(() => root.render(<Timeline items={timeline.items} />));
-    expect(host.querySelector("section input")).toBeNull();
-  });
-
-  it("shows a failed reply and lets the user try again", async () => {
+  it("reply bar shows a failed reply and lets the user try again", async () => {
     const onReply = vi.fn().mockRejectedValue(new Error("Task is not waiting"));
-    const timeline = applyEvents(emptyTimeline(), asking());
-    act(() => root.render(<Timeline items={timeline.items} onReply={onReply} />));
-    act(() => type(host.querySelector("section input") as HTMLInputElement, "x"));
+    act(() => root.render(<ReplyBar onReply={onReply} />));
+    act(() => type(host.querySelector("input") as HTMLInputElement, "x"));
     await act(async () => {
-      host.querySelector("section form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      submit();
     });
     expect(host.querySelector("[role=alert]")?.textContent).toBe("Task is not waiting");
-    expect((host.querySelector("section button[type=submit]") as HTMLButtonElement).disabled).toBe(false);
+    expect((host.querySelector("button[type=submit]") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("marks where changes were put up for review, then only what became of them", () => {
+    const waitingForReview = applyEvents(emptyTimeline(), [
+      ev("task_review", { review: "pending", files: 2, branch: "task/x-abc123" }),
+    ]);
+    act(() => root.render(<Timeline items={waitingForReview.items} />));
+    expect(host.textContent).toContain("2 files are waiting for your review.");
+
+    const merged = applyEvents(waitingForReview, [
+      ev("task_review", { review: "merged", branch: "task/x-abc123", base_branch: "main" }),
+    ]);
+    act(() => root.render(<Timeline items={merged.items} />));
+    expect(host.textContent).toContain("Merged into main.");
+    expect(host.textContent).not.toContain("waiting for your review");
   });
 });
 

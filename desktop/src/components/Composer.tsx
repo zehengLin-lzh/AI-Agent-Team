@@ -1,8 +1,50 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { canPickDirectory, pickDirectory } from "../platform";
 import { useStore } from "../state/store";
+import type { RepoStatus } from "../types";
 import { Button, errorMessage, fieldClass } from "./ui";
+
+/**
+ * What will happen to the chosen folder: a git repository is worked on in a
+ * branch of its own; anything else is written to directly.
+ */
+function FolderNote({ path }: { path: string }) {
+  const { t } = useTranslation();
+  const api = useStore((s) => s.api);
+  const [found, setFound] = useState<{ path: string; status: RepoStatus } | null>(null);
+
+  useEffect(() => {
+    if (!api || !path) return;
+    let stale = false;
+    // Wait for a pause in typing before asking.
+    const timer = setTimeout(() => {
+      api.repoStatus(path).then(
+        (status) => !stale && setFound({ path, status }),
+        () => !stale && setFound(null),
+      );
+    }, 350);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [api, path]);
+
+  const status = found?.path === path ? found.status : null;
+  if (!path || !status) return null;
+  if (!status.exists) return <p className="text-fail">{t("compose.repo.missing")}</p>;
+  if (!status.can_isolate) return <p className="text-run">{t("compose.repo.plain")}</p>;
+  return (
+    <p className="text-ink-soft">
+      {status.branch
+        ? t("compose.repo.isolated", { branch: status.branch })
+        : t("compose.repo.isolatedDetached")}
+      {status.dirty_files > 0 && (
+        <span className="text-run"> {t("compose.repo.dirty", { count: status.dirty_files })}</span>
+      )}
+    </p>
+  );
+}
 
 export function Composer() {
   const { t } = useTranslation();
@@ -36,8 +78,8 @@ export function Composer() {
   };
 
   return (
-    <form onSubmit={submit} className="mx-auto flex w-full max-w-[46rem] flex-col gap-4 p-5 sm:p-8">
-      <h1 className="text-2xl font-bold leading-tight">{t("compose.heading")}</h1>
+    <form onSubmit={submit} className="mx-auto flex w-full max-w-[44rem] flex-col gap-4 px-5 py-8 sm:px-8">
+      <h1 className="text-[1.6rem] font-bold leading-tight">{t("compose.heading")}</h1>
 
       <textarea
         autoFocus
@@ -50,7 +92,7 @@ export function Composer() {
         }}
         aria-label={t("compose.heading")}
         placeholder={t("compose.placeholder")}
-        className={`${fieldClass} resize-y`}
+        className={`${fieldClass} resize-y text-base`}
       />
 
       <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
@@ -97,6 +139,7 @@ export function Composer() {
               <option key={path} value={path} />
             ))}
           </datalist>
+          {!planOnly && <FolderNote path={folder.trim()} />}
         </div>
       </div>
 

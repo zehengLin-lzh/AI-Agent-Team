@@ -1,15 +1,17 @@
 """TaskManager — runs pipelines as background tasks that outlive connections."""
 import asyncio
+import dataclasses
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 
 from agent_team.config import MAX_CONCURRENT_TASKS
-from agent_team.tasks.emitter import EVT_USER_MESSAGE, TaskEmitter
+from agent_team.tasks import worktree as wt
+from agent_team.tasks.emitter import EVT_TASK_REVIEW, EVT_USER_MESSAGE, TaskEmitter
 from agent_team.tasks.store import TaskStore
 from agent_team.tasks.types import (
-    Task, TaskConflictError, TaskNotFoundError, TaskStatus,
+    Review, ReviewRefused, Task, TaskConflictError, TaskNotFoundError, TaskStatus,
 )
 
 # Runs one task to completion, talking to the client only through the emitter.
@@ -29,26 +31,64 @@ def _title_from(prompt: str) -> str:
 
 class TaskManager:
     def __init__(self, store: TaskStore, pipeline: Pipeline,
-                 max_concurrent: int = MAX_CONCURRENT_TASKS):
+                 max_concurrent: int = MAX_CONCURRENT_TASKS,
+                 worktrees_dir: Path | None = None):
         self.store = store
         self._pipeline = pipeline
         self._slots = asyncio.Semaphore(max_concurrent)
         self._emitters: dict[str, TaskEmitter] = {}
         self._runs: dict[str, asyncio.Task] = {}
         self._shutting_down = False
+        self._worktrees_dir = worktrees_dir
+        # git does not like two commands changing one repository at once.
+        self._repo_locks: dict[str, asyncio.Lock] = {}
 
     def recover(self) -> int:
         """Mark tasks left active by a previous process as interrupted.
 
         Call once at startup, before creating tasks. The change is written
         to each task's event log too, so a replay ends on the true status.
+        Whatever an interrupted task had written in its worktree is put up
+        for review rather than lost.
         """
         leftovers = self.store.list_active_tasks()
         for task in leftovers:
-            TaskEmitter(task.id, self.store).set_status(
-                TaskStatus.INTERRUPTED, finished=True,
-            )
+            emitter = TaskEmitter(task.id, self.store)
+            try:
+                self._record_changes(task, emitter, self._collect_changes(task))
+            except Exception:
+                pass  # a broken worktree must not stop the backend starting
+            emitter.set_status(TaskStatus.INTERRUPTED, finished=True)
         return len(leftovers)
+
+    def _repo_lock(self, repo_path: str) -> asyncio.Lock:
+        return self._repo_locks.setdefault(repo_path, asyncio.Lock())
+
+    def _collect_changes(self, task: Task) -> int | None:
+        """How many files the task changed; with none, its empty worktree is removed.
+
+        None for a task that has no worktree. Runs git, so it blocks: on
+        the event loop, call it in a thread. It touches neither the store
+        nor the emitter, which belong to the loop's thread.
+        """
+        if not (task.repo_path and task.worktree_path and task.base_commit):
+            return None
+        count = len(wt.changes(task.worktree_path, task.base_commit))
+        if not count:
+            wt.discard(task.repo_path, task.worktree_path, task.branch, self._worktrees_dir)
+        return count
+
+    def _record_changes(self, task: Task, emitter: TaskEmitter, count: int | None) -> None:
+        """After a run: put the task's changes up for review, or forget its worktree."""
+        if count is None:
+            return
+        if count:
+            self.store.update_task(task.id, review=Review.PENDING, review_files=count)
+            emitter.record(EVT_TASK_REVIEW, {
+                "review": Review.PENDING.value, "files": count, "branch": task.branch,
+            })
+        else:
+            self.store.update_task(task.id, worktree_path=None, branch=None)
 
     # ── queries ─────────────────────────────────────────────────────────
 
@@ -71,12 +111,16 @@ class TaskManager:
                execution_path: str | None = None, plan_only: bool = False) -> Task:
         """Create a task and start it in the background. Needs a running loop."""
         execution_path = execution_path or None
-        # Until each task gets its own worktree, two tasks writing into the
-        # same directory would overwrite each other's files.
         target = _normalize_path(execution_path)
-        if target and not plan_only:
+        # A task that writes into a git repository gets its own worktree, so
+        # any number can run on one project. Anything else writes straight
+        # into the folder, where two tasks would overwrite each other.
+        repo = wt.inspect(target) if target and not plan_only else None
+        isolated = bool(repo and repo.can_isolate)
+        if target and not plan_only and not isolated:
             for other in self.store.list_active_tasks():
-                if not other.plan_only and _normalize_path(other.execution_path) == target:
+                if (not other.plan_only and not other.isolated
+                        and _normalize_path(other.execution_path) == target):
                     raise TaskConflictError(
                         f"Task {other.id} is already working in {target}"
                     )
@@ -92,6 +136,8 @@ class TaskManager:
             plan_only=plan_only,
             created_at=now,
             updated_at=now,
+            repo_path=repo.root if isolated else None,
+            repo_subdir=repo.subdir if isolated else "",
         )
         self.store.create_task(task)
         emitter = TaskEmitter(task.id, self.store)
@@ -107,7 +153,7 @@ class TaskManager:
         try:
             async with self._slots:
                 emitter.set_status(TaskStatus.RUNNING)
-                await self._pipeline(emitter, task)
+                await self._pipeline(emitter, await self._isolate(task, emitter))
             # The pipeline reports its own failures as an "error" event and
             # then returns normally, so that is what decides the outcome.
             if emitter.error:
@@ -119,10 +165,107 @@ class TaskManager:
             final, error = TaskStatus.FAILED, f"{type(exc).__name__}: {exc}"
             emitter.record("error", {"content": error})
         finally:
+            # Before the final status, so a client following the stream
+            # learns about the review before the stream ends.
+            try:
+                current = self.get(task.id)
+                if current.worktree_path:
+                    async with self._repo_lock(current.repo_path):
+                        count = await asyncio.to_thread(self._collect_changes, current)
+                    self._record_changes(current, emitter, count)
+            except Exception as exc:
+                emitter.record("status", {
+                    "phase": "worktree", "message": f"Could not collect changes: {exc}",
+                })
             emitter.set_status(final, error=error, finished=True)
             emitter.close()
             self._emitters.pop(task.id, None)
             self._runs.pop(task.id, None)
+
+    async def _isolate(self, task: Task, emitter: TaskEmitter) -> Task:
+        """Give an isolated task its worktree; returns the task as the pipeline should see it."""
+        if not task.repo_path:
+            return task
+        async with self._repo_lock(task.repo_path):
+            tree = await asyncio.to_thread(
+                wt.create, task.repo_path, task.id, task.title, task.repo_subdir,
+                self._worktrees_dir,
+            )
+        self.store.update_task(
+            task.id, worktree_path=tree.path, branch=tree.branch,
+            base_branch=tree.base_branch, base_commit=tree.base_commit,
+        )
+        emitter.record("status", {
+            "phase": "worktree",
+            "message": f"Working on branch {tree.branch}, apart from your files",
+        })
+        return dataclasses.replace(task, execution_path=tree.workdir)
+
+    # ── review ──────────────────────────────────────────────────────────
+
+    async def changes(self, task_id: str) -> list[dict]:
+        """Files the task has changed so far. Works while it is still running."""
+        task = self.get(task_id)
+        if not (task.worktree_path and task.base_commit):
+            return []
+        files = await asyncio.to_thread(wt.changes, task.worktree_path, task.base_commit)
+        return [f.to_dict() for f in files]
+
+    def _reviewable(self, task_id: str) -> Task:
+        task = self.get(task_id)
+        if task.is_active:
+            raise TaskConflictError("Task is still running")
+        if task.review is not Review.PENDING or not task.worktree_path:
+            raise TaskConflictError("Task has no changes waiting for review")
+        return task
+
+    def _reviewed(self, task: Task, review: Review) -> Task:
+        self.store.update_task(
+            task.id, review=review, review_files=0, worktree_path=None,
+            branch=task.branch if review is Review.KEPT else None,
+        )
+        TaskEmitter(task.id, self.store).record(EVT_TASK_REVIEW, {
+            "review": review.value, "branch": task.branch, "base_branch": task.base_branch,
+        })
+        return self.get(task.id)
+
+    async def accept(self, task_id: str, mode: str = "merge") -> Task:
+        """Commit the task's changes and merge them back, or keep them on its branch.
+
+        Raises ReviewRefused when the merge cannot be done cleanly; the
+        user's repository is then exactly as it was, and the task is still
+        waiting for review.
+        """
+        if mode not in ("merge", "keep"):
+            raise ValueError(f"Unknown accept mode: {mode}")
+        task = self._reviewable(task_id)
+        async with self._repo_lock(task.repo_path):
+            task = self._reviewable(task_id)  # may have been settled while we waited
+            message = f"{task.title}\n\nMat Agent Team task {task.id}"
+            try:
+                outcome = await asyncio.to_thread(
+                    wt.accept, task.repo_path, task.worktree_path, task.branch,
+                    task.base_branch, task.base_commit, message, mode, self._worktrees_dir,
+                )
+            except wt.MergeRefused as exc:
+                raise ReviewRefused(exc.code, str(exc), exc.files) from exc
+            except wt.GitError as exc:
+                raise ReviewRefused("git_error", str(exc)) from exc
+            return self._reviewed(task, Review.MERGED if outcome == "merged" else Review.KEPT)
+
+    async def discard(self, task_id: str) -> Task:
+        """Delete the task's changes, its worktree and its branch."""
+        task = self._reviewable(task_id)
+        async with self._repo_lock(task.repo_path):
+            task = self._reviewable(task_id)
+            try:
+                await asyncio.to_thread(
+                    wt.discard, task.repo_path, task.worktree_path, task.branch,
+                    self._worktrees_dir,
+                )
+            except wt.GitError as exc:
+                raise ReviewRefused("git_error", str(exc)) from exc
+            return self._reviewed(task, Review.DISCARDED)
 
     def reply(self, task_id: str, content: str) -> Task:
         self.get(task_id)

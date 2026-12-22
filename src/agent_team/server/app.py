@@ -29,7 +29,7 @@ from agent_team.plans.storage import save_plan_markdown
 from agent_team.security.validator import validate_plan_input, ValidationError
 from agent_team.server.auth import required_token
 from agent_team.server.settings_api import router as settings_router
-from agent_team.server.tasks_api import router as tasks_router
+from agent_team.server.tasks_api import repo_router, router as tasks_router
 from agent_team.tasks import Task, TaskEmitter, TaskManager, TaskStore
 
 
@@ -144,6 +144,7 @@ async def _lifespan(app: FastAPI):
 
 app = FastAPI(title="Mat Agent Team v8.0", lifespan=_lifespan)
 app.include_router(tasks_router)
+app.include_router(repo_router)
 app.include_router(settings_router)
 
 # Browsers may call this API only from a page served by this machine or

@@ -1,9 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { TimelineItem } from "../state/timeline";
-import { Button, errorMessage, fieldClass } from "./ui";
 
 /** Agents end their turn with a machine-readable block meant for the next stage, not the reader. */
 export function readableText(text: string): string {
@@ -93,32 +92,16 @@ type QuestionItem = Extract<TimelineItem, { kind: "question" }>;
 function Question({
   item,
   asker,
-  onReply,
+  open,
 }: {
   item: QuestionItem;
   /** The asking agent's display name, when it has spoken before. */
   asker?: string;
-  onReply?: (text: string) => Promise<void>;
+  /** The task is waiting on this question right now. */
+  open: boolean;
 }) {
   const { t } = useTranslation();
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const answered = item.answer !== undefined;
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!onReply || !text.trim()) return;
-    setBusy(true);
-    setError("");
-    try {
-      await onReply(text.trim());
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-    }
-  };
-
   return (
     <section
       className={`rounded-md border-l-[3px] border-wait px-4 py-3 ${answered ? "bg-surface" : "bg-wait-wash"}`}
@@ -127,35 +110,35 @@ function Question({
         {t("question.asks", { agent: asker || item.agent || t("question.someone") })}
       </h3>
       <Prose text={item.question} />
-
       {answered ? (
         <p className="mt-3">
           <span className="font-bold">{t("question.yourAnswer")}: </span>
           {item.answer}
         </p>
       ) : (
-        onReply && (
-          <form onSubmit={submit} className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <input
-              autoFocus
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              aria-label={t("question.placeholder")}
-              placeholder={t("question.placeholder")}
-              className={fieldClass}
-            />
-            <Button type="submit" variant="primary" disabled={busy || !text.trim()} className="shrink-0">
-              {busy ? t("question.sending") : t("question.send")}
-            </Button>
-          </form>
-        )
-      )}
-      {error && (
-        <p role="alert" className="mt-2 text-fail">
-          {error}
-        </p>
+        open && <p className="mt-2 text-ink-soft">{t("question.answerBelow")}</p>
       )}
     </section>
+  );
+}
+
+type ReviewItem = Extract<TimelineItem, { kind: "review" }>;
+
+/** A marker where the task's changes were put up for review, or dealt with. */
+function ReviewNote({ item }: { item: ReviewItem }) {
+  const { t } = useTranslation();
+  if (item.review === "pending") {
+    return (
+      <p className="max-w-[72ch] rounded-md border-l-[3px] border-accent bg-accent-wash px-4 py-3">
+        <span className="font-bold">{t("review.note.pending", { count: item.files })}</span>{" "}
+        {t("review.note.pendingHint")}
+      </p>
+    );
+  }
+  return (
+    <p className={`font-bold ${item.review === "merged" ? "text-done" : "text-ink-soft"}`}>
+      {t(`review.done.${item.review}`, { branch: item.branch, base: item.baseBranch })}
+    </p>
   );
 }
 
@@ -195,30 +178,34 @@ function Files({ item }: { item: FilesItem }) {
 
 export function Timeline({
   items,
-  onReply,
+  waiting = false,
 }: {
   items: TimelineItem[];
-  /** Given while the task is waiting; answers the open question. */
-  onReply?: (text: string) => Promise<void>;
+  /** The task is waiting for an answer to its last question. */
+  waiting?: boolean;
 }) {
   const { t } = useTranslation();
   const lastAgent = items.findLast((i) => i.kind === "agent")?.id;
   const openQuestion = items.findLast((i) => i.kind === "question" && i.answer === undefined)?.id;
+  // Once the changes are dealt with, the note that they were waiting is out of date.
+  const lastReview = items.findLast((i) => i.kind === "review")?.id;
   const names = new Map<string, string>();
   for (const item of items) if (item.kind === "agent") names.set(item.agent, item.name);
 
   return (
-    <ol className="flex flex-col gap-5">
-      {items.map((item) => (
+    <ol className="flex flex-col gap-4">
+      {items
+        .filter((item) => !(item.kind === "review" && item.review === "pending" && item.id !== lastReview))
+        .map((item) => (
         <li key={item.id}>
           {item.kind === "user" && (
-            <p className="max-w-[72ch] whitespace-pre-wrap rounded-md bg-raised px-4 py-3 text-lg leading-snug shadow-[inset_0_0_0_1px_var(--line)]">
+            <p className="max-w-[72ch] whitespace-pre-wrap rounded-md bg-raised px-4 py-3 text-base leading-snug shadow-[inset_0_0_0_1px_var(--line)]">
               {item.text}
             </p>
           )}
           {item.kind === "agent" && <AgentTurn item={item} startOpen={item.streaming || item.id === lastAgent} />}
           {item.kind === "status" && (
-            <p className={`pl-[19px] text-sm ${item.phase === "retry" ? "text-run" : "text-ink-soft"}`}>
+            <p className={`pl-[19px] text-[13px] ${item.phase === "retry" ? "text-run" : "text-ink-soft"}`}>
               {item.text}
             </p>
           )}
@@ -226,9 +213,10 @@ export function Timeline({
             <Question
               item={item}
               asker={names.get(item.agent)}
-              onReply={item.id === openQuestion ? onReply : undefined}
+              open={waiting && item.id === openQuestion}
             />
           )}
+          {item.kind === "review" && <ReviewNote item={item} />}
           {item.kind === "files" && <Files item={item} />}
           {item.kind === "error" && (
             <p role="alert" className="max-w-[72ch] rounded-md bg-fail-wash px-4 py-3 text-fail [overflow-wrap:anywhere]">

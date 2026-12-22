@@ -1,0 +1,62 @@
+import type { Task } from "../types";
+import { isActive } from "../types";
+
+/** The folder a task belongs to: its repository if isolated, else the chosen folder. */
+export function projectPath(task: Task): string {
+  return task.repo_path || task.execution_path || "";
+}
+
+export function projectName(path: string): string {
+  return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
+}
+
+export interface TaskGroup {
+  /** Project folder; "" collects tasks with no folder. */
+  path: string;
+  tasks: Task[];
+}
+
+/** Tasks that need an answer come first; the rest stay newest-first. */
+export function orderTasks(tasks: Task[]): Task[] {
+  const waiting = tasks.filter((t) => t.status === "waiting_for_user");
+  return [...waiting, ...tasks.filter((t) => t.status !== "waiting_for_user")];
+}
+
+/**
+ * Group tasks by project. Groups appear in the order of their most urgent
+ * task, so a project with a question waiting rises to the top.
+ */
+export function groupTasks(tasks: Task[]): TaskGroup[] {
+  const groups = new Map<string, Task[]>();
+  for (const task of orderTasks(tasks)) {
+    const path = projectPath(task);
+    const group = groups.get(path);
+    if (group) group.push(task);
+    else groups.set(path, [task]);
+  }
+  return [...groups].map(([path, list]) => ({ path, tasks: list }));
+}
+
+/** What a task most needs said about it in one short line. */
+export type TaskLine =
+  | { kind: "waiting" }
+  | { kind: "running"; agent: string | null }
+  | { kind: "review"; files: number }
+  | { kind: "reviewed"; review: "merged" | "kept" | "discarded" }
+  | { kind: "status" };
+
+export function taskLine(task: Task, agent: string | null): TaskLine {
+  if (task.status === "waiting_for_user") return { kind: "waiting" };
+  if (task.status === "running") return { kind: "running", agent };
+  if (isActive(task.status)) return { kind: "status" };
+  if (task.review === "pending") return { kind: "review", files: task.review_files };
+  // What became of the changes is the last word on a task, however it ended.
+  if (task.review !== "none") return { kind: "reviewed", review: task.review };
+  return { kind: "status" };
+}
+
+export function matchesQuery(task: Task, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [task.title, task.branch ?? "", projectPath(task)].some((s) => s.toLowerCase().includes(q));
+}

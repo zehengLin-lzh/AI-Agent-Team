@@ -1,4 +1,4 @@
-import type { TaskEvent, TaskStatus } from "../types";
+import type { Review, TaskEvent, TaskStatus } from "../types";
 import { isActive } from "../types";
 
 export interface FileChange {
@@ -25,6 +25,7 @@ export type TimelineItem =
   | { kind: "question"; id: string; agent: string; question: string; answer?: string }
   | { kind: "files"; id: string; files: FileChange[]; baseDir?: string }
   | { kind: "error"; id: string; text: string }
+  | { kind: "review"; id: string; review: Review; files: number; branch: string; baseBranch: string }
   | { kind: "end"; id: string; status: TaskStatus; error?: string };
 
 export interface Timeline {
@@ -196,6 +197,14 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
       break;
     }
 
+    case "task_review":
+      push({
+        kind: "review", id: nextId(), review: data.review as Review,
+        files: Number(data.files ?? 0), branch: String(data.branch ?? ""),
+        baseBranch: String(data.base_branch ?? ""),
+      });
+      break;
+
     case "complete":
       if (typeof data.token_summary?.total === "number") tl.totalTokens = data.token_summary.total;
       break;
@@ -221,4 +230,13 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
 
 export function applyEvents(timeline: Timeline, events: TaskEvent[]): Timeline {
   return events.reduce(applyEvent, timeline);
+}
+
+/** Display name of the agent that is writing right now, if any. */
+export function activeAgent(timeline: Timeline | undefined): string | null {
+  if (!timeline) return null;
+  const indexes = Object.values(timeline.open);
+  if (!indexes.length) return null;
+  const item = timeline.items[Math.max(...indexes)];
+  return item?.kind === "agent" ? item.name : null;
 }

@@ -12,21 +12,47 @@ const STATUS_COLOR: Record<TaskStatus, string> = {
   interrupted: "text-ink-soft",
 };
 
+/** The dot alone, for places where the status is named next to it or in a tooltip. */
+export function StatusDot({ status }: { status: TaskStatus }) {
+  const hollow = status === "queued" || status === "cancelled" || status === "interrupted";
+  return (
+    <span
+      aria-hidden
+      className={`inline-block size-2 shrink-0 rounded-full border-[1.5px] border-current ${STATUS_COLOR[status]} ${
+        hollow ? "" : "bg-current"
+      } ${status === "running" ? "breathe" : ""}`}
+    />
+  );
+}
+
 /** Status as a coloured dot plus its name — never colour alone. */
 export function StatusLabel({ status, className = "" }: { status: TaskStatus; className?: string }) {
   const { t } = useTranslation();
-  const live = status === "running";
-  const hollow = status === "queued" || status === "cancelled" || status === "interrupted";
   return (
     <span className={`inline-flex items-center gap-1.5 ${STATUS_COLOR[status]} ${className}`}>
-      <span
-        aria-hidden
-        className={`inline-block size-2 shrink-0 rounded-full border-[1.5px] border-current ${
-          hollow ? "" : "bg-current"
-        } ${live ? "breathe" : ""}`}
-      />
+      <StatusDot status={status} />
       {t(`status.${status}`)}
     </span>
+  );
+}
+
+/** A button that is only an icon; `label` is what it does, read aloud and shown on hover. */
+export function IconButton({
+  label,
+  className = "",
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      {...rest}
+      className={`inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-soft hover:bg-raised hover:text-ink ${className}`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -47,7 +73,7 @@ export function Button({
     <button
       type="button"
       {...rest}
-      className={`rounded-md border px-3 py-1.5 font-bold cursor-pointer ${VARIANT[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 font-bold cursor-pointer ${VARIANT[variant]} ${className}`}
     >
       {children}
     </button>

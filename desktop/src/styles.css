@@ -2,8 +2,10 @@
 @import "@fontsource/atkinson-hyperlegible/400.css";
 @import "@fontsource/atkinson-hyperlegible/700.css";
 
-/* Ink-on-slate palette. Colour is reserved for state: who is speaking (the
-   rail beside each agent) and what a task needs from you. */
+/* Ink-on-slate palette, drawn dark first: this is a workbench that stays
+   open beside an editor. Colour is reserved for state: who is speaking (the
+   rail beside each agent), what a task needs from you, and what a diff
+   adds or removes. */
 :root {
   --canvas: #e9edf2;
   --surface: #f7f9fb;
@@ -20,6 +22,9 @@
   --fail: #ad2f25;
   --fail-wash: #fbeceb;
   --code: #eef1f5;
+  --accent-wash: #dcedf3;
+  --add-wash: #dff3e7;
+  --del-wash: #fbe6e3;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -38,6 +43,9 @@
     --fail: #f2877c;
     --fail-wash: #3b2322;
     --code: #151b22;
+    --accent-wash: #17303a;
+    --add-wash: #173224;
+    --del-wash: #3a2222;
   }
 }
 
@@ -59,6 +67,9 @@
   --color-fail: var(--fail);
   --color-fail-wash: var(--fail-wash);
   --color-code: var(--code);
+  --color-accent-wash: var(--accent-wash);
+  --color-add-wash: var(--add-wash);
+  --color-del-wash: var(--del-wash);
 }
 
 html,
@@ -71,9 +82,19 @@ body {
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 16px;
-  line-height: 1.6;
+  /* The frame (lists, tabs, bars) is set a step smaller than what agents
+     write, which stays at 16px for reading. */
+  font-size: 15px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+/* In the base layer so a utility (the tab strip hides its scrollbar) can override it. */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
 }
 
 :focus-visible {
@@ -113,6 +134,8 @@ button:disabled {
 .prose-agent {
   max-width: 72ch;
   overflow-wrap: anywhere;
+  font-size: 1rem;
+  line-height: 1.6;
 }
 .prose-agent > :first-child {
   margin-top: 0;
