@@ -6,9 +6,7 @@ reconnect to /tasks/{id}/stream?after=<last seq> and pick up where it left off.
 The router expects `app.state.task_manager` to hold a TaskManager.
 """
 import asyncio
-import hmac
 import json
-import os
 
 from fastapi import (
     APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect,
@@ -16,34 +14,12 @@ from fastapi import (
 from pydantic import BaseModel
 
 from agent_team.security.validator import ValidationError, validate_plan_input
+from agent_team.server.auth import (  # noqa: F401 — API_TOKEN_ENV re-exported
+    API_TOKEN_ENV, WS_UNAUTHORIZED, require_token, ws_authorized,
+)
 from agent_team.tasks import TaskConflictError, TaskManager, TaskNotFoundError
 
-API_TOKEN_ENV = "AGENT_TEAM_API_TOKEN"
-_WS_AUTH_TIMEOUT_S = 5.0
-_WS_UNAUTHORIZED = 4401
 _WS_NOT_FOUND = 4404
-
-
-def _required_token() -> str | None:
-    return os.getenv(API_TOKEN_ENV) or None
-
-
-def _token_matches(candidate: str | None) -> bool:
-    expected = _required_token()
-    if expected is None:
-        return True
-    return bool(candidate) and hmac.compare_digest(candidate.encode(), expected.encode())
-
-
-def _bearer(header: str | None) -> str | None:
-    if header and header.lower().startswith("bearer "):
-        return header[7:].strip()
-    return None
-
-
-async def require_token(request: Request) -> None:
-    if not _token_matches(_bearer(request.headers.get("authorization"))):
-        raise HTTPException(status_code=401, detail="Missing or invalid API token")
 
 
 def get_manager(request: Request) -> TaskManager:
@@ -126,26 +102,6 @@ async def cancel_task(task_id: str, manager: TaskManager = Depends(get_manager))
         raise HTTPException(status_code=409, detail=str(exc))
 
 
-async def _ws_authorized(websocket: WebSocket) -> bool:
-    """Check the token from the Authorization header, or — because browsers
-    cannot set headers on a WebSocket — from a first {"type":"auth"} message."""
-    if _required_token() is None:
-        return True
-    header_token = _bearer(websocket.headers.get("authorization"))
-    if header_token is not None:
-        return _token_matches(header_token)
-    try:
-        raw = await asyncio.wait_for(websocket.receive_text(), _WS_AUTH_TIMEOUT_S)
-        message = json.loads(raw)
-    except (asyncio.TimeoutError, ValueError, WebSocketDisconnect):
-        return False
-    return (
-        isinstance(message, dict)
-        and message.get("type") == "auth"
-        and _token_matches(message.get("token"))
-    )
-
-
 @router.websocket("/{task_id}/stream")
 async def stream_task(websocket: WebSocket, task_id: str, after: int = 0):
     """Replay stored events after `after`, then stream live until the task ends.
@@ -154,8 +110,8 @@ async def stream_task(websocket: WebSocket, task_id: str, after: int = 0):
     waiting_for_user event. Disconnecting does not affect the task.
     """
     await websocket.accept()
-    if not await _ws_authorized(websocket):
-        await websocket.close(code=_WS_UNAUTHORIZED)
+    if not await ws_authorized(websocket):
+        await websocket.close(code=WS_UNAUTHORIZED)
         return
     manager: TaskManager = websocket.app.state.task_manager
     try:

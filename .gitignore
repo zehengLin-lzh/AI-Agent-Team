@@ -57,3 +57,8 @@ credentials.json
 # ── Logs ─────────────────────────────────────────────────
 *.log
 logs/
+
+# ── Desktop app ───────────────────────────────────────────
+/desktop/node_modules/
+/desktop/dist/
+/desktop/src-tauri/target/

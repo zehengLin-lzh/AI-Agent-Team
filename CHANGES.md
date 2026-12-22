@@ -6,6 +6,30 @@
 
 ### Added
 
+- **Desktop UI (phase 2a) — `desktop/`.** A React app for the Tasks API:
+  a task list, a new-task form (mode, project folder, plan-only), a live
+  timeline of each agent's output, a reply box when an agent asks a
+  question, cancel, a provider/model picker, and a Settings dialog for
+  API keys, language and the backend address. Chinese and English;
+  light and dark follow the system; on a narrow window the task list
+  becomes a drawer. It talks to the backend only over HTTP and
+  WebSocket, reconnects with `after=<last seq>` after a drop, and
+  returns to the open task after a reload.
+  - Run it with `bin/mat-agent-desktop` (builds once, then serves the UI
+    from the backend at `/app`), or `npm --prefix desktop run dev` while
+    developing.
+  - The native shell (Tauri) is not included yet; this step runs in a
+    browser.
+- **`/keys` endpoints** (`GET /keys`, `PUT /keys/{provider}`,
+  `DELETE /keys/{provider}`) so a UI can manage API keys. Responses
+  carry only a masked form, never the key. Guarded by
+  `AGENT_TEAM_API_TOKEN` when it is set.
+- **`GET /meta`** — version, available modes, and whether a token is
+  required.
+- Tasks emit a "Connecting to MCP tools…" status before MCP servers
+  start, so a client is not left with a blank screen for the several
+  seconds that can take.
+
 - **Tasks API — pipeline runs that outlive the connection.** Until now a
   run lived and died with its `/ws` WebSocket: close the window and the
   work was gone, and one connection meant one run. The new `/tasks`
@@ -38,6 +62,15 @@
 
 ### Changed
 
+- **CORS is limited to local origins.** The backend used to answer any
+  website (`allow_origins=["*"]`), which would have let any page you
+  visit call the new key endpoints. It now accepts only `localhost`,
+  `127.0.0.1` and `[::1]` on any port, plus the Tauri app origin. A page
+  opened from `file://` or served from another host can no longer call
+  the API from a browser; non-browser clients (curl, the CLI, the
+  Telegram gateway) are unaffected.
+- The API token helpers moved from `server/tasks_api.py` to
+  `server/auth.py` so `/tasks` and `/keys` share them.
 - `/ws` and `/ask` now build their `AgentTeam` through one shared
   `build_team()` helper in `server/app.py` (also used by tasks). No
   change in behaviour.

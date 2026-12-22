@@ -24,6 +24,8 @@ from agent_team.server.models import (
 from agent_team.agents.definitions import AgentMode
 from agent_team.plans.storage import save_plan_markdown
 from agent_team.security.validator import validate_plan_input, ValidationError
+from agent_team.server.auth import required_token
+from agent_team.server.settings_api import router as settings_router
 from agent_team.server.tasks_api import router as tasks_router
 from agent_team.tasks import Task, TaskEmitter, TaskManager, TaskStore
 
@@ -56,6 +58,12 @@ async def build_team(
     try:
         from agent_team.mcp.registry import MCPRegistry
         mcp_reg = MCPRegistry()
+        if announce_mcp and mcp_reg.config.servers:
+            # Starting MCP servers can take a while; without this line a
+            # client sees nothing at all until they are up.
+            await emitter.emit("status", {
+                "phase": "mcp", "message": "Connecting to MCP tools…",
+            })
         await mcp_reg.connect_all()
         tools_prompt = mcp_reg.format_tools_prompt()
         if tools_prompt:
@@ -102,12 +110,42 @@ async def _lifespan(app: FastAPI):
 
 app = FastAPI(title="Mat Agent Team v8.0", lifespan=_lifespan)
 app.include_router(tasks_router)
+app.include_router(settings_router)
+
+# Browsers may call this API only from a page served by this machine or
+# from the desktop shell. A wildcard here would let any website the user
+# visits start tasks and write API keys on their computer. Non-browser
+# clients (the CLI, curl) send no Origin and are unaffected.
+LOCAL_ORIGIN_REGEX = (
+    r"^(https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
+    r"|tauri://localhost"
+    r"|https?://tauri\.localhost)$"
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=LOCAL_ORIGIN_REGEX,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _app_version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("ai-agent-team")
+    except Exception:
+        return "unknown"
+
+
+@app.get("/meta")
+async def meta():
+    """What a UI needs to know before it can do anything else."""
+    return {
+        "name": "Mat Agent Team",
+        "version": _app_version(),
+        "modes": [m.value for m in AgentMode],
+        "token_required": required_token() is not None,
+    }
 
 
 # NOTE: Launch uvicorn with generous WebSocket keepalive to support user-input waits:
@@ -445,6 +483,12 @@ async def mcp_status():
     except Exception:
         return {"servers": [], "total_tools": 0}
 
+
+# Serve the built desktop UI (desktop/dist, from `npm run build`) so it can
+# also be opened in a browser at /app — same origin, so no CORS involved.
+desktop_dist = REPO_ROOT / "desktop" / "dist"
+if (desktop_dist / "index.html").exists():
+    app.mount("/app", StaticFiles(directory=str(desktop_dist), html=True), name="desktop")
 
 # Serve frontend static files
 _pkg_dir = Path(__file__).resolve().parent.parent
