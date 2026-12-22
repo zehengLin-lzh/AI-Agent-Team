@@ -6,6 +6,8 @@ import json
 import re
 from typing import TYPE_CHECKING
 
+from fastapi import WebSocketDisconnect
+
 if TYPE_CHECKING:
     from agent_team.events import EventEmitter
 
@@ -534,6 +536,76 @@ class AgentTeam:
                 "agent": "PLANNER",
                 "tools_executed": exec_log,
             })
+
+    async def _discover_library_references(self) -> None:
+        """Pre-verify external library refs before PLANNER generates.
+
+        PLANNER is a one-shot generator; without this, it emits stale import
+        paths, decorators, and connection types from training data and ships
+        the hallucination to EXECUTOR. This pre-stage pulls candidate refs from
+        the task + THINKER output via the library extractor, runs
+        ``tavily_search`` for each, and stashes sanitized snippets as
+        ``VERIFIED_REFERENCES`` so PLANNER sees authoritative material in
+        prompt context.
+
+        No-ops silently when Tavily isn't connected or no refs are found.
+        """
+        if not self.mcp_registry:
+            return
+        if "VERIFIED_REFERENCES" in self.phase_outputs:
+            return
+
+        from agent_team.agents.library_extractor import extract_library_refs
+        from agent_team.mcp.sanitizer import sanitize_web_result
+
+        thinker_out = (
+            self.phase_outputs.get("STAGE_THINKER", "")
+            or self.phase_outputs.get("THINKER", "")
+        )
+        refs = extract_library_refs(self.original_plan, thinker_out)
+        if not refs:
+            return
+
+        await self.send_status(
+            f"Pre-verifying {len(refs)} external reference(s)...", "plan",
+        )
+
+        # Build a short context hint from the task itself so Tavily can
+        # match on what the user is actually trying to do, not on generic
+        # "official docs" searches that land on tutorials/upgrade guides.
+        task_hint = " ".join((self.original_plan or "").split())[:200]
+
+        snippets: list[str] = []
+        for ref in refs:
+            # Dotted import paths already encode the answer — search for
+            # "<path> import" to hit the API reference page directly.
+            if "." in ref and not ref.startswith("google "):
+                query = f"{ref} import api reference"
+            else:
+                query = f"{ref} python {task_hint}"
+            try:
+                result = await self.mcp_registry.call_tool_by_name(
+                    "tavily_search",
+                    {"query": query, "max_results": 5},
+                )
+            except Exception:
+                continue
+            if not result or result.is_error:
+                continue
+            body = sanitize_web_result(str(result.content))[:1500]
+            snippets.append(f"## {ref}\n_query: `{query}`_\n{body}")
+
+        if not snippets:
+            return
+
+        header = (
+            "# VERIFIED REFERENCE MATERIAL\n"
+            "Authoritative snippets from tavily_search. When your plan "
+            "mentions any library covered below, cite inline with "
+            "`[source: tavily_search]` and use ONLY the identifiers shown "
+            "here. Anything external NOT covered must be tagged `[UNVERIFIED]`.\n"
+        )
+        self.phase_outputs["VERIFIED_REFERENCES"] = header + "\n\n".join(snippets)
 
     def _swap_model_for_agent(self, agent_name: str) -> tuple[str | None, bool]:
         """Swap to the routed model for this agent. Returns (original_model, did_swap).
@@ -1125,6 +1197,7 @@ class AgentTeam:
 
     async def run_planner(self):
         await self.send_status("Phase 3: Planning...", "plan")
+        await self._discover_library_references()
         output = await self.run_agent("PLANNER")
         await self.handle_user_question(output, "PLANNER")
 
@@ -1287,6 +1360,8 @@ class AgentTeam:
 
             if is_named:
                 stage_name = self._get_stage_name(phase_group)
+                if stage_name == "planner":
+                    await self._discover_library_references()
                 await self.run_stage(phase_group, stage_name)
                 if stage_name == "planner":
                     plan_out = self.phase_outputs.get("STAGE_PLANNER", "")

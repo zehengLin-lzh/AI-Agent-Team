@@ -1832,20 +1832,12 @@ async def _direct_reply(
     caveats (the runner-level web search isn't wired here — that's a TASK
     feature — so this is best-effort).
     """
-    from agent_team.config import MODEL_ROUTING
-    from agent_team.llm import call_llm, get_active_model, set_active_model
+    from agent_team.cli.backend_client import remote_call_llm, BackendUnavailable
 
     system_prompt = (
         "You are a helpful AI assistant. Answer clearly and concisely. "
         "Use well-formatted code blocks when providing code examples."
     )
-    if enable_web:
-        system_prompt += (
-            "\n\nThis is a factual question. If the answer depends on "
-            "current/latest information (versions, releases, news, prices), "
-            "say 'As of my training data …' and recommend the user verify "
-            "with the official source."
-        )
 
     messages: list[dict] = []
     for msg in state.session.messages[-8:]:
@@ -1855,29 +1847,20 @@ async def _direct_reply(
             messages.append({"role": "assistant", "content": msg.content})
     messages.append({"role": "user", "content": user_input})
 
-    # Route to fast model for lightweight replies when available.
-    fast_model = MODEL_ROUTING.get("chat") or MODEL_ROUTING.get("ask")
-    original_model = get_active_model()
-    did_swap = False
-    if fast_model and fast_model != original_model:
-        try:
-            set_active_model(fast_model)
-            did_swap = True
-        except Exception:
-            did_swap = False
-
     header = {
         "conversation": "[bold]\U0001f4ac Chat[/]",
         "query": "[bold]\u2753 Query[/]",
     }.get(intent_label, "[bold]Reply[/]")
 
     console.print()
-    console.print(f"[dim]Thinking…[/]", end="")
+    thinking_label = "Searching web" if enable_web else "Thinking"
+    console.print(f"[dim]{thinking_label}\u2026[/]", end="")
     try:
-        response = await call_llm(
+        response = await remote_call_llm(
             system_prompt=system_prompt,
             messages=messages,
             temperature=0.5,
+            needs_web=enable_web,
         )
         console.print("\r", end="")
         if response.strip():
@@ -1891,14 +1874,10 @@ async def _direct_reply(
             state.session.add_agent_output("assistant", response)
         else:
             console.print("\r[warning]No response from LLM. Check provider/model.[/]")
+    except BackendUnavailable as e:
+        console.print(f"\r[error]Backend unreachable — /status to reconnect ({e})[/]")
     except Exception as e:
         console.print(f"\r[error]Error: {e}[/]")
-    finally:
-        if did_swap:
-            try:
-                set_active_model(original_model)
-            except Exception:
-                pass
 
 
 async def _confirm_execute() -> str:
@@ -1988,9 +1967,12 @@ async def _dispatch_user_input(user_input: str) -> None:
     router and updates ``state.session`` so history is unified.
     """
     from agent_team.agents.intent import Intent, classify_intent
+    from agent_team.cli.backend_client import remote_call_llm
 
     state.session.add_user_message(user_input)
-    intent = await classify_intent(user_input, session=state.session)
+    intent = await classify_intent(
+        user_input, session=state.session, llm_caller=remote_call_llm,
+    )
 
     # Minimal UX cue so users can see the routing decision.
     tag_color = {
@@ -2277,14 +2259,14 @@ async def handle_learn_this_command():
         return
 
     from agent_team.memory.database import MemoryDB
-    from agent_team.llm import call_llm
+    from agent_team.cli.backend_client import remote_call_llm
 
     db = MemoryDB()
     try:
         # Adapter to match the llm_provider.call() interface expected by detect_feedback
         class _LLMBridge:
             async def call(self, system_prompt, messages, temperature=0.1):
-                return await call_llm(
+                return await remote_call_llm(
                     system_prompt=system_prompt,
                     messages=messages,
                     temperature=temperature,
@@ -2543,11 +2525,11 @@ async def main():
                     len(user_input) >= 15
                     and state.auto_feedback_count < MAX_AUTO_PER_SESSION
                 ):
-                    from agent_team.llm import call_llm as _call_llm
+                    from agent_team.cli.backend_client import remote_call_llm as _remote_call_llm
 
                     class _AutoBridge:
                         async def call(self, system_prompt, messages, temperature=0.1):
-                            return await _call_llm(
+                            return await _remote_call_llm(
                                 system_prompt=system_prompt,
                                 messages=messages,
                                 temperature=temperature,

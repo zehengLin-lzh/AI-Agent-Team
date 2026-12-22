@@ -24,3 +24,17 @@ class AskResponse(BaseModel):
     plan_file_path: str
     phase_outputs: dict[str, str]
     file_changes: list[dict] | None = None
+
+
+class ChatRequest(BaseModel):
+    system_prompt: str
+    messages: list[dict]
+    temperature: float = 0.3
+    model_override: str | None = None
+    needs_web: bool = False
+
+
+class ChatResponse(BaseModel):
+    response: str
+    provider: str
+    model: str

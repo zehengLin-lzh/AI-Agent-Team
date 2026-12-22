@@ -188,15 +188,27 @@ class OpenAICompatProvider(LLMProvider):
             for _attempt in range(_max_retries + 1):
                 _resp = client.stream("POST", url, json=payload, headers=headers)
                 response = await _resp.__aenter__()
-                if response.status_code in (429, 503) and _attempt < _max_retries:
+                # A free model that has been retired answers 404. Waiting
+                # will not bring it back, so this only counts as retryable
+                # while there is another free model left to move to.
+                _retired = (
+                    response.status_code == 404
+                    and payload["model"].endswith(":free")
+                    and _fallback_idx < len(_free_fallbacks)
+                )
+                if (response.status_code in (429, 503) or _retired) and _attempt < _max_retries:
                     await response.aclose()
                     # Try a different free model if available
                     if _free_fallbacks and _fallback_idx < len(_free_fallbacks):
                         alt_model = _free_fallbacks[_fallback_idx]
                         _fallback_idx += 1
+                        _reason = (
+                            f"{payload['model']} is unavailable" if _retired
+                            else "Rate limited"
+                        )
                         payload["model"] = alt_model
                         await emitter.emit("status", {
-                            "message": f"Rate limited → switching to {alt_model}",
+                            "message": f"{_reason} → switching to {alt_model}",
                             "phase": "retry",
                         })
                         await _asyncio.sleep(1)

@@ -36,9 +36,11 @@ ENV/
 ._*
 
 # ── Runtime data (generated, user-specific) ──────────────
-data/
-plans/
-skills/pending/
+# Anchored to the repo root: an unanchored `plans/` also ignored the
+# source package src/agent_team/plans/.
+/data/
+/plans/
+/skills/pending/
 
 # ── Agent Team config (may contain user-specific paths) ──
 agent_team.config.json

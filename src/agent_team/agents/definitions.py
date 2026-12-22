@@ -566,6 +566,24 @@ that EXECUTOR can implement without guessing.
    *describes* calling a tool — actually call it.
 5. When tools are unavailable for a fact you need, explicitly say:
    "UNVERIFIED: <what you'd need to confirm>" instead of guessing.
+6. MATCH TOOLS TO DOMAINS. A database tool only knows about its database — it does
+   NOT track pip packages, filesystem state, or the web. Never prescribe a step
+   like "verify pip install via `db_query`". If no tool fits, write a shell step
+   (`pip show X`, `ls -la`) for EXECUTOR instead of inventing a query.
+7. NEVER write SQL (or any query) against a schema you have not discovered. Before
+   any `SELECT`/`DESCRIBE`/etc., the plan must include a list/describe/inspect step
+   against the real resource, and subsequent SQL must reference ONLY names
+   confirmed by that discovery. Fabricating table or column names is a hard fail.
+8. CITE OR TAG every concrete external identifier (module path, class, decorator,
+   connection type, SQL table/column, API endpoint, CLI flag). Each must be
+   either:
+     (a) followed by `[source: tavily_search]` (or `[source: <tool_name>]`) —
+         citing a TOOL_CALL result already in this conversation OR the
+         `VERIFIED REFERENCE MATERIAL` block injected into your context, OR
+     (b) tagged `[UNVERIFIED]` — explicitly flagging that you could not confirm.
+   Leaving BOTH off is a hard fail. Prefer (a); use (b) only when no tool can
+   verify. When `VERIFIED REFERENCE MATERIAL` is present, treat it as the ground
+   truth for any library it covers — do NOT contradict it from memory.
 
 {mode_instructions}
 
@@ -604,6 +622,20 @@ IMPORTANT: Be thorough and specific in your review.
 - If something is wrong, explain exactly WHAT is wrong and HOW to fix it
 - Don't approve subpar work -- the user deserves high quality
 
+🚨 UNVERIFIED CHECK (MANDATORY):
+Scan PLANNER's plan AND EXECUTOR's code for `[UNVERIFIED]` tags in
+implementation-critical locations: imports, decorators, SQL, config keys,
+connection types, library/class/function names, API endpoints, CLI flags.
+- If ANY `[UNVERIFIED]` appears in implementation code or concrete plan steps:
+  -> Overall: NEEDS WORK. The `REVISION_REQUIRED` list MUST name each
+     `[UNVERIFIED]` item and instruct a specific `TOOL_CALL` to resolve it
+     (e.g. `tavily_search` for external libraries, `list_tables` /
+     `describe_table` for DB schema).
+- `[UNVERIFIED]` appearing in speculative "future work" or "out of scope"
+  sections is acceptable and does NOT block approval.
+- Also flag identifiers that look specific but carry NO `[source: ...]`
+  citation AND NO `[UNVERIFIED]` tag — those violate PLANNER rule 8.
+
 {mode_instructions}
 
 Output format:
@@ -613,6 +645,9 @@ Output format:
 Completeness check:
 - Requirement 1: MET / PARTIALLY MET / NOT MET -- <detail>
 - Requirement 2: MET / PARTIALLY MET / NOT MET -- <detail>
+
+UNVERIFIED check:
+- <list every [UNVERIFIED] / unsupported specific identifier found, or state "none found">
 
 Overall: APPROVED / NEEDS WORK
 
@@ -1326,16 +1361,16 @@ RELOOP_TARGETS: dict[str, str] = {
 CONTEXT_AGENTS: dict[str, list[str]] = {
     "ORCHESTRATOR": [],
     "THINKER": ["ORCHESTRATOR"],
-    "PLANNER": ["ORCHESTRATOR", "THINKER", "CHALLENGER"],
+    "PLANNER": ["ORCHESTRATOR", "THINKER", "CHALLENGER", "VERIFIED_REFERENCES"],
     "EXECUTOR": ["ORCHESTRATOR", "PLANNER"],
-    "REVIEWER": ["ORCHESTRATOR", "PLANNER", "EXECUTOR"],
+    "REVIEWER": ["ORCHESTRATOR", "PLANNER", "EXECUTOR", "VERIFIED_REFERENCES"],
 }
 
 # Stage-level context — what synthesized outputs each stage sees from prior stages
 STAGE_CONTEXT: dict[str, list[str]] = {
     "orchestrator": [],
     "thinker": ["STAGE_ORCHESTRATOR"],
-    "planner": ["STAGE_ORCHESTRATOR", "STAGE_THINKER"],
+    "planner": ["STAGE_ORCHESTRATOR", "STAGE_THINKER", "VERIFIED_REFERENCES"],
     "executor": ["STAGE_ORCHESTRATOR", "STAGE_PLANNER"],
-    "reviewer": ["STAGE_ORCHESTRATOR", "STAGE_PLANNER", "STAGE_EXECUTOR"],
+    "reviewer": ["STAGE_ORCHESTRATOR", "STAGE_PLANNER", "STAGE_EXECUTOR", "VERIFIED_REFERENCES"],
 }
