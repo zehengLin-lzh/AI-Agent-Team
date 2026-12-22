@@ -57,6 +57,13 @@ export interface ChangedFile {
   truncated: boolean;
 }
 
+/** How much an isolated task has changed, without the diffs. */
+export interface ChangeStats {
+  files: number;
+  additions: number;
+  deletions: number;
+}
+
 /** What a task would find in a folder. */
 export interface RepoStatus {
   exists: boolean;

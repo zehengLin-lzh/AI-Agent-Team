@@ -1,5 +1,5 @@
 import type {
-  Backend, ChangedFile, KeyStatus, Meta, ModelInfo, ProviderInfo, RepoStatus, SetupStatus, Task, TaskEvent,
+  Backend, ChangedFile, ChangeStats, KeyStatus, Meta, ModelInfo, ProviderInfo, RepoStatus, SetupStatus, Task, TaskEvent,
 } from "../types";
 
 export class ApiError extends Error {
@@ -83,6 +83,7 @@ export class ApiClient {
 
   changes = async (id: string) =>
     (await this.request<{ files: ChangedFile[] }>("GET", `/tasks/${id}/changes`)).files;
+  changeStats = (id: string) => this.request<ChangeStats>("GET", `/tasks/${id}/change-stats`);
   accept = (id: string, mode: "merge" | "keep") =>
     this.request<Task>("POST", `/tasks/${id}/accept`, { mode });
   discard = (id: string) => this.request<Task>("POST", `/tasks/${id}/discard`);

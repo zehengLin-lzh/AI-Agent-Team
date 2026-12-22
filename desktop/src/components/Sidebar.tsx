@@ -1,4 +1,4 @@
-import { FolderOpen, GitBranch, Plus } from "lucide-react";
+import { Folder, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
@@ -6,7 +6,7 @@ import { groupTasks, projectName, taskLine } from "../state/tasks";
 import { activeAgent } from "../state/timeline";
 import type { Task } from "../types";
 import { isActive } from "../types";
-import { Button, StatusLabel } from "./ui";
+import { IconButton, PanelHeader, StatusLabel } from "./ui";
 
 function relativeTime(iso: string, lang: string): string {
   const seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
@@ -36,12 +36,12 @@ function Line({ task }: { task: Task }) {
   const agent = useStore((s) => activeAgent(s.timelines[task.id]));
   const line = taskLine(task, agent);
   const dot = (extra = "") => (
-    <span aria-hidden className={`inline-block size-2 shrink-0 rounded-full bg-current ${extra}`} />
+    <span aria-hidden className={`inline-block size-[0.4375rem] shrink-0 rounded-full bg-current ${extra}`} />
   );
   switch (line.kind) {
     case "waiting":
       return (
-        <span className="inline-flex min-w-0 items-center gap-1.5 font-bold text-wait">
+        <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-wait">
           {dot()}
           <span className="truncate">{t("status.waiting_for_user")}</span>
         </span>
@@ -57,14 +57,14 @@ function Line({ task }: { task: Task }) {
       );
     case "review":
       return (
-        <span className="inline-flex min-w-0 items-center gap-1.5 font-bold text-accent">
+        <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-accent">
           {dot()}
           <span className="truncate">{t("list.toReview", { count: line.files })}</span>
         </span>
       );
     case "reviewed":
       return (
-        <span className={`truncate ${line.review === "merged" ? "text-done" : "text-ink-soft"}`}>
+        <span className={`truncate ${line.review === "merged" ? "text-done" : "text-ink-faint"}`}>
           {t(`review.state.${line.review}`)}
         </span>
       );
@@ -91,21 +91,16 @@ function Row({ task, current, onOpen }: { task: Task; current: boolean; onOpen: 
       <button
         type="button"
         aria-current={current ? "true" : undefined}
+        title={task.branch ?? undefined}
         onClick={onOpen}
-        className={`mb-0.5 block w-full cursor-pointer rounded-md border-l-[3px] px-2.5 py-1.5 text-left ${
-          waiting ? "border-wait bg-wait-wash" : current ? "border-accent" : "border-transparent"
-        } ${current ? "bg-raised shadow-[inset_0_0_0_1px_var(--line)]" : waiting ? "" : "hover:bg-raised/60"}`}
+        className={`mb-px block w-full cursor-pointer rounded-md px-2 py-1.5 text-left ${
+          current ? "bg-accent-wash shadow-[inset_2px_0_0_var(--accent)]" : "hover:bg-hover"
+        }`}
       >
-        <span className="block truncate font-bold leading-snug">{task.title}</span>
-        {task.branch && (
-          <span className="flex items-center gap-1 text-ink-soft">
-            <GitBranch size={12} aria-hidden className="shrink-0" />
-            <span className="truncate font-mono text-[12px]">{task.branch}</span>
-          </span>
-        )}
-        <span className="mt-0.5 flex items-center justify-between gap-2 text-[13px]">
+        <span className={`block truncate leading-snug ${current || waiting ? "font-medium" : ""}`}>{task.title}</span>
+        <span className="mt-0.5 flex items-center justify-between gap-2 text-small">
           <Line task={task} />
-          <span className="shrink-0 text-ink-soft">{time}</span>
+          <span className="shrink-0 text-ink-faint">{time}</span>
         </span>
       </button>
     </li>
@@ -124,27 +119,25 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
 
   return (
     <nav aria-label={t("nav.tasks")} className="flex h-full flex-col bg-surface">
-      <div className="p-2">
-        <Button
-          variant={selected === null ? "primary" : "quiet"}
-          className="w-full"
-          onClick={() => go(null)}
-        >
-          <Plus size={16} aria-hidden />
-          {t("nav.newTask")}
-        </Button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+      <PanelHeader title={t("nav.tasks")}>
+        <IconButton label={t("nav.newTask")} aria-pressed={selected === null} onClick={() => go(null)}>
+          <Plus size={15} aria-hidden />
+        </IconButton>
+      </PanelHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         {tasks.length === 0 && <p className="px-3 py-3 text-ink-soft">{t("list.empty")}</p>}
         {groupTasks(tasks).map((group) => (
           <section key={group.path} aria-label={group.path || t("list.noFolder")}>
-            <h2
-              className="flex items-center gap-1.5 px-3 pb-1 pt-3 text-[13px] font-bold text-ink-soft"
+            <h3
+              className="flex items-center gap-1.5 px-3 pb-1 pt-3 text-small text-ink-faint"
               title={group.path || undefined}
             >
-              <FolderOpen size={14} aria-hidden className="shrink-0" />
-              <span className="truncate">{group.path ? projectName(group.path) : t("list.noFolder")}</span>
-            </h2>
+              <Folder size={12} aria-hidden className="shrink-0" />
+              <span className="truncate font-medium">
+                {group.path ? projectName(group.path) : t("list.noFolder")}
+              </span>
+              <span className="ml-auto shrink-0">{group.tasks.length}</span>
+            </h3>
             <ul className="px-1.5">
               {group.tasks.map((task) => (
                 <Row key={task.id} task={task} current={task.id === selected} onOpen={() => go(task.id)} />

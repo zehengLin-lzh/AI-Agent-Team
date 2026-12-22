@@ -7,14 +7,14 @@ import { parseDiff } from "../state/diff";
 import { useStore } from "../state/store";
 import type { ChangedFile, Task } from "../types";
 import { isActive } from "../types";
-import { Button, IconButton, errorMessage } from "./ui";
+import { Button, IconButton, PanelHeader, errorMessage } from "./ui";
 
 const MARK = { added: "A", modified: "M", deleted: "D" } as const;
-const MARK_COLOR = { added: "text-done", modified: "text-run", deleted: "text-fail" } as const;
+const MARK_COLOR = { added: "text-done", modified: "text-warn", deleted: "text-fail" } as const;
 
 function Counts({ additions, deletions }: { additions: number; deletions: number }) {
   return (
-    <span className="shrink-0 font-mono text-[12px]">
+    <span className="shrink-0 font-mono text-mini">
       <span className="text-done">+{additions}</span> <span className="text-fail">−{deletions}</span>
     </span>
   );
@@ -23,14 +23,14 @@ function Counts({ additions, deletions }: { additions: number; deletions: number
 function Diff({ file }: { file: ChangedFile }) {
   const { t } = useTranslation();
   const lines = useMemo(() => parseDiff(file.diff), [file.diff]);
-  if (file.binary) return <p className="p-4 text-ink-soft">{t("review.binary")}</p>;
-  if (!lines.length) return <p className="p-4 text-ink-soft">{t("review.emptyFile")}</p>;
-  const num = "w-11 shrink-0 select-none pr-2 text-right text-ink-soft/80";
+  if (file.binary) return <p className="p-3 text-ink-soft">{t("review.binary")}</p>;
+  if (!lines.length) return <p className="p-3 text-ink-soft">{t("review.emptyFile")}</p>;
+  const num = "w-10 shrink-0 select-none pr-2 text-right text-ink-faint";
   return (
-    <div className="min-w-max py-1 font-mono text-[13px] leading-[1.55]">
+    <div className="selectable min-w-max py-1 font-mono text-small leading-[1.6]">
       {lines.map((line, i) =>
         line.kind === "hunk" ? (
-          <div key={i} className="mt-1 border-t border-line px-3 py-0.5 text-ink-soft first:mt-0 first:border-t-0">
+          <div key={i} className="mt-1 border-t border-line px-3 py-0.5 text-ink-faint first:mt-0 first:border-t-0">
             ⋯ {line.text}
           </div>
         ) : (
@@ -63,7 +63,7 @@ function Refusal({ error, task }: { error: unknown; task: Task }) {
   const known = error instanceof ApiError && error.code && error.code !== "git_error";
   const files = error instanceof ApiError ? error.files : [];
   return (
-    <div role="alert" className="rounded-md bg-fail-wash px-3 py-2 text-fail">
+    <div role="alert" className="selectable rounded-lg bg-fail-wash px-3 py-2 text-fail">
       <p>
         {known
           ? t(`review.refused.${(error as ApiError).code}`, {
@@ -73,7 +73,7 @@ function Refusal({ error, task }: { error: unknown; task: Task }) {
           : errorMessage(error)}
       </p>
       {files.length > 0 && (
-        <ul className="mt-1 font-mono text-[13px]">
+        <ul className="mt-1 font-mono text-small">
           {files.map((path) => (
             <li key={path} className="[overflow-wrap:anywhere]">
               {path}
@@ -141,27 +141,26 @@ export function ReviewPanel({ task, onClose }: { task: Task; onClose: () => void
 
   return (
     <section aria-label={t("review.title")} className="flex h-full min-h-0 flex-col bg-surface">
-      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-3 pr-1">
-        <h2 className="font-bold">{t("review.title")}</h2>
+      <PanelHeader title={t("review.title")}>
         {files && files.length > 0 && !settled && (
-          <>
-            <span className="text-ink-soft">{t("review.fileCount", { count: files.length })}</span>
+          <span className="mr-1 flex items-center gap-2 text-small text-ink-soft">
+            {t("review.fileCount", { count: files.length })}
             <Counts additions={additions} deletions={deletions} />
-          </>
+          </span>
         )}
-        <span className="flex-1" />
         {isDesktopApp && task.worktree_path && (
           <IconButton label={t("review.reveal")} onClick={() => void revealPath(task.worktree_path!)}>
-            <FolderOpen size={16} aria-hidden />
+            <FolderOpen size={15} aria-hidden />
           </IconButton>
         )}
         <IconButton label={t("review.hide")} onClick={onClose}>
-          <X size={16} aria-hidden />
+          <X size={15} aria-hidden />
         </IconButton>
-      </header>
+      </PanelHeader>
 
+      {/* On a wide window the top bar already says which branch this is. */}
       {task.branch && (
-        <p className="flex items-center gap-1.5 border-b border-line px-3 py-1.5 text-[13px] text-ink-soft">
+        <p className="flex items-center gap-1.5 border-b border-line px-3 py-1.5 text-small text-ink-soft lg:hidden">
           <GitBranch size={13} aria-hidden className="shrink-0" />
           <span className="truncate font-mono" title={task.branch}>
             {task.branch}
@@ -173,8 +172,8 @@ export function ReviewPanel({ task, onClose }: { task: Task; onClose: () => void
       )}
 
       {settled ? (
-        <div className="p-4">
-          <p className={`font-bold ${task.review === "merged" ? "text-done" : ""}`}>
+        <div className="selectable p-3">
+          <p className={`font-medium ${task.review === "merged" ? "text-done" : ""}`}>
             {t(`review.done.${task.review}`, { branch: task.branch ?? "", base: task.base_branch ?? "" })}
           </p>
           {task.review === "kept" && <p className="mt-1 text-ink-soft">{t("review.keptHint")}</p>}
@@ -182,13 +181,13 @@ export function ReviewPanel({ task, onClose }: { task: Task; onClose: () => void
       ) : (
         <>
           {loadError && (
-            <p role="alert" className="bg-fail-wash px-3 py-2 text-fail">
+            <p role="alert" className="bg-fail-wash px-3 py-2 text-small text-fail">
               {loadError}
             </p>
           )}
-          {!files && !loadError && <p className="p-4 text-ink-soft">{t("model.loading")}</p>}
+          {!files && !loadError && <p className="p-3 text-ink-soft">{t("model.loading")}</p>}
           {files && files.length === 0 && (
-            <p className="p-4 text-ink-soft">{active ? t("review.noneYet") : t("review.none")}</p>
+            <p className="p-3 text-ink-soft">{active ? t("review.noneYet") : t("review.none")}</p>
           )}
           {files && files.length > 0 && (
             <>
@@ -201,19 +200,19 @@ export function ReviewPanel({ task, onClose }: { task: Task; onClose: () => void
                         type="button"
                         aria-current={file === current ? "true" : undefined}
                         onClick={() => setPicked(file.path)}
-                        className={`flex w-full cursor-pointer items-center gap-2 px-3 py-1 text-left ${
-                          file === current ? "bg-raised" : "hover:bg-raised/60"
+                        className={`flex h-7 w-full cursor-pointer items-center gap-2 px-3 text-left ${
+                          file === current ? "bg-accent-wash" : "hover:bg-hover"
                         }`}
                       >
                         <span
-                          className={`w-3 shrink-0 font-mono text-[12px] font-bold ${MARK_COLOR[file.status]}`}
+                          className={`w-3 shrink-0 font-mono text-mini font-semibold ${MARK_COLOR[file.status]}`}
                           title={t(`review.status.${file.status}`)}
                         >
                           {MARK[file.status]}
                           <span className="sr-only">{t(`review.status.${file.status}`)}</span>
                         </span>
-                        <span className="min-w-0 flex-1 truncate font-mono text-[13px]" title={file.path}>
-                          <span className="text-ink-soft">{file.path.slice(0, slash)}</span>
+                        <span className="min-w-0 flex-1 truncate font-mono text-small" title={file.path}>
+                          <span className="text-ink-faint">{file.path.slice(0, slash)}</span>
                           {file.path.slice(slash)}
                         </span>
                         {!file.binary && <Counts additions={file.additions} deletions={file.deletions} />}
@@ -227,7 +226,7 @@ export function ReviewPanel({ task, onClose }: { task: Task; onClose: () => void
           )}
           {files && files.length === 0 && <span className="flex-1" />}
 
-          <footer className="flex shrink-0 flex-col gap-2 border-t border-line p-3">
+          <footer className="flex shrink-0 flex-col gap-2 border-t border-line p-2.5 text-small empty:hidden">
             {refusal != null && <Refusal error={refusal} task={task} />}
             {active ? (
               <p className="text-ink-soft">{t("review.whenDone")}</p>
@@ -236,7 +235,7 @@ export function ReviewPanel({ task, onClose }: { task: Task; onClose: () => void
                 <p>{t("review.confirmDiscard")}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="danger" disabled={busy} onClick={() => void run(() => discard(task.id))}>
-                    <Trash2 size={15} aria-hidden />
+                    <Trash2 size={13} aria-hidden />
                     {t("review.discardYes")}
                   </Button>
                   <Button disabled={busy} onClick={() => setConfirming(false)}>
@@ -254,7 +253,7 @@ export function ReviewPanel({ task, onClose }: { task: Task; onClose: () => void
                       disabled={busy}
                       onClick={() => void run(() => accept(task.id, "merge"))}
                     >
-                      <GitMerge size={15} aria-hidden />
+                      <GitMerge size={13} aria-hidden />
                       {t("review.merge", { branch: task.base_branch })}
                     </Button>
                   )}

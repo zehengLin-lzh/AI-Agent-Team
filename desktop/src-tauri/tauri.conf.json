@@ -15,8 +15,14 @@
         "title": "Mat Agent Team",
         "width": 1180,
         "height": 800,
-        "minWidth": 380,
-        "minHeight": 560
+        "minWidth": 420,
+        "minHeight": 560,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 20
+        }
       }
     ],
     "security": {

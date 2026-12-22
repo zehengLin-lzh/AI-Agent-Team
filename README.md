@@ -4,6 +4,14 @@ A local-first AI agent team that thinks, plans, codes, and reviews — powered b
 
 ## Demo
 
+**Desktop app**: one task from the request to the merge.
+
+![Desktop demo](demo/desktop-demo.gif)
+
+The app in this recording is the real one. What the agents say is scripted demo data, so the recording needs no model or API key and comes out the same every time; `bash demo/desktop/record.sh` makes it again.
+
+**CLI**
+
 ![CLI Demo](demo/cli-demo.gif)
 
 ---
@@ -118,6 +126,10 @@ bin/mat-agent-desktop
 Opens the desktop app if you have built it; otherwise builds the browser version on first run (needs Node.js 20+), starts the backend and opens `http://localhost:8000/app/`. You can run several tasks at once, watch each agent write, answer its questions, switch model, and manage API keys in Settings. Chinese and English; light and dark follow the system.
 
 When the project folder is a git repository, each task works on its own branch in its own worktree, so your files are untouched until you say so. The Changes panel on the right shows what the task changed; from there you accept (merge into the branch you were on), keep the branch for later, or discard. Changes you have not committed are not seen by the task. A folder that is not a git repository is written to directly and has no review step. ⌘K jumps to a task by name.
+
+The window is laid out like an editor. The bar along the top is the git status of what you are looking at: the project, the branch the task started from and the task's own branch, how many files the task has changed with lines added and removed (click it to open Changes), and your own checkout, either clean or with its count of uncommitted files. The strip of icons at the far left shows and hides the task list and the Changes panel; the task list, the conversation and Changes can each be dragged wider or narrower. Text is small by default; Settings has three text sizes.
+
+To try the app without a model or a key, run `uv run python demo/desktop/serve.py` and open `http://127.0.0.1:8765/app/`. It serves the real UI and backend with scripted agents and a small sample repository in a temporary folder.
 
 To work on the UI itself, run the backend and `npm --prefix desktop run dev` (hot reload at `http://localhost:5173`). Tests: `npm --prefix desktop test`.
 
@@ -333,6 +345,7 @@ A task is a pipeline run that keeps going when the client disconnects. Events ar
 | POST | `/tasks/{id}/reply` | Answer an agent's question: `{content}` |
 | POST | `/tasks/{id}/cancel` | Cancel |
 | GET | `/tasks/{id}/changes` | Files an isolated task changed, with diffs |
+| GET | `/tasks/{id}/change-stats` | Just the totals: `{files, additions, deletions}` |
 | POST | `/tasks/{id}/accept` | `{mode}`: `merge` into the starting branch, or `keep` the task's branch |
 | POST | `/tasks/{id}/discard` | Delete the task's changes, worktree and branch |
 | GET | `/repo-status?path=` | Whether a folder can be isolated, its branch, uncommitted file count |

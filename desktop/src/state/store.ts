@@ -21,9 +21,11 @@ export interface Layout {
   /** Width of the changes panel, in pixels. */
   review: number;
   reviewOpen: boolean;
+  /** Whether the task list is shown beside the conversation (wide windows). */
+  sidebarOpen: boolean;
 }
-export const LAYOUT_LIMITS = { sidebar: [220, 420], review: [320, 760] } as const;
-const DEFAULT_LAYOUT: Layout = { sidebar: 280, review: 460, reviewOpen: true };
+export const LAYOUT_LIMITS = { sidebar: [200, 420], review: [320, 760] } as const;
+const DEFAULT_LAYOUT: Layout = { sidebar: 248, review: 460, reviewOpen: true, sidebarOpen: true };
 
 function clamp(value: number, [min, max]: readonly [number, number]): number {
   return Math.min(max, Math.max(min, Math.round(value)));
@@ -43,6 +45,7 @@ function loadLayout(): Layout {
     sidebar: clamp(Number(saved?.sidebar) || DEFAULT_LAYOUT.sidebar, LAYOUT_LIMITS.sidebar),
     review: clamp(Number(saved?.review) || DEFAULT_LAYOUT.review, LAYOUT_LIMITS.review),
     reviewOpen: saved?.reviewOpen ?? DEFAULT_LAYOUT.reviewOpen,
+    sidebarOpen: saved?.sidebarOpen ?? DEFAULT_LAYOUT.sidebarOpen,
   };
 }
 
@@ -74,6 +77,8 @@ interface State {
   timelines: Record<string, Timeline>;
   streamStates: Record<string, StreamState>;
   recentFolders: string[];
+  /** The folder typed on the new-task screen, so the top bar can describe it. */
+  composeFolder: string;
 
   init: () => Promise<void>;
   /** Desktop app: start the backend again after a failed start. */
@@ -85,6 +90,7 @@ interface State {
   select: (id: string | null) => void;
   closeTab: (id: string) => void;
   setLayout: (patch: Partial<Layout>) => void;
+  setComposeFolder: (path: string) => void;
   loadChanges: (id: string) => Promise<void>;
   /** Merge the task's changes back ("merge") or leave them on its branch ("keep"). */
   accept: (id: string, mode: "merge" | "keep") => Promise<void>;
@@ -219,6 +225,7 @@ export const useStore = create<State>((set, get) => {
     timelines: {},
     streamStates: {},
     recentFolders: loadRecent(),
+    composeFolder: loadRecent()[0] ?? "",
     tabs: loadTabs(),
     layout: loadLayout(),
     changes: {},
@@ -300,10 +307,13 @@ export const useStore = create<State>((set, get) => {
         sidebar: clamp(next.sidebar, LAYOUT_LIMITS.sidebar),
         review: clamp(next.review, LAYOUT_LIMITS.review),
         reviewOpen: next.reviewOpen,
+        sidebarOpen: next.sidebarOpen,
       };
       localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
       set({ layout });
     },
+
+    setComposeFolder: (composeFolder) => set({ composeFolder }),
 
     loadChanges: async (id) => {
       const files = await get().api!.changes(id);

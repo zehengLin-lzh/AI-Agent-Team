@@ -6,6 +6,28 @@
 
 ### Added
 
+- **Redesigned desktop UI.** The app now looks and is laid out like an
+  editor: a neutral dark theme (and a matching light one, following the
+  system), the system font, compact rows and controls, a strip of icons
+  at the far left that shows and hides the task list and the Changes
+  panel, slimmer tabs and status bar, and a single box for a new task.
+  On macOS the window's title bar is merged into the top bar. Body text
+  is 13 px by default; Settings has three text sizes (small, medium,
+  large) that scale the whole interface. The Atkinson Hyperlegible font
+  is no longer bundled.
+- **Git status bar.** The bar along the top shows the project, the
+  branch a task started from and the task's own branch, how many files
+  the task has changed with lines added and removed (click to open
+  Changes), and your own checkout: clean, or its count of uncommitted
+  files. On the new-task screen it describes the folder you have typed.
+- **`GET /tasks/{id}/change-stats`.** The totals behind that bar
+  (`files`, `additions`, `deletions`) without sending the diffs.
+- **A desktop demo.** `demo/desktop-demo.gif` in the README shows one
+  task from the request to the merge. `demo/desktop/serve.py` serves the
+  real UI and backend with scripted agents and a sample repository in a
+  temporary folder (no model, key or network); `demo/desktop/record.sh`
+  drives it in headless Chrome and writes the GIF again.
+
 - **An app you can hand to someone else (phase 4).** `npm --prefix desktop
   run bundle` builds a dmg for Apple-silicon Macs whose app carries the
   backend and its own `uv` (a pinned release, checksum-verified at build
@@ -157,6 +179,10 @@
 
 ### Fixed
 
+- Asking for a task's changes from two places at once (the Changes panel
+  and the top bar both do while a task runs) could fail with git's
+  "index.lock: File exists". Reads of a task's changes now take turns
+  with each other and with the rest of the git work on that repository.
 - **A fresh clone can start the backend again.** The unanchored
   `plans/` rule in `.gitignore` (meant for the generated `plans/`
   folder at the repo root) also ignored the source package

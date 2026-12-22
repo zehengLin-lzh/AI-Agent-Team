@@ -1,9 +1,10 @@
+import { CornerDownLeft, Folder } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { canPickDirectory, pickDirectory } from "../platform";
 import { useStore } from "../state/store";
 import type { RepoStatus } from "../types";
-import { Button, errorMessage, fieldClass } from "./ui";
+import { Button, errorMessage } from "./ui";
 
 /**
  * What will happen to the chosen folder: a git repository is worked on in a
@@ -33,14 +34,14 @@ function FolderNote({ path }: { path: string }) {
   const status = found?.path === path ? found.status : null;
   if (!path || !status) return null;
   if (!status.exists) return <p className="text-fail">{t("compose.repo.missing")}</p>;
-  if (!status.can_isolate) return <p className="text-run">{t("compose.repo.plain")}</p>;
+  if (!status.can_isolate) return <p className="text-warn">{t("compose.repo.plain")}</p>;
   return (
     <p className="text-ink-soft">
       {status.branch
         ? t("compose.repo.isolated", { branch: status.branch })
         : t("compose.repo.isolatedDetached")}
       {status.dirty_files > 0 && (
-        <span className="text-run"> {t("compose.repo.dirty", { count: status.dirty_files })}</span>
+        <span className="text-warn"> {t("compose.repo.dirty", { count: status.dirty_files })}</span>
       )}
     </p>
   );
@@ -55,7 +56,9 @@ export function Composer() {
 
   const [prompt, setPrompt] = useState("");
   const [mode, setMode] = useState("coding");
-  const [folder, setFolder] = useState(recentFolders[0] ?? "");
+  // Kept in the store so the top bar can say which branch the task would start from.
+  const folder = useStore((s) => s.composeFolder);
+  const setFolder = useStore((s) => s.setComposeFolder);
   const [planOnly, setPlanOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -77,93 +80,102 @@ export function Composer() {
     }
   };
 
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const bare = "min-w-0 bg-transparent placeholder:text-ink-faint focus-visible:outline-none";
+
   return (
-    <form onSubmit={submit} className="mx-auto flex w-full max-w-[44rem] flex-col gap-4 px-5 py-8 sm:px-8">
-      <h1 className="text-[1.6rem] font-bold leading-tight">{t("compose.heading")}</h1>
+    <form onSubmit={submit} className="mx-auto flex w-full max-w-[44rem] flex-col gap-3 px-5 pb-8 pt-[11vh]">
+      <h1 className="text-title font-semibold">{t("compose.heading")}</h1>
 
-      <textarea
-        autoFocus
-        required
-        rows={7}
-        value={prompt}
-        onChange={(e) => setPrompt(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
-        }}
-        aria-label={t("compose.heading")}
-        placeholder={t("compose.placeholder")}
-        className={`${fieldClass} resize-y text-base`}
-      />
+      {/* One box, top to bottom: where, what, how. */}
+      <div className="overflow-hidden rounded-xl border border-line-strong bg-surface shadow-pop focus-within:border-accent">
+        <div className="flex items-center gap-2 border-b border-line py-1.5 pl-3 pr-1.5">
+          <Folder size={14} aria-hidden className="shrink-0 text-ink-soft" />
+          <input
+            id="project-folder"
+            value={folder}
+            onChange={(e) => setFolder(e.target.value)}
+            list="recent-folders"
+            spellCheck={false}
+            autoComplete="off"
+            aria-label={t("compose.folder")}
+            placeholder={t("compose.folderPlaceholder")}
+            className={`${bare} h-7 flex-1 font-mono text-small`}
+          />
+          {canPickDirectory && (
+            <Button
+              className="shrink-0"
+              onClick={async () => {
+                const picked = await pickDirectory(folder.trim());
+                if (picked) setFolder(picked);
+              }}
+            >
+              {t("compose.choose")}
+            </Button>
+          )}
+          <datalist id="recent-folders">
+            {recentFolders.map((path) => (
+              <option key={path} value={path} />
+            ))}
+          </datalist>
+        </div>
 
-      <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
-        <label className="flex flex-col gap-1">
-          <span className="font-bold">{t("compose.mode")}</span>
-          <select value={mode} onChange={(e) => setMode(e.target.value)} className={fieldClass}>
+        <textarea
+          autoFocus
+          required
+          rows={6}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+          }}
+          aria-label={t("compose.heading")}
+          placeholder={t("compose.placeholder")}
+          className={`${bare} block w-full resize-none px-3.5 py-3 text-read`}
+        />
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-1.5 pl-2 pr-1.5 text-small">
+          <select
+            aria-label={t("compose.mode")}
+            value={mode}
+            onChange={(e) => setMode(e.target.value)}
+            className="h-7 cursor-pointer rounded-md bg-transparent bg-[image:var(--chevron)] bg-[length:0.8rem] bg-[right_0.3rem_center] bg-no-repeat pl-2 pr-6 text-ink-soft hover:bg-hover hover:text-ink"
+          >
             {modes.map((m) => (
               <option key={m} value={m}>
                 {t(`mode.${m}`, m)}
               </option>
             ))}
           </select>
-        </label>
-
-        <div className="flex flex-col gap-1">
-          <label htmlFor="project-folder" className="font-bold">
-            {t("compose.folder")}
-          </label>
-          <span className="flex gap-2">
+          <label className="flex cursor-pointer items-center gap-1.5 text-ink-soft">
             <input
-              id="project-folder"
-              value={folder}
-              onChange={(e) => setFolder(e.target.value)}
-              list="recent-folders"
-              spellCheck={false}
-              autoComplete="off"
-              placeholder={t("compose.folderPlaceholder")}
-              className={`${fieldClass} font-mono text-sm`}
+              type="checkbox"
+              checked={planOnly}
+              onChange={(e) => setPlanOnly(e.target.checked)}
+              className="size-3.5 accent-[var(--accent-solid)]"
             />
-            {canPickDirectory && (
-              <Button
-                className="shrink-0"
-                onClick={async () => {
-                  const picked = await pickDirectory(folder.trim());
-                  if (picked) setFolder(picked);
-                }}
-              >
-                {t("compose.choose")}
-              </Button>
-            )}
-          </span>
-          <datalist id="recent-folders">
-            {recentFolders.map((path) => (
-              <option key={path} value={path} />
-            ))}
-          </datalist>
-          {!planOnly && <FolderNote path={folder.trim()} />}
+            {t("compose.planOnly")}
+          </label>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy || !ready || !prompt.trim()}
+            className="ml-auto"
+            title={isMac ? "⌘ Return" : "Ctrl Enter"}
+          >
+            {busy ? t("compose.starting") : t("compose.start")}
+            <CornerDownLeft size={13} aria-hidden />
+          </Button>
         </div>
       </div>
 
-      <label className="flex cursor-pointer items-center gap-2">
-        <input
-          type="checkbox"
-          checked={planOnly}
-          onChange={(e) => setPlanOnly(e.target.checked)}
-          className="size-4 accent-[var(--accent)]"
-        />
-        {t("compose.planOnly")}
-      </label>
+      <div className="min-h-[1.25rem] px-1 text-small">{!planOnly && <FolderNote path={folder.trim()} />}</div>
 
       {error && (
-        <p role="alert" className="rounded-md bg-fail-wash px-3 py-2 text-fail">
+        <p role="alert" className="rounded-lg bg-fail-wash px-3 py-2 text-fail">
           {error}
         </p>
       )}
-
-      <div>
-        <Button type="submit" variant="primary" disabled={busy || !ready || !prompt.trim()} className="px-5 py-2">
-          {busy ? t("compose.starting") : t("compose.start")}
-        </Button>
-      </div>
     </form>
   );
 }

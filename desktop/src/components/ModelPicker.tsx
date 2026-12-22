@@ -6,7 +6,7 @@ import { errorMessage } from "./ui";
 
 // Sits in the status bar: quiet until pointed at.
 const selectClass =
-  "max-w-[13rem] truncate rounded border border-transparent bg-transparent px-1 py-0.5 text-[13px] text-ink-soft hover:border-line hover:text-ink cursor-pointer";
+  "h-5 max-w-[13rem] cursor-pointer truncate rounded bg-transparent bg-[image:var(--chevron)] bg-[length:0.8rem] bg-[right_0.15rem_center] bg-no-repeat pl-1.5 pr-5 text-small text-ink-soft hover:bg-hover hover:text-ink";
 
 export function ModelPicker() {
   const { t } = useTranslation();
@@ -43,7 +43,7 @@ export function ModelPicker() {
   if (!modelNames.includes(model.active_model)) modelNames.unshift(model.active_model);
 
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center gap-0.5">
       <select
         aria-label={t("model.provider")}
         className={selectClass}
@@ -73,7 +73,7 @@ export function ModelPicker() {
         ))}
       </select>
       {error && (
-        <span role="alert" className="truncate text-[13px] text-fail" title={error}>
+        <span role="alert" className="truncate text-fail" title={error}>
           {error}
         </span>
       )}

@@ -132,7 +132,13 @@
     },
     "notifyDenied": "The system is not letting this app post notifications. Turn them on in System Settings → Notifications → Mat Agent Team.",
     "notifyTest": "Send a test notification",
-    "version": "Version {{version}}"
+    "version": "Version {{version}}",
+    "textSize": "Text size",
+    "size": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    }
   },
   "error": {
     "generic": "Something went wrong: {{reason}}"
@@ -239,5 +245,25 @@
     "failedTitle": "{{title}} failed",
     "testTitle": "Mat Agent Team",
     "testBody": "Notifications are working."
+  },
+  "git": {
+    "label": "Git status",
+    "flowHint": "The task is on {{branch}}, branched from {{base}}",
+    "notRepo": "Not a git repository",
+    "changesHint": "Show or hide this task's changes",
+    "yours": "Your checkout",
+    "clean": "clean",
+    "dirty_one": "{{count}} uncommitted",
+    "dirty_other": "{{count}} uncommitted",
+    "detached": "no branch",
+    "dirtyHint": "Files of your own that are not committed. The task cannot see them, and a merge that would overwrite them is refused.",
+    "cleanHint": "Nothing uncommitted in your checkout.",
+    "noChanges": "No changes yet"
+  },
+  "rail": {
+    "label": "Panels",
+    "tasks": "Task list",
+    "changes": "Changes",
+    "noChanges": "This task has no changes to review"
   }
 }
