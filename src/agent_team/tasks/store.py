@@ -9,13 +9,29 @@ from datetime import datetime
 from pathlib import Path
 
 from agent_team.config import TASKS_DB_PATH
-from agent_team.tasks.types import ACTIVE_STATUSES, Task, TaskStatus
+from agent_team.tasks.types import ACTIVE_STATUSES, Review, Task, TaskStatus
 
 _TASK_COLUMNS = (
     "id, title, prompt, mode, execution_path, plan_only, status, "
-    "pending_question, error, created_at, updated_at, finished_at"
+    "pending_question, error, created_at, updated_at, finished_at, "
+    "repo_path, repo_subdir, worktree_path, branch, base_branch, base_commit, "
+    "review, review_files"
 )
-_UPDATABLE = {"title", "status", "pending_question", "error", "finished_at"}
+_UPDATABLE = {
+    "title", "status", "pending_question", "error", "finished_at",
+    "worktree_path", "branch", "base_branch", "base_commit", "review", "review_files",
+}
+# Columns added after the first release; older databases gain them on open.
+_ADDED_COLUMNS = {
+    "repo_path": "TEXT",
+    "repo_subdir": "TEXT NOT NULL DEFAULT ''",
+    "worktree_path": "TEXT",
+    "branch": "TEXT",
+    "base_branch": "TEXT",
+    "base_commit": "TEXT",
+    "review": "TEXT NOT NULL DEFAULT 'none'",
+    "review_files": "INTEGER NOT NULL DEFAULT 0",
+}
 
 
 def _now() -> str:
@@ -56,6 +72,10 @@ class TaskStore:
                 PRIMARY KEY (task_id, seq)
             );
         """)
+        existing = {row["name"] for row in self.conn.execute("PRAGMA table_info(tasks)")}
+        for name, definition in _ADDED_COLUMNS.items():
+            if name not in existing:
+                self.conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {definition}")
         self.conn.commit()
 
     # ── tasks ───────────────────────────────────────────────────────────
@@ -76,16 +96,26 @@ class TaskStore:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             finished_at=row["finished_at"],
+            repo_path=row["repo_path"],
+            repo_subdir=row["repo_subdir"] or "",
+            worktree_path=row["worktree_path"],
+            branch=row["branch"],
+            base_branch=row["base_branch"],
+            base_commit=row["base_commit"],
+            review=Review(row["review"] or "none"),
+            review_files=row["review_files"] or 0,
         )
 
     def create_task(self, task: Task) -> None:
         self.conn.execute(
-            f"INSERT INTO tasks ({_TASK_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            f"INSERT INTO tasks ({_TASK_COLUMNS}) VALUES ({','.join('?' * 20)})",
             (
                 task.id, task.title, task.prompt, task.mode, task.execution_path,
                 int(task.plan_only), task.status.value,
                 json.dumps(task.pending_question) if task.pending_question else None,
                 task.error, task.created_at, task.updated_at, task.finished_at,
+                task.repo_path, task.repo_subdir, task.worktree_path, task.branch,
+                task.base_branch, task.base_commit, task.review.value, task.review_files,
             ),
         )
         self.conn.commit()
@@ -117,6 +147,8 @@ class TaskStore:
             raise ValueError(f"Cannot update task fields: {sorted(unknown)}")
         if "status" in fields:
             fields["status"] = TaskStatus(fields["status"]).value
+        if "review" in fields:
+            fields["review"] = Review(fields["review"]).value
         if "pending_question" in fields and fields["pending_question"] is not None:
             fields["pending_question"] = json.dumps(fields["pending_question"])
         fields["updated_at"] = _now()

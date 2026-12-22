@@ -31,6 +31,40 @@ export interface Task {
   pending_question: PendingQuestion | null;
   error: string | null;
   finished_at: string | null;
+  /** True when the task works in its own git worktree, apart from the user's files. */
+  isolated: boolean;
+  repo_path: string | null;
+  worktree_path: string | null;
+  branch: string | null;
+  /** Branch the task started from; null if the repository was on a detached HEAD. */
+  base_branch: string | null;
+  review: Review;
+  /** Changed files waiting for review. */
+  review_files: number;
+}
+
+/** Where an isolated task's changes stand with the user. */
+export type Review = "none" | "pending" | "merged" | "kept" | "discarded";
+
+export interface ChangedFile {
+  path: string;
+  status: "added" | "modified" | "deleted";
+  additions: number;
+  deletions: number;
+  binary: boolean;
+  /** Unified diff; empty for a binary file. */
+  diff: string;
+  truncated: boolean;
+}
+
+/** What a task would find in a folder. */
+export interface RepoStatus {
+  exists: boolean;
+  is_repo: boolean;
+  can_isolate: boolean;
+  branch: string | null;
+  /** Uncommitted files, which a task will not see. */
+  dirty_files: number;
 }
 
 /** One entry of a task's event stream. Live-only events have `seq: null`. */

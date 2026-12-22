@@ -6,6 +6,40 @@
 
 ### Added
 
+- **Worktree isolation and change review (phase 3).** A task whose project
+  folder is a git repository now works on its own branch
+  (`task/<title>-<id>`) in its own worktree under `data/worktrees/`, cut
+  from the repository's last commit. Your working files are not touched,
+  and several tasks can run on one repository at once.
+  - When a task ends with changes, they wait for review. New endpoints:
+    `GET /tasks/{id}/changes` (files and diffs, also while running),
+    `POST /tasks/{id}/accept` with `{"mode": "merge" | "keep"}`,
+    `POST /tasks/{id}/discard`, and `GET /repo-status?path=`.
+  - Accepting merges into the branch the task started from. If that would
+    conflict, or overwrite uncommitted changes, nothing is merged, the
+    repository is left exactly as it was, and the response is a 409 with
+    `{code, message, files}`. "keep" commits to the task's branch and
+    leaves merging to you.
+  - A cancelled, failed or interrupted task keeps what it wrote, for review.
+  - Uncommitted changes are not carried into a task. A folder that is not
+    a git repository (or has no commits) is written to directly, as
+    before, one task at a time.
+  - Tasks gain `isolated`, `repo_path`, `branch`, `base_branch`, `review`
+    (`none | pending | merged | kept | discarded`) and `review_files`.
+    An existing `data/tasks.db` is upgraded when opened. New event:
+    `task_review`. New setting: `AGENT_TEAM_WORKTREES_DIR`.
+- **Desktop UI redesign (phase 3).** The app is now laid out as a
+  workbench: tasks grouped by project on the left (branch, which agent is
+  working, files waiting for review), open tasks as tabs, a Changes panel
+  on the right with the file list, a line-numbered diff and Accept /
+  Keep branch / Discard, and a status bar with the connection, model
+  picker, running-task count and token use. Panes resize by dragging and
+  remember their width; ⌘K (Ctrl K) jumps to a task by name. The reply
+  box is docked under the conversation while an agent is waiting. The
+  new-task form says whether the chosen folder will be isolated and how
+  many uncommitted files will be left out. In the desktop app, the
+  Changes panel can show the task's folder in Finder.
+
 - **Desktop UI (phase 2a) — `desktop/`.** A React app for the Tasks API:
   a task list, a new-task form (mode, project folder, plan-only), a live
   timeline of each agent's output, a reply box when an agent asks a

@@ -26,7 +26,11 @@
     "execution": "执行"
   },
   "list": {
-    "empty": "还没有任务。描述一个任务，让团队开始工作。"
+    "empty": "还没有任务。描述一个任务，让团队开始工作。",
+    "noFolder": "没有项目文件夹",
+    "agentRunning": "{{agent}} 运行中",
+    "toReview": "待审 {{count}} 个文件",
+    "toReview_other": "待审 {{count}} 个文件"
   },
   "compose": {
     "heading": "想让团队做什么？",
@@ -38,7 +42,15 @@
     "planOnly": "只出计划，不写文件",
     "start": "开始任务",
     "starting": "正在开始…",
-    "folderNeeded": "请选择项目文件夹，或打开「只出计划」。"
+    "folderNeeded": "请选择项目文件夹，或打开「只出计划」。",
+    "repo": {
+      "missing": "找不到这个文件夹。",
+      "plain": "不是 git 仓库：任务会直接写入这个文件夹，没有审改动这一步。",
+      "isolated": "Git 仓库，当前分支 {{branch}}。任务在自己的分支上工作，完成后由你审改动。",
+      "isolatedDetached": "Git 仓库。任务在自己的分支上工作，完成后由你审改动。",
+      "dirty": "有 {{count}} 个文件未提交，不会带入任务。",
+      "dirty_other": "有 {{count}} 个文件未提交，不会带入任务。"
+    }
   },
   "task": {
     "cancel": "取消任务",
@@ -52,15 +64,18 @@
     "working": "正在输出…",
     "tools": "调用了 {{count}} 次工具",
     "tools_other": "调用了 {{count}} 次工具",
-    "noOutput": "没有输出。"
+    "noOutput": "没有输出。",
+    "notIsolated": "未隔离",
+    "notIsolatedHint": "这个文件夹不是 git 仓库，任务直接写入其中，不能审改动。"
   },
   "question": {
     "asks": "{{agent}} 提问",
     "someone": "团队",
-    "placeholder": "输入你的回答",
     "send": "发送回答",
     "sending": "正在发送…",
-    "yourAnswer": "你的回答"
+    "yourAnswer": "你的回答",
+    "replyTo": "回答 {{agent}}",
+    "answerBelow": "在下方输入你的回答。"
   },
   "files": {
     "heading": "写入的文件",
@@ -115,5 +130,84 @@
     "failed": "后端没能启动",
     "retry": "重试",
     "starting": "正在启动后端…"
+  },
+  "tabs": {
+    "label": "打开的任务",
+    "close": "关闭「{{title}}」"
+  },
+  "time": {
+    "justNow": "刚开始",
+    "minutes": "{{n}} 分钟",
+    "hours": "{{h}} 小时 {{m}} 分"
+  },
+  "jump": {
+    "open": "搜索任务",
+    "label": "搜索任务",
+    "placeholder": "输入任务名、分支或项目",
+    "none": "没有匹配的任务。"
+  },
+  "bar": {
+    "ok": "后端已连接",
+    "connecting": "正在连接后端",
+    "offline": "后端未连接",
+    "unauthorized": "需要访问令牌",
+    "failed": "后端没能启动",
+    "running": "{{count}} 个任务在跑",
+    "running_other": "{{count}} 个任务在跑",
+    "tokens": "本任务 {{count}} tokens",
+    "tokens_other": "本任务 {{count}} tokens"
+  },
+  "layout": {
+    "resizeList": "调整任务列表宽度",
+    "resizeChanges": "调整改动面板宽度"
+  },
+  "review": {
+    "title": "改动",
+    "hide": "隐藏改动面板",
+    "reveal": "在 Finder 中显示任务的文件夹",
+    "fileCount": "{{count}} 个文件",
+    "fileCount_other": "{{count}} 个文件",
+    "from": "来自 {{branch}}",
+    "noneYet": "还没有改动。agent 写文件后会显示在这里。",
+    "none": "这个任务没有改动文件。",
+    "binary": "二进制文件，不显示内容。",
+    "emptyFile": "空文件。",
+    "truncated": "改动太长，只显示了前面一部分。",
+    "whenDone": "任务结束后可以接受或丢弃这些改动。",
+    "merge": "接受并合并到 {{branch}}",
+    "keep": "只保留分支",
+    "discard": "丢弃",
+    "confirmDiscard": "丢弃后无法恢复这些改动。",
+    "discardYes": "确认丢弃",
+    "cancel": "先不丢弃",
+    "detached": "任务开始时仓库不在任何分支上，所以不能自动合并，只能保留分支。",
+    "keptHint": "需要时可以自己合并这个分支。",
+    "status": {
+      "added": "新增",
+      "modified": "修改",
+      "deleted": "删除"
+    },
+    "state": {
+      "merged": "已合并",
+      "kept": "已保留分支",
+      "discarded": "已丢弃"
+    },
+    "done": {
+      "merged": "已合并到 {{base}}。",
+      "kept": "改动保留在分支 {{branch}}。",
+      "discarded": "改动已丢弃。"
+    },
+    "note": {
+      "pending": "{{count}} 个文件等你审。",
+      "pending_other": "{{count}} 个文件等你审。",
+      "pendingHint": "它们还在任务自己的分支上，没有进入你的文件。在「改动」里查看。"
+    },
+    "refused": {
+      "conflict": "和 {{branch}} 上的改动冲突，没有合并。你的仓库保持原样。冲突的文件：",
+      "dirty": "你有未提交的改动会被覆盖，没有合并。请先提交或收起这些文件：",
+      "not_fast_forward": "{{branch}} 在任务开始后有了新提交，而你现在不在这个分支上。请切回 {{branch}} 再接受。",
+      "no_base_branch": "找不到可以合并进去的分支。可以选择「只保留分支」。",
+      "nothing_to_accept": "这个任务没有可以接受的改动。"
+    }
   }
 }

@@ -117,6 +117,8 @@ bin/mat-agent-desktop
 
 Opens the desktop app if you have built it; otherwise builds the browser version on first run (needs Node.js 20+), starts the backend and opens `http://localhost:8000/app/`. You can run several tasks at once, watch each agent write, answer its questions, switch model, and manage API keys in Settings. Chinese and English; light and dark follow the system.
 
+When the project folder is a git repository, each task works on its own branch in its own worktree, so your files are untouched until you say so. The Changes panel on the right shows what the task changed; from there you accept (merge into the branch you were on), keep the branch for later, or discard. Changes you have not committed are not seen by the task. A folder that is not a git repository is written to directly and has no review step. ⌘K jumps to a task by name.
+
 To work on the UI itself, run the backend and `npm --prefix desktop run dev` (hot reload at `http://localhost:5173`). Tests: `npm --prefix desktop test`.
 
 **Desktop app.** Build it once (needs [Rust](https://rustup.rs) as well as Node.js):
@@ -318,6 +320,10 @@ A task is a pipeline run that keeps going when the client disconnects. Events ar
 | WS | `/tasks/{id}/stream?after=N` | Replay, then live events until the task ends |
 | POST | `/tasks/{id}/reply` | Answer an agent's question: `{content}` |
 | POST | `/tasks/{id}/cancel` | Cancel |
+| GET | `/tasks/{id}/changes` | Files an isolated task changed, with diffs |
+| POST | `/tasks/{id}/accept` | `{mode}`: `merge` into the starting branch, or `keep` the task's branch |
+| POST | `/tasks/{id}/discard` | Delete the task's changes, worktree and branch |
+| GET | `/repo-status?path=` | Whether a folder can be isolated, its branch, uncommitted file count |
 
 ```bash
 curl -X POST localhost:8000/tasks -H 'Content-Type: application/json' \
@@ -327,7 +333,8 @@ curl -X POST localhost:8000/tasks -H 'Content-Type: application/json' \
 - **Statuses**: `queued`, `running`, `waiting_for_user`, `completed`, `failed`, `cancelled`, `interrupted`.
 - **Resuming**: every stored event has an increasing `seq`. Reconnect with `?after=<last seq you saw>`. Live-only events (`token`, `agent_partial`) have `seq: null`.
 - **Replying over the stream**: send `{"type": "reply", "content": "..."}` on the WebSocket.
-- **Concurrency**: `AGENT_TEAM_MAX_CONCURRENT_TASKS` (default 2). Two tasks cannot write into the same `execution_path` at once (HTTP 409).
+- **Isolation**: a task that writes into a git repository with at least one commit gets a branch (`task/<title>-<id>`) and a worktree under `data/worktrees/` (`AGENT_TEAM_WORKTREES_DIR`), cut from `HEAD`. When it ends with changes its `review` is `pending` until you accept or discard. A merge that would conflict or overwrite uncommitted changes is refused with 409 `{code, message, files}` and leaves the repository as it was.
+- **Concurrency**: `AGENT_TEAM_MAX_CONCURRENT_TASKS` (default 2). Isolated tasks can share a repository; two tasks cannot write into the same non-git `execution_path` at once (HTTP 409).
 - **Access token** (optional): set `AGENT_TEAM_API_TOKEN` to require `Authorization: Bearer <token>` on every `/tasks` endpoint. A WebSocket client that cannot set headers sends `{"type": "auth", "token": "..."}` as its first message.
 - **Limits**: tasks that were active when the backend stopped are marked `interrupted`, not resumed.
 

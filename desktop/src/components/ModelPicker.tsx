@@ -4,8 +4,9 @@ import { useStore } from "../state/store";
 import type { ProviderInfo } from "../types";
 import { errorMessage } from "./ui";
 
+// Sits in the status bar: quiet until pointed at.
 const selectClass =
-  "max-w-[11rem] truncate rounded-md border border-line bg-raised px-2 py-1 text-sm cursor-pointer";
+  "max-w-[13rem] truncate rounded border border-transparent bg-transparent px-1 py-0.5 text-[13px] text-ink-soft hover:border-line hover:text-ink cursor-pointer";
 
 export function ModelPicker() {
   const { t } = useTranslation();
@@ -42,7 +43,7 @@ export function ModelPicker() {
   if (!modelNames.includes(model.active_model)) modelNames.unshift(model.active_model);
 
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-0 items-center gap-1">
       <select
         aria-label={t("model.provider")}
         className={selectClass}
@@ -72,7 +73,7 @@ export function ModelPicker() {
         ))}
       </select>
       {error && (
-        <span role="alert" className="truncate text-sm text-fail" title={error}>
+        <span role="alert" className="truncate text-[13px] text-fail" title={error}>
           {error}
         </span>
       )}

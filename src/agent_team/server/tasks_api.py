@@ -7,6 +7,7 @@ The router expects `app.state.task_manager` to hold a TaskManager.
 """
 import asyncio
 import json
+from typing import Literal
 
 from fastapi import (
     APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect,
@@ -17,7 +18,10 @@ from agent_team.security.validator import ValidationError, validate_plan_input
 from agent_team.server.auth import (  # noqa: F401 — API_TOKEN_ENV re-exported
     API_TOKEN_ENV, WS_UNAUTHORIZED, require_token, ws_authorized,
 )
-from agent_team.tasks import TaskConflictError, TaskManager, TaskNotFoundError
+from agent_team.tasks import (
+    ReviewRefused, TaskConflictError, TaskManager, TaskNotFoundError,
+)
+from agent_team.tasks import worktree
 
 _WS_NOT_FOUND = 4404
 
@@ -35,6 +39,10 @@ class CreateTaskRequest(BaseModel):
 
 class ReplyRequest(BaseModel):
     content: str
+
+
+class AcceptRequest(BaseModel):
+    mode: Literal["merge", "keep"] = "merge"
 
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -102,6 +110,53 @@ async def cancel_task(task_id: str, manager: TaskManager = Depends(get_manager))
         raise HTTPException(status_code=409, detail=str(exc))
 
 
+def _refused(exc: ReviewRefused) -> HTTPException:
+    return HTTPException(status_code=409, detail={
+        "code": exc.code, "message": str(exc), "files": exc.files,
+    })
+
+
+@router.get("/{task_id}/changes", dependencies=_http)
+async def get_changes(task_id: str, manager: TaskManager = Depends(get_manager)):
+    """Files an isolated task has changed, each with its diff."""
+    try:
+        return {"files": await manager.changes(task_id)}
+    except TaskNotFoundError:
+        raise HTTPException(status_code=404, detail="Task not found")
+    except worktree.GitError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.post("/{task_id}/accept", dependencies=_http)
+async def accept_task(task_id: str, body: AcceptRequest | None = None,
+                      manager: TaskManager = Depends(get_manager)):
+    """Merge the task's changes into the branch it started from, or keep its branch.
+
+    409 with {"code", "message", "files"} when the merge is refused; the
+    repository is then unchanged and the task still awaits review.
+    """
+    try:
+        return (await manager.accept(task_id, (body or AcceptRequest()).mode)).to_dict()
+    except TaskNotFoundError:
+        raise HTTPException(status_code=404, detail="Task not found")
+    except ReviewRefused as exc:
+        raise _refused(exc)
+    except TaskConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.post("/{task_id}/discard", dependencies=_http)
+async def discard_task(task_id: str, manager: TaskManager = Depends(get_manager)):
+    try:
+        return (await manager.discard(task_id)).to_dict()
+    except TaskNotFoundError:
+        raise HTTPException(status_code=404, detail="Task not found")
+    except ReviewRefused as exc:
+        raise _refused(exc)
+    except TaskConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
 @router.websocket("/{task_id}/stream")
 async def stream_task(websocket: WebSocket, task_id: str, after: int = 0):
     """Replay stored events after `after`, then stream live until the task ends.
@@ -154,3 +209,14 @@ async def stream_task(websocket: WebSocket, task_id: str, after: int = 0):
             await websocket.close()
         except RuntimeError:
             pass
+
+
+repo_router = APIRouter(tags=["tasks"])
+
+
+@repo_router.get("/repo-status", dependencies=_http)
+async def repo_status(path: str = ""):
+    """What a task would find in a folder: is it a git repository a task can
+    be isolated in, which branch, and how many uncommitted files (which a
+    task will not see)."""
+    return (await asyncio.to_thread(worktree.inspect, path.strip())).to_dict()

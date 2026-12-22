@@ -13,6 +13,15 @@ class TaskStatus(str, Enum):
     INTERRUPTED = "interrupted"  # backend stopped while the task was active
 
 
+class Review(str, Enum):
+    """Where an isolated task's changes stand with the user."""
+    NONE = "none"            # not isolated, still running, or made no changes
+    PENDING = "pending"      # changes wait in the task's worktree
+    MERGED = "merged"        # merged back into the branch it started from
+    KEPT = "kept"            # committed on the task's branch, left for the user
+    DISCARDED = "discarded"  # worktree and branch deleted
+
+
 ACTIVE_STATUSES = frozenset({
     TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.WAITING_FOR_USER,
 })
@@ -32,14 +41,30 @@ class Task:
     pending_question: dict | None = None
     error: str | None = None
     finished_at: str | None = None
+    # Isolation. `execution_path` stays the folder the user chose; an
+    # isolated task works in `worktree_path` on `branch` instead.
+    repo_path: str | None = None       # set when the task is isolated
+    repo_subdir: str = ""              # execution_path relative to repo_path
+    worktree_path: str | None = None   # gone once the review is settled
+    branch: str | None = None
+    base_branch: str | None = None     # None if the repo was on a detached HEAD
+    base_commit: str | None = None
+    review: Review = Review.NONE
+    review_files: int = 0              # changed files awaiting review
 
     @property
     def is_active(self) -> bool:
         return self.status in ACTIVE_STATUSES
 
+    @property
+    def isolated(self) -> bool:
+        return self.repo_path is not None
+
     def to_dict(self) -> dict:
         d = asdict(self)
         d["status"] = self.status.value
+        d["review"] = self.review.value
+        d["isolated"] = self.isolated
         return d
 
 
@@ -49,3 +74,15 @@ class TaskNotFoundError(KeyError):
 
 class TaskConflictError(RuntimeError):
     """The request conflicts with the task's (or another task's) current state."""
+
+
+class ReviewRefused(TaskConflictError):
+    """Accepting a task's changes was refused; the user's repository is untouched.
+
+    `code` is one of worktree.MergeRefused's codes, for clients to translate.
+    """
+
+    def __init__(self, code: str, message: str, files: list[str] | None = None):
+        super().__init__(message)
+        self.code = code
+        self.files = files or []

@@ -1,11 +1,15 @@
 import type {
-  Backend, KeyStatus, Meta, ModelInfo, ProviderInfo, Task, TaskEvent,
+  Backend, ChangedFile, KeyStatus, Meta, ModelInfo, ProviderInfo, RepoStatus, Task, TaskEvent,
 } from "../types";
 
 export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Stable reason for a refusal, e.g. "conflict" when a merge was refused. */
+    public code?: string,
+    /** Files the refusal is about. */
+    public files: string[] = [],
   ) {
     super(message);
   }
@@ -49,6 +53,12 @@ export class ApiClient {
     }
     if (!res.ok) {
       const detail = parsed?.detail;
+      if (detail && typeof detail === "object" && typeof detail.message === "string") {
+        throw new ApiError(
+          res.status, detail.message, detail.code,
+          Array.isArray(detail.files) ? detail.files : [],
+        );
+      }
       throw new ApiError(res.status, typeof detail === "string" ? detail : res.statusText);
     }
     // Some older endpoints answer 200 with {"error": "..."}.
@@ -69,6 +79,14 @@ export class ApiClient {
   events = async (id: string, after = 0) =>
     (await this.request<{ events: TaskEvent[] }>("GET", `/tasks/${id}/events?after=${after}`))
       .events;
+
+  changes = async (id: string) =>
+    (await this.request<{ files: ChangedFile[] }>("GET", `/tasks/${id}/changes`)).files;
+  accept = (id: string, mode: "merge" | "keep") =>
+    this.request<Task>("POST", `/tasks/${id}/accept`, { mode });
+  discard = (id: string) => this.request<Task>("POST", `/tasks/${id}/discard`);
+  repoStatus = (path: string) =>
+    this.request<RepoStatus>("GET", `/repo-status?path=${encodeURIComponent(path)}`);
 
   models = () => this.request<ModelInfo>("GET", "/models");
   switchModel = (model: string) => this.request<unknown>("POST", "/models/switch", { model });

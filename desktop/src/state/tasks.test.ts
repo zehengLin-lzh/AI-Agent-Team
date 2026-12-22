@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { makeTask } from "../testing";
+import { groupTasks, matchesQuery, projectName, taskLine } from "./tasks";
+import { activeAgent, applyEvents, emptyTimeline } from "./timeline";
+
+describe("groupTasks", () => {
+  it("groups by repository and lifts a project with a waiting task to the top", () => {
+    const groups = groupTasks([
+      makeTask({ id: "a", repo_path: "/work/shop" }),
+      makeTask({ id: "b", repo_path: "/work/blog", execution_path: "/work/blog/docs" }),
+      makeTask({ id: "c", repo_path: "/work/shop" }),
+      makeTask({ id: "d", repo_path: "/work/blog", status: "waiting_for_user" }),
+      makeTask({ id: "e", repo_path: null, execution_path: null, isolated: false }),
+    ]);
+    expect(groups.map((g) => [g.path, g.tasks.map((t) => t.id)])).toEqual([
+      ["/work/blog", ["d", "b"]],
+      ["/work/shop", ["a", "c"]],
+      ["", ["e"]],
+    ]);
+  });
+
+  it("names a project by its last folder", () => {
+    expect(projectName("/work/shop/")).toBe("shop");
+    expect(projectName("C:\\work\\shop")).toBe("shop");
+  });
+});
+
+describe("taskLine", () => {
+  it("says what the task needs first", () => {
+    expect(taskLine(makeTask({ status: "waiting_for_user" }), "Kai")).toEqual({ kind: "waiting" });
+    expect(taskLine(makeTask({ status: "running" }), "Kai")).toEqual({ kind: "running", agent: "Kai" });
+    expect(taskLine(makeTask({ status: "queued" }), null)).toEqual({ kind: "status" });
+    expect(taskLine(makeTask({ review: "pending", review_files: 3 }), null)).toEqual({ kind: "review", files: 3 });
+    expect(taskLine(makeTask({ review: "merged" }), null)).toEqual({ kind: "reviewed", review: "merged" });
+    expect(taskLine(makeTask(), null)).toEqual({ kind: "status" });
+  });
+
+  it("puts leftovers of a cancelled task up for review, then says what became of them", () => {
+    expect(taskLine(makeTask({ status: "cancelled", review: "pending", review_files: 1 }), null).kind).toBe("review");
+    expect(taskLine(makeTask({ status: "cancelled", review: "merged" }), null)).toEqual({
+      kind: "reviewed", review: "merged",
+    });
+  });
+});
+
+describe("activeAgent", () => {
+  it("names the agent that is writing, and nobody once it is done", () => {
+    const start = { seq: 1, type: "agent_start", data: { agent: "KAI", display_name: "Kai" } };
+    const running = applyEvents(emptyTimeline(), [start]);
+    expect(activeAgent(running)).toBe("Kai");
+    expect(activeAgent(applyEvents(running, [{ seq: 2, type: "agent_done", data: { agent: "KAI" } }]))).toBeNull();
+    expect(activeAgent(undefined)).toBeNull();
+  });
+});
+
+describe("matchesQuery", () => {
+  it("matches title, branch or project, ignoring case", () => {
+    const task = makeTask({ branch: "task/add-login-abc123" });
+    expect(matchesQuery(task, "LOGIN")).toBe(true);
+    expect(matchesQuery(task, "abc123")).toBe(true);
+    expect(matchesQuery(task, "shop")).toBe(true);
+    expect(matchesQuery(task, "  ")).toBe(true);
+    expect(matchesQuery(task, "billing")).toBe(false);
+  });
+});
