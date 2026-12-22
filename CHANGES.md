@@ -18,8 +18,24 @@
   - Run it with `bin/mat-agent-desktop` (builds once, then serves the UI
     from the backend at `/app`), or `npm --prefix desktop run dev` while
     developing.
-  - The native shell (Tauri) is not included yet; this step runs in a
-    browser.
+- **Desktop app (phase 2b) — `desktop/src-tauri/`.** A Tauri shell
+  around the UI. Opening the app starts the backend on a free local
+  port with a random access token, so nothing else on the machine can
+  call it; quitting the app stops the backend and the MCP servers under
+  it. Adds a native folder chooser for the project folder and opens
+  links in the system browser. If the backend cannot start (no `uv`,
+  repository not found, crash on startup) the window says why and
+  offers to try again; the backend's output is kept in
+  `~/Library/Logs/dev.matagent.desktop/backend.log`.
+  - Build once with `npm --prefix desktop run tauri build` (needs Rust),
+    then `bin/mat-agent-desktop` opens the app. `npm --prefix desktop
+    run tauri dev` runs it with hot reload.
+  - The app is unsigned and still uses this checkout and `uv`; it finds
+    the checkout it was built from, or `AGENT_TEAM_HOME`.
+- The backend exits by itself when `AGENT_TEAM_PARENT_PID` names a
+  process that no longer exists, so a crashed or force-quit desktop app
+  does not leave a backend running.
+- `AGENT_TEAM_TASKS_DB` overrides where the tasks database lives.
 - **`/keys` endpoints** (`GET /keys`, `PUT /keys/{provider}`,
   `DELETE /keys/{provider}`) so a UI can manage API keys. Responses
   carry only a masked form, never the key. Guarded by

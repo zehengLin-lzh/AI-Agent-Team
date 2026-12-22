@@ -65,10 +65,13 @@ export function Composer() {
           </select>
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="font-bold">{t("compose.folder")}</span>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="project-folder" className="font-bold">
+            {t("compose.folder")}
+          </label>
           <span className="flex gap-2">
             <input
+              id="project-folder"
               value={folder}
               onChange={(e) => setFolder(e.target.value)}
               list="recent-folders"
@@ -81,7 +84,7 @@ export function Composer() {
               <Button
                 className="shrink-0"
                 onClick={async () => {
-                  const picked = await pickDirectory();
+                  const picked = await pickDirectory(folder.trim());
                   if (picked) setFolder(picked);
                 }}
               >
@@ -94,7 +97,7 @@ export function Composer() {
               <option key={path} value={path} />
             ))}
           </datalist>
-        </label>
+        </div>
       </div>
 
       <label className="flex cursor-pointer items-center gap-2">

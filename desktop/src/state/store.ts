@@ -1,11 +1,12 @@
 import { create } from "zustand";
 import { ApiClient, ApiError, OfflineError, type NewTask } from "../api/client";
 import { TaskStream, type StreamState } from "../api/stream";
-import { resolveBackend, saveBackend } from "../platform";
+import { resolveBackend, restartBackend, saveBackend } from "../platform";
 import type { Backend, Meta, ModelInfo, Task } from "../types";
 import { applyEvent, emptyTimeline, type Timeline } from "./timeline";
 
-export type Connection = "connecting" | "ok" | "offline" | "unauthorized";
+/** "failed": the desktop shell could not start the backend at all. */
+export type Connection = "connecting" | "ok" | "offline" | "unauthorized" | "failed";
 
 const POLL_MS = 2000;
 const RECENT_KEY = "matAgent.recentFolders";
@@ -14,6 +15,8 @@ interface State {
   backend: Backend | null;
   api: ApiClient | null;
   connection: Connection;
+  /** Why the desktop shell could not start the backend. */
+  startupError: string;
   meta: Meta | null;
   model: ModelInfo | null;
   tasks: Task[];
@@ -24,6 +27,8 @@ interface State {
   recentFolders: string[];
 
   init: () => Promise<void>;
+  /** Desktop app: start the backend again after a failed start. */
+  restart: () => Promise<void>;
   setBackend: (backend: Backend) => Promise<void>;
   refresh: () => Promise<void>;
   refreshModel: () => Promise<void>;
@@ -93,10 +98,26 @@ export const useStore = create<State>((set, get) => {
     if (fromHash && get().tasks.some((t) => t.id === fromHash)) get().select(fromHash);
   };
 
+  const open = async (locate: () => Promise<Backend>) => {
+    if (poller) clearInterval(poller);
+    poller = null;
+    set({ connection: "connecting", startupError: "" });
+    let backend: Backend;
+    try {
+      backend = await locate();
+    } catch (error) {
+      set({ connection: "failed", startupError: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    await connect(backend);
+    poller = setInterval(() => void get().refresh(), POLL_MS);
+  };
+
   return {
     backend: null,
     api: null,
     connection: "connecting",
+    startupError: "",
     meta: null,
     model: null,
     tasks: [],
@@ -106,9 +127,11 @@ export const useStore = create<State>((set, get) => {
     recentFolders: loadRecent(),
 
     init: async () => {
-      await connect(await resolveBackend());
-      if (poller) clearInterval(poller);
-      poller = setInterval(() => void get().refresh(), POLL_MS);
+      await open(resolveBackend);
+    },
+
+    restart: async () => {
+      await open(restartBackend);
     },
 
     setBackend: async (backend) => {

@@ -128,3 +128,34 @@ class TestCors:
 
     def test_no_origin_clients_unaffected(self, client):
         assert client.get("/meta").status_code == 200
+
+
+class TestParentWatchdog:
+    """The backend stops itself when the app that started it disappears."""
+
+    def test_reports_a_live_and_a_dead_process(self):
+        import os
+        import subprocess
+        import sys
+
+        from agent_team.server.app import _process_alive
+
+        assert _process_alive(os.getpid())
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        assert not _process_alive(child.pid)
+
+    def test_signals_itself_once_the_parent_is_gone(self, monkeypatch):
+        import asyncio
+        import signal
+
+        from agent_team.server import app as app_module
+
+        alive = iter([True, True, False])
+        sent = []
+        monkeypatch.setattr(app_module, "_process_alive", lambda pid: next(alive))
+        monkeypatch.setattr(app_module.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+
+        asyncio.run(app_module._exit_when_parent_dies(4242, interval=0))
+
+        assert sent == [(app_module.os.getpid(), signal.SIGTERM)]

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isDesktopApp } from "../platform";
 import { useStore } from "../state/store";
 import { Composer } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
@@ -13,7 +14,7 @@ function ConnectionNotice({ onSettings }: { onSettings: () => void }) {
   const connection = useStore((s) => s.connection);
   const url = useStore((s) => s.backend?.url ?? "");
   const refresh = useStore((s) => s.refresh);
-  if (connection === "ok") return null;
+  if (connection === "ok" || connection === "failed") return null;
 
   return (
     <div
@@ -22,7 +23,9 @@ function ConnectionNotice({ onSettings }: { onSettings: () => void }) {
         connection === "connecting" ? "bg-surface text-ink-soft" : "bg-fail-wash text-fail"
       }`}
     >
-      <span className="min-w-0 flex-1">{t(`conn.${connection}`, { url })}</span>
+      <span className="min-w-0 flex-1">
+        {connection === "connecting" && isDesktopApp ? t("startup.starting") : t(`conn.${connection}`, { url })}
+      </span>
       {connection !== "connecting" && (
         <>
           <Button onClick={() => void refresh()}>{t("conn.retry")}</Button>
@@ -33,10 +36,31 @@ function ConnectionNotice({ onSettings }: { onSettings: () => void }) {
   );
 }
 
+/** Desktop app only: the backend could not be started, so nothing else can work. */
+function StartupFailure() {
+  const { t } = useTranslation();
+  const reason = useStore((s) => s.startupError);
+  const restart = useStore((s) => s.restart);
+  return (
+    <div role="alert" className="mx-auto flex w-full max-w-[46rem] flex-col gap-4 p-5 sm:p-8">
+      <h1 className="text-2xl font-bold leading-tight text-fail">{t("startup.failed")}</h1>
+      <pre className="overflow-x-auto whitespace-pre-wrap rounded-md border border-line bg-code p-4 font-mono text-sm leading-snug">
+        {reason}
+      </pre>
+      <div>
+        <Button variant="primary" onClick={() => void restart()}>
+          {t("startup.retry")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   const { t } = useTranslation();
   const init = useStore((s) => s.init);
   const selected = useStore((s) => s.selected);
+  const failed = useStore((s) => s.connection === "failed");
   const title = useStore((s) => s.tasks.find((x) => x.id === s.selected)?.title);
   const waiting = useStore((s) => s.tasks.filter((x) => x.status === "waiting_for_user").length);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -93,7 +117,7 @@ export function App() {
         <ConnectionNotice onSettings={() => setSettingsOpen(true)} />
 
         <main className="min-h-0 flex-1 overflow-y-auto">
-          {selected ? <TaskView key={selected} taskId={selected} /> : <Composer />}
+          {failed ? <StartupFailure /> : selected ? <TaskView key={selected} taskId={selected} /> : <Composer />}
         </main>
       </div>
 

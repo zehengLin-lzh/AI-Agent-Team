@@ -115,11 +115,20 @@ Starts:
 bin/mat-agent-desktop
 ```
 
-Builds the UI on first run (needs Node.js 20+), starts the backend and opens `http://localhost:8000/app/`. You can run several tasks at once, watch each agent write, answer its questions, switch model, and manage API keys in Settings. Chinese and English; light and dark follow the system.
+Opens the desktop app if you have built it; otherwise builds the browser version on first run (needs Node.js 20+), starts the backend and opens `http://localhost:8000/app/`. You can run several tasks at once, watch each agent write, answer its questions, switch model, and manage API keys in Settings. Chinese and English; light and dark follow the system.
 
 To work on the UI itself, run the backend and `npm --prefix desktop run dev` (hot reload at `http://localhost:5173`). Tests: `npm --prefix desktop test`.
 
-The backend only accepts browser requests from `localhost`. A native shell and phone access are planned.
+**Desktop app.** Build it once (needs [Rust](https://rustup.rs) as well as Node.js):
+
+```bash
+npm --prefix desktop install
+npm --prefix desktop run tauri build
+```
+
+The app lands in `desktop/src-tauri/target/release/bundle/macos/`. It starts the backend itself when it opens and stops it when it quits, so there is nothing else to run. It is unsigned and uses this checkout and `uv`; set `AGENT_TEAM_HOME` if you move the checkout. If the backend fails to start, the window shows the reason; the full output is in `~/Library/Logs/dev.matagent.desktop/backend.log`. `npm --prefix desktop run tauri dev` runs the app with hot reload.
+
+The backend only accepts browser requests from `localhost`. Phone access is planned.
 
 ### CLI Commands
 

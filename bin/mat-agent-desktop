@@ -1,11 +1,14 @@
 #!/bin/bash
-# mat-agent-desktop — start the backend and open the desktop UI in a browser.
+# mat-agent-desktop — open the desktop UI.
 # Usage:
-#   mat-agent-desktop            # http://localhost:8000/app/
-#   PORT=9000 mat-agent-desktop  # another port
-#   mat-agent-desktop --rebuild  # rebuild the UI first
+#   mat-agent-desktop            # the desktop app if it has been built,
+#                                # otherwise the browser version
+#   mat-agent-desktop --browser  # always the browser: http://localhost:8000/app/
+#   mat-agent-desktop --rebuild  # rebuild the browser UI first
+#   PORT=9000 mat-agent-desktop --browser
 #
-# The UI is built once into desktop/dist and served by the backend at /app.
+# Build the desktop app once with:  npm --prefix desktop run tauri build
+# The browser version is built into desktop/dist and served by the backend at /app.
 
 set -euo pipefail
 
@@ -16,6 +19,12 @@ PORT="${PORT:-8000}"
 URL="http://localhost:$PORT/app/"
 
 cd "$REPO_ROOT"
+
+APP="desktop/src-tauri/target/release/bundle/macos/Mat Agent Team.app"
+if [[ $# -eq 0 && -d "$APP" ]]; then
+  # The app starts and stops its own backend.
+  exec open "$APP"
+fi
 
 if [[ "${1:-}" == "--rebuild" || ! -f desktop/dist/index.html ]]; then
   command -v npm >/dev/null || { echo "npm is needed to build the UI (install Node.js 20+)." >&2; exit 1; }

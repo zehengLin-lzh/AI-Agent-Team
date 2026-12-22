@@ -1,5 +1,8 @@
 """Agent Team Backend -- FastAPI application."""
+import asyncio
 import json
+import os
+import signal
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -95,15 +98,46 @@ async def _run_task_pipeline(emitter: TaskEmitter, task: Task) -> None:
     await team.run(task.prompt, mode=task.mode)
 
 
+PARENT_PID_ENV = "AGENT_TEAM_PARENT_PID"
+
+
+def _process_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+async def _exit_when_parent_dies(pid: int, interval: float = 2.0) -> None:
+    """Shut down once the process that started us is gone.
+
+    The desktop shell stops the backend when it quits, but it cannot do so
+    if it crashes or is force-quit. Without this the backend, and the MCP
+    servers under it, would be left running with nothing able to reach them.
+    """
+    while _process_alive(pid):
+        await asyncio.sleep(interval)
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     store = TaskStore()
     manager = TaskManager(store, _run_task_pipeline)
     manager.recover()
     app.state.task_manager = manager
+    watchdog = None
+    parent = os.environ.get(PARENT_PID_ENV, "")
+    if parent.isdigit() and int(parent) > 1:
+        watchdog = asyncio.create_task(_exit_when_parent_dies(int(parent)))
     try:
         yield
     finally:
+        if watchdog:
+            watchdog.cancel()
         await manager.shutdown()
         store.close()
 
