@@ -1,0 +1,436 @@
+"""The "auto" model source, the local model-source folder and tier routing.
+
+No network and no real keys: the registry is filled with stand-in sources.
+"""
+import logging
+import textwrap
+from types import SimpleNamespace
+
+import pytest
+
+from agent_team import config
+from agent_team.events import CallbackEmitter
+from agent_team.llm import auto_provider, registry
+from agent_team.llm.auto_provider import AutoProvider
+from agent_team.llm.base import LLMProvider
+
+
+class Source(LLMProvider):
+    """A model source that follows a script instead of calling a model."""
+
+    def __init__(self, name, behaviour="ok", *, tiers=None, healthy=True, label=""):
+        self.name = name
+        self.behaviour = behaviour
+        self.healthy = healthy
+        self.asked_for: list[str | None] = []
+        if tiers:
+            self.tier_models = tiers
+        if label:
+            self.label = label
+
+    async def stream(self, system_prompt, messages, emitter, agent_name, agent_color="#fff",
+                     temperature=0.3, token_tracker=None, display_name="", model_override=None):
+        self.asked_for.append(model_override)
+        await emitter.emit("agent_start", {"agent": agent_name, "provider": self.name})
+        if self.behaviour == "raise":
+            raise RuntimeError("socket closed")
+        if self.behaviour in ("ok", "partial"):
+            await emitter.emit("token", {"agent": agent_name, "content": f"from {self.name}"})
+        if self.behaviour in ("error", "partial"):
+            await emitter.emit("error", {"agent": agent_name, "content": f"{self.name} API error (429): slow down"})
+        await emitter.emit("agent_done", {"agent": agent_name, "token_stats": {}})
+        if self.behaviour == "unstreamed":
+            return "all at once"
+        return f"from {self.name}" if self.behaviour in ("ok", "partial") else ""
+
+    async def call(self, system_prompt, messages, temperature=0.3, model_override=None):
+        self.asked_for.append(model_override)
+        if self.behaviour == "raise":
+            raise RuntimeError("socket closed")
+        return f"from {self.name}" if self.behaviour == "ok" else ""
+
+    async def list_models(self):
+        return []
+
+    def get_active_model(self):
+        return f"{self.name}-model"
+
+    def set_active_model(self, model):
+        pass
+
+    async def health_check(self):
+        return {"status": "ok" if self.healthy else "error"}
+
+
+@pytest.fixture
+def sources(tmp_path, monkeypatch):
+    """Install stand-in sources: `sources(a, b)` makes "auto" try a, then b."""
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "agent_team.config.json")
+    monkeypatch.setattr(config, "LOCAL_PROVIDERS_DIR", tmp_path / "local_providers")
+    monkeypatch.delenv(config.LOCAL_PROVIDERS_ENV, raising=False)
+    monkeypatch.setattr(registry, "_providers", {})
+    monkeypatch.setattr(registry, "_local_names", [])
+    monkeypatch.setattr(registry, "_active_provider", "auto")
+
+    def install(*given):
+        auto = AutoProvider()
+        registry._providers.update({s.name: s for s in given})
+        registry._providers["auto"] = install.auto = auto
+        config.CONFIG_FILE.write_text('{"auto_order": [%s]}' % ", ".join(f'"{s.name}"' for s in given))
+        return auto
+
+    return install
+
+
+async def _stream(auto, model=None):
+    emitter = CallbackEmitter()
+    text = await auto.stream("system", [{"role": "user", "content": "hi"}], emitter, "KAI", model_override=model)
+    return text, emitter.events
+
+
+def _types(events):
+    return [t for t, _ in events]
+
+
+class TestAutoStream:
+    @pytest.mark.asyncio
+    async def test_the_first_usable_source_answers(self, sources):
+        first, second = Source("first"), Source("second")
+        text, events = await _stream(sources(first, second))
+
+        assert text == "from first"
+        assert _types(events) == ["agent_start", "token", "agent_done"]
+        assert second.asked_for == []
+
+    @pytest.mark.asyncio
+    async def test_a_source_that_fails_first_is_replaced_and_leaves_one_line(self, sources):
+        limited = Source("limited", "error", label="Limited Cloud")
+        backup = Source("backup", label="Backup")
+        text, events = await _stream(sources(limited, backup))
+
+        assert text == "from backup"
+        # The failed attempt left no agent events and, above all, no error:
+        # an "error" event fails the whole task.
+        assert _types(events) == ["status", "agent_start", "token", "agent_done"]
+        note = events[0][1]
+        assert note["phase"] == "provider"
+        assert "Limited Cloud" in note["message"] and "Backup" in note["message"] and "429" in note["message"]
+        assert events[1][1]["provider"] == "backup"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("behaviour", ["empty", "raise"])
+    async def test_an_empty_answer_or_a_crash_counts_as_failing(self, sources, behaviour):
+        text, events = await _stream(sources(Source("flaky", behaviour), Source("backup")))
+        assert text == "from backup"
+        assert "error" not in _types(events)
+
+    @pytest.mark.asyncio
+    async def test_when_every_source_fails_the_task_gets_the_last_error(self, sources):
+        text, events = await _stream(sources(Source("a", "error"), Source("b", "error")))
+
+        assert text == ""
+        assert _types(events) == ["status", "error"]
+        assert "b API error (429)" in events[-1][1]["content"]
+
+    @pytest.mark.asyncio
+    async def test_no_usable_source_is_an_error_that_says_so(self, sources):
+        text, events = await _stream(sources(Source("down", healthy=False)))
+        assert text == ""
+        assert _types(events) == ["error"]
+        assert "no model source is available" in events[0][1]["content"]
+
+    @pytest.mark.asyncio
+    async def test_a_source_that_is_not_usable_is_not_asked(self, sources):
+        down, up = Source("down", healthy=False), Source("up")
+        text, events = await _stream(sources(down, up))
+
+        assert text == "from up"
+        assert down.asked_for == []
+        assert "status" not in _types(events)   # nothing was switched away from
+
+    @pytest.mark.asyncio
+    async def test_an_answer_cut_off_partway_is_closed_and_the_next_source_starts_over(self, sources):
+        partial, backup = Source("partial", "partial", label="Partial"), Source("backup")
+        text, events = await _stream(sources(partial, backup))
+
+        assert text == "from backup"            # only the complete answer is handed on
+        assert _types(events) == [
+            "agent_start", "token", "agent_done",   # the cut-off block, closed
+            "status",
+            "agent_start", "token", "agent_done",   # the new one
+        ]
+        assert "Partial stopped partway" in events[3][1]["message"]
+        # One cut-off answer is not a reason to avoid the source afterwards.
+        assert [s.name for s in await sources.auto.candidates()] == ["partial", "backup"]
+
+    @pytest.mark.asyncio
+    async def test_a_cut_off_answer_from_the_last_source_fails_with_its_own_error(self, sources):
+        text, events = await _stream(sources(Source("partial", "partial")))
+
+        assert text == "from partial"
+        assert _types(events) == ["agent_start", "token", "agent_done", "error"]
+        assert events[-1][1]["content"] == "partial API error (429): slow down"
+
+    @pytest.mark.asyncio
+    async def test_text_returned_without_streaming_still_reaches_the_task(self, sources):
+        text, events = await _stream(sources(Source("quiet", "unstreamed")))
+        assert text == "all at once"
+        assert _types(events) == ["agent_start", "token", "agent_done"]
+        assert events[1][1]["content"] == "all at once"
+
+    @pytest.mark.asyncio
+    async def test_a_source_that_just_failed_goes_to_the_back_for_a_while(self, sources, monkeypatch):
+        limited, backup = Source("limited", "error"), Source("backup")
+        auto = sources(limited, backup)
+        await _stream(auto)
+        limited.behaviour = "ok"   # it has recovered, but auto does not know yet
+
+        text, events = await _stream(auto)
+        assert text == "from backup" and len(limited.asked_for) == 1
+
+        clock = auto_provider.time.monotonic()
+        monkeypatch.setattr(auto_provider.time, "monotonic", lambda: clock + auto_provider.COOLDOWN_S + 1)
+        text, _ = await _stream(auto)
+        assert text == "from limited"
+
+    @pytest.mark.asyncio
+    async def test_a_resting_source_is_still_tried_when_it_is_the_only_one(self, sources):
+        only = Source("only", "error")
+        auto = sources(only)
+        await _stream(auto)
+        only.behaviour = "ok"
+        text, _ = await _stream(auto)
+        assert text == "from only"
+
+
+class TestAutoModels:
+    @pytest.mark.asyncio
+    async def test_a_tier_becomes_each_source_s_own_model(self, sources):
+        mine = Source("mine", "error", tiers={"fast": "small", "reasoning": "large"})
+        plain = Source("plain")   # no tiers: it uses its own active model
+        await _stream(sources(mine, plain), model="tier:reasoning")
+
+        assert mine.asked_for == ["large"]
+        assert plain.asked_for == [None]
+
+    @pytest.mark.asyncio
+    async def test_built_in_tiers_come_from_the_config_table(self, sources):
+        openrouter = Source("openrouter")
+        await _stream(sources(openrouter), model="tier:fast")
+        assert openrouter.asked_for == [config.PROVIDER_MODELS["openrouter"]["fast"]]
+
+    @pytest.mark.asyncio
+    async def test_another_source_s_model_name_is_translated_by_its_tier(self, sources):
+        """Some callers still pass a concrete model from the built-in table."""
+        mine = Source("mine", tiers={"fast": "small", "reasoning": "large"})
+        await _stream(sources(mine), model=config.PROVIDER_MODELS["ollama"]["reasoning"])
+        assert mine.asked_for == ["large"]
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_model_name_is_not_passed_on(self, sources):
+        mine = Source("mine", tiers={"fast": "small", "reasoning": "large"})
+        await _stream(sources(mine), model="someone/elses-model")
+        assert mine.asked_for == [None]
+
+
+class TestAutoCall:
+    @pytest.mark.asyncio
+    async def test_call_moves_on_too(self, sources):
+        auto = sources(Source("a", "raise"), Source("b", "empty"), Source("c"))
+        assert await auto.call("s", [{"role": "user", "content": "hi"}]) == "from c"
+
+    @pytest.mark.asyncio
+    async def test_call_raises_the_last_failure_when_nothing_answers(self, sources):
+        auto = sources(Source("a", "raise"))
+        with pytest.raises(RuntimeError, match="socket closed"):
+            await auto.call("s", [{"role": "user", "content": "hi"}])
+
+
+class TestAutoHealth:
+    @pytest.mark.asyncio
+    async def test_health_names_the_usable_sources_in_order(self, sources):
+        auto = sources(Source("a", label="Alpha"), Source("down", healthy=False), Source("b"))
+        health = await auto.health_check()
+        assert health["status"] == "ok"
+        assert health["sources"] == ["a", "b"]
+        assert health["note"] == "Alpha → b"
+
+    @pytest.mark.asyncio
+    async def test_health_is_an_error_with_nothing_usable(self, sources):
+        health = await sources(Source("down", healthy=False)).health_check()
+        assert health["status"] == "error" and "API key" in health["error"]
+
+    def test_default_order_is_local_sources_then_openrouter_then_ollama(self, sources):
+        auto = sources(Source("ollama"), Source("openrouter"), Source("mine"), Source("groq"))
+        config.CONFIG_FILE.unlink()
+        registry._local_names.append("mine")
+        assert auto.order() == ["mine", "openrouter", "ollama"]
+
+
+# ── the local model-source folder ────────────────────────────────────────
+
+GOOD = textwrap.dedent('''
+    from agent_team.llm.base import LLMProvider
+
+    class Mine(LLMProvider):
+        name = "{name}"
+        label = "My Source"
+        tier_models = {{"fast": "small", "reasoning": "large"}}
+        async def stream(self, *a, **k): return ""
+        async def call(self, *a, **k): return ""
+        async def list_models(self): return ["small", "large"]
+        def get_active_model(self): return "small"
+        def set_active_model(self, model): pass
+        async def health_check(self): return {{"status": "ok", "note": "ready"}}
+
+    PROVIDER = Mine()
+''')
+
+
+@pytest.fixture
+def folder(sources):
+    sources(Source("openrouter"), Source("ollama"))
+    config.LOCAL_PROVIDERS_DIR.mkdir()
+    return config.LOCAL_PROVIDERS_DIR
+
+
+class TestLocalFolder:
+    def test_a_source_in_the_folder_is_registered(self, folder):
+        (folder / "mine.py").write_text(GOOD.format(name="mine"))
+        registry._load_local_providers()
+
+        assert registry.list_local_providers() == ["mine"]
+        assert registry.list_providers()[:2] == ["auto", "mine"]
+        assert registry.tier_models_for("mine") == {"fast": "small", "reasoning": "large"}
+
+    def test_no_folder_means_nothing_happens(self, sources):
+        sources(Source("openrouter"))
+        registry._load_local_providers()
+        assert registry.list_local_providers() == []
+
+    def test_a_broken_file_is_reported_and_the_rest_still_load(self, folder, caplog):
+        (folder / "a_broken.py").write_text("this is not python (")
+        (folder / "b_no_provider.py").write_text("x = 1\n")
+        (folder / "c_clash.py").write_text(GOOD.format(name="openrouter"))
+        (folder / "d_good.py").write_text(GOOD.format(name="mine"))
+        with caplog.at_level(logging.WARNING):
+            registry._load_local_providers()
+
+        assert registry.list_local_providers() == ["mine"]
+        assert isinstance(registry._providers["openrouter"], Source)   # not replaced
+        skipped = [r.getMessage() for r in caplog.records]
+        assert len(skipped) == 3
+        assert any("a_broken.py" in m for m in skipped)
+        assert any("b_no_provider.py" in m and "PROVIDER" in m for m in skipped)
+        assert any("c_clash.py" in m and "already taken" in m for m in skipped)
+
+    def test_tests_and_private_files_in_the_folder_are_not_loaded(self, folder):
+        for name in ("test_mine.py", "_helpers.py", "conftest.py"):
+            (folder / name).write_text("raise SystemExit('must not be imported')")
+        registry._load_local_providers()
+        assert registry.list_local_providers() == []
+
+    def test_the_switch_turns_the_folder_off(self, folder, monkeypatch):
+        (folder / "mine.py").write_text(GOOD.format(name="mine"))
+        monkeypatch.setenv(config.LOCAL_PROVIDERS_ENV, "off")
+        registry._load_local_providers()
+        assert registry.list_local_providers() == []
+        assert registry._detect_default_provider() != "auto"
+
+    def test_having_a_local_source_makes_auto_the_starting_source(self, folder, monkeypatch):
+        monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+        assert registry._detect_default_provider() == "openrouter"
+        (folder / "mine.py").write_text(GOOD.format(name="mine"))
+        assert registry._detect_default_provider() == "auto"
+
+
+class TestTierRouting:
+    def test_auto_is_given_the_tier_not_a_model(self, sources):
+        sources(Source("openrouter"))
+        assert registry.resolve_tier_model("reasoning") == "tier:reasoning"
+
+    def test_a_source_with_its_own_tiers_uses_them(self, sources, monkeypatch):
+        sources(Source("mine", tiers={"fast": "small", "reasoning": "large"}))
+        monkeypatch.setattr(registry, "_active_provider", "mine")
+        assert registry.resolve_tier_model("reasoning") == "large"
+        assert registry.resolve_tier_model("fast") == "small"
+
+    def test_a_source_without_tiers_keeps_its_active_model(self, sources, monkeypatch):
+        sources(Source("groq"))
+        monkeypatch.setattr(registry, "_active_provider", "groq")
+        assert registry.resolve_tier_model("reasoning") is None
+
+    def test_the_pipeline_asks_the_active_source_for_each_agent_s_tier(self, sources, monkeypatch):
+        from agent_team.agents import runner
+
+        sources(Source("mine", tiers={"fast": "small", "reasoning": "large"}))
+        monkeypatch.setattr(registry, "_active_provider", "mine")
+        team = SimpleNamespace(complexity=None, _model_overrides={})
+        by_tier = {spec.model_tier: agent for agent, spec in runner.AGENT_REGISTRY_MAP.items()}
+
+        assert runner.AgentTeam._get_model_for_agent(team, by_tier["fast"]) == "small"
+        assert runner.AgentTeam._get_model_for_agent(team, by_tier["reasoning"]) == "large"
+        assert runner._fast_model() == "small"
+
+
+# ── endpoints ────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def client(sources):
+    from fastapi.testclient import TestClient
+    from agent_team.server.app import app
+
+    return TestClient(app)
+
+
+class TestEndpoints:
+    def test_providers_lists_auto_first_with_labels_and_notes(self, client, sources):
+        sources(Source("mine", label="My Source"), Source("openrouter"), Source("down", healthy=False))
+        registry._local_names.append("mine")
+
+        body = client.get("/providers").json()
+        by_name = {p["name"]: p for p in body["providers"]}
+
+        assert [p["name"] for p in body["providers"]][:2] == ["auto", "mine"]
+        assert body["active"] == "auto"
+        assert by_name["auto"]["label"] == "Auto"
+        assert by_name["auto"]["note"] == "My Source → openrouter"
+        assert by_name["mine"]["label"] == "My Source" and by_name["mine"]["local"] is True
+        assert by_name["openrouter"]["label"] == "openrouter" and by_name["openrouter"]["local"] is False
+
+    def test_switching_to_a_source_with_its_own_tiers_leaves_its_model_alone(self, client, sources):
+        mine = Source("mine", tiers={"fast": "small", "reasoning": "large"})
+        mine.set_active_model = lambda model: setattr(mine, "chosen", model)
+        sources(mine)
+
+        body = client.post("/providers/switch", json={"provider": "mine"}).json()
+        assert body["status"] == "ok" and body["model"] == "mine-model"
+        assert not hasattr(mine, "chosen")
+        assert client.post("/providers/switch", json={"provider": "auto"}).json()["model"] == "auto"
+
+    def test_switching_to_a_built_in_source_still_selects_its_fast_model(self, client, sources):
+        openrouter = Source("openrouter")
+        openrouter.set_active_model = lambda model: setattr(openrouter, "chosen", model)
+        sources(openrouter)
+
+        client.post("/providers/switch", json={"provider": "openrouter"})
+        assert openrouter.chosen == config.PROVIDER_MODELS["openrouter"]["fast"]
+
+    def test_setup_is_ready_under_auto_when_one_source_is_usable(self, client, sources):
+        sources(Source("down", healthy=False), Source("up"))
+        assert client.get("/setup-status").json()["ready"] is True
+
+    def test_setup_is_not_ready_under_auto_with_nothing_usable(self, client, sources):
+        sources(Source("down", healthy=False))
+        body = client.get("/setup-status").json()
+        assert body["ready"] is False and body["active_provider"] == "auto"
+
+    def test_setup_asks_a_local_source_whether_it_is_set_up(self, client, sources, monkeypatch):
+        mine = Source("mine", healthy=False)
+        sources(mine)
+        registry._local_names.append("mine")
+        monkeypatch.setattr(registry, "_active_provider", "mine")
+
+        assert client.get("/setup-status").json()["ready"] is False
+        mine.healthy = True
+        assert client.get("/setup-status").json()["ready"] is True

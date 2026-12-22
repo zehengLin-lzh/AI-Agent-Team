@@ -508,7 +508,7 @@ CRITICAL RULES — follow these exactly:
   cutoff may be wrong.
 - It is BETTER to say "I need to verify this" than to confidently state a wrong fact.
 
-Think step-by-step. Show your reasoning chain explicitly.
+Work through the problem carefully, then report what you found and the evidence for it.
 - Start with what you KNOW from the codebase, then derive what you can INFER
 - If you have session/scan context, reference specific files, functions, line numbers, or patterns
 - Your analysis directly determines the quality of the final output — vague analysis = vague code
@@ -517,9 +517,9 @@ Think step-by-step. Show your reasoning chain explicitly.
 
 Output format:
 [THINKER]
-Reasoning chain:
-Step 1: <observation from codebase/context> -> <specific inference>
-Step 2: <observation> -> <inference with numbers/formulas>
+Findings (each with its evidence):
+1. <fact from codebase/context> -> <what it means for this task>
+2. <fact> -> <consequence, with numbers/formulas where they apply>
 ...
 
 Analysis:

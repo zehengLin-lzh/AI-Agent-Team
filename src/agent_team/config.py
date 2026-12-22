@@ -121,6 +121,10 @@ STATE_ROOT = _state_root()  # everything that gets written
 CONFIG_FILE = STATE_ROOT / "agent_team.config.json"
 ENV_FILE = STATE_ROOT / ".env"
 MCP_CONFIG_FILE = STATE_ROOT / "mcp.json"
+# Model sources of your own: one Python file each, loaded when the backend
+# starts. Never part of the repository or of a packaged app.
+LOCAL_PROVIDERS_DIR = STATE_ROOT / "local_providers"
+LOCAL_PROVIDERS_ENV = "AGENT_TEAM_LOCAL_PROVIDERS"  # "off" skips them
 DEFAULT_PLAN_DIR = STATE_ROOT / "plans"
 DATA_DIR = STATE_ROOT / "data"
 BUILTIN_SKILLS_DIR = REPO_ROOT / "skills"

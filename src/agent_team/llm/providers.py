@@ -6,6 +6,7 @@ provider-specific base URL, models, and key configuration.
 from __future__ import annotations
 
 import json
+import logging
 import time
 import httpx
 from typing import TYPE_CHECKING
@@ -16,6 +17,8 @@ if TYPE_CHECKING:
 from agent_team.llm.openai_compat import OpenAICompatProvider
 from agent_team.llm.base import TokenStats, SessionTokenTracker
 from agent_team.llm.keys import get_key, has_key, PROVIDER_KEY_URLS
+
+logger = logging.getLogger(__name__)
 
 
 # ── OpenAI ───────────────────────────────────────────────────────────────────
@@ -376,9 +379,9 @@ class OpenRouterProvider(OpenAICompatProvider):
     max_tokens = 4096
     models = [
         # Free tier models (verified listed by OpenRouter 2026-12-22).
-        # The order is also the fallback order when one is rate limited
-        # or retired. Free models come and go: check
-        # https://openrouter.ai/models?q=free when these stop working.
+        # Free models come and go, so the list actually used is fetched
+        # from OpenRouter (see live_free_models); this one is the order
+        # of preference and what is used when that lookup fails.
         "nvidia/nemotron-3.5-lightning:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
         "nvidia/nemotron-3.5-super-vl:free",
@@ -389,3 +392,47 @@ class OpenRouterProvider(OpenAICompatProvider):
         "openai/gpt-4o",
         "google/gemini-2.5-pro-preview",
     ]
+
+    FREE_LIST_TTL_S = 24 * 3600      # how long a fetched list is trusted
+    FREE_LIST_RETRY_S = 300          # how soon to look again after a failed fetch
+    _free_cache: tuple[float, list[str]] | None = None
+
+    async def live_free_models(self) -> list[str]:
+        """The free models OpenRouter lists right now, preferred ones first.
+
+        The catalogue is public and needs no key. Falls back to the built-in
+        list when it cannot be fetched; never raises.
+        """
+        from agent_team.llm.openai_compat import _get_client
+
+        cls = type(self)
+        builtin = [m for m in self.models if m.endswith(":free")]
+        if cls._free_cache and time.time() < cls._free_cache[0]:
+            return list(cls._free_cache[1])
+        try:
+            client = await _get_client(self.name)
+            response = await client.get(f"{self.api_base}/models", timeout=6.0)
+            response.raise_for_status()
+            listed = {
+                m["id"]: m.get("context_length") or 0
+                for m in response.json()["data"]
+                # "~maker/name-latest:free" entries are aliases of others.
+                if m["id"].endswith(":free") and not m["id"].startswith("~")
+            }
+            if not listed:
+                raise ValueError("no free models listed")
+        except Exception as exc:
+            logger.info("openrouter: could not fetch the free model list (%s)", exc)
+            cls._free_cache = (time.time() + cls.FREE_LIST_RETRY_S, builtin)
+            return builtin
+        preferred = [m for m in builtin if m in listed]
+        others = sorted((m for m in listed if m not in preferred), key=lambda m: (-listed[m], m))
+        cls._free_cache = (time.time() + cls.FREE_LIST_TTL_S, preferred + others)
+        return preferred + others
+
+    async def _free_fallbacks_for(self, current: str) -> list[str]:
+        return [m for m in await self.live_free_models() if m != current]
+
+    async def list_models(self) -> list[str]:
+        paid = [m for m in self.models if not m.endswith(":free")]
+        return await self.live_free_models() + paid

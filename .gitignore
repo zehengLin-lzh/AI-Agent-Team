@@ -42,6 +42,10 @@ ENV/
 /plans/
 /skills/pending/
 
+# ── Model sources of your own (see README, "Your own model source") ──
+# Anchored to the repo root, like the entries above.
+/local_providers/
+
 # ── Agent Team config (may contain user-specific paths) ──
 agent_team.config.json
 mcp.json

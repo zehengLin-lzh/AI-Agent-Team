@@ -437,10 +437,16 @@ async def setup_status():
             ollama_running = (await client.get(f"{OLLAMA_BASE_URL}/api/tags")).status_code == 200
     except httpx.HTTPError:
         pass
+    from agent_team.llm.registry import list_local_providers
+
     if active == "ollama":
         ready = ollama_running
     elif key_provider:
         ready = has_key(key_provider)
+    elif active == "auto" or active in list_local_providers():
+        # Their own check is cheap and spends nothing: "auto" asks whether
+        # any of its sources is usable, a local source whether it is set up.
+        ready = (await get_provider().health_check()).get("status") == "ok"
     else:
         ready = True
     return {
@@ -465,6 +471,7 @@ async def list_models():
     models = await provider.list_models()
     return {
         "provider": get_active_provider_name(),
+        "provider_label": getattr(provider, "label", "") or get_active_provider_name(),
         "active_model": get_active_model(),
         "models": [{"name": m} for m in models],
     }
@@ -490,15 +497,23 @@ async def switch_model(body: dict):
 @app.get("/providers")
 async def get_providers():
     """List available LLM providers and their status."""
+    from agent_team.llm.registry import list_local_providers
+
+    local = set(list_local_providers())
     results = []
     for name in list_providers():
         p = get_provider(name)
         health = await p.health_check()
         results.append({
             "name": name,
+            # What to show instead of the name, when the source has one.
+            "label": getattr(p, "label", "") or name,
             "active": name == get_active_provider_name(),
             "model": p.get_active_model(),
             "status": health.get("status", "unknown"),
+            # A line about its state, e.g. which sources "auto" will try.
+            "note": health.get("note") or health.get("error") or "",
+            "local": name in local,
         })
     return {"providers": results, "active": get_active_provider_name()}
 
@@ -512,10 +527,14 @@ async def switch_provider(body: dict):
     try:
         set_provider(provider_name)
         # Auto-set a valid default model for the new provider
-        from agent_team.config import PROVIDER_MODELS
+        from agent_team.llm.registry import tier_models_for
         provider = get_provider()
-        models = PROVIDER_MODELS.get(provider_name, {})
-        if models:
+        models = tier_models_for(provider_name) or {}
+        if provider_name == "auto" or getattr(provider, "tier_models", None):
+            # "auto": the model is whatever the answering source uses.
+            # A source with tiers of its own keeps the model it already has.
+            pass
+        elif models:
             provider.set_active_model(models["fast"])
         elif hasattr(provider, 'default_model'):
             provider.set_active_model(provider.default_model)

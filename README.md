@@ -306,6 +306,72 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 /model gpt-4o-mini      # Switch model within active provider
 ```
 
+### Which model to use
+
+A task makes 4 to 13 model calls with long prompts, so the model matters
+more than anything else you configure.
+
+| Source | Cost | What to expect |
+|---|---|---|
+| A paid key (Anthropic, OpenAI, Google…) | Per token | The best results. Add the key in Settings or with `/key set`. |
+| OpenRouter free models | Free (needs a free OpenRouter key) | Good enough for small tasks. They are rate limited often and are retired without notice; the app moves to another free model when that happens. |
+| Groq, Google free tiers | Free (needs their key) | Fast, with daily request and token caps that a few tasks can use up. Check the provider's page for the current limits. |
+| Ollama (local) | Free, offline | Depends on your machine. On 16 GB of memory, one model of about 9B parameters fits (for example `ollama pull qwen3.5:9b`, a 6.6 GB download); expect it to be slower and weaker than the cloud models. |
+
+To run a local model: install [Ollama](https://ollama.com), pull one
+model, start Ollama, then pick `ollama` as the provider. On a machine
+with little memory use the same model for both tiers (set
+`PROVIDER_MODELS["ollama"]` in `config.py`), so Ollama does not have to
+swap two models in and out.
+
+### Auto: use what is available, in order
+
+The provider `auto` does not call a model itself. For each agent call it
+hands the work to the first source that can answer and moves on when
+that one fails: rate limited, out of quota, not running, or cut off
+partway. Each switch leaves one line in the task's timeline.
+
+- Default order: your own sources (below), then OpenRouter, then Ollama.
+- Sources that cannot be used right now (no key, Ollama not running) are skipped.
+- A source that failed before producing any text is tried last for the next 10 minutes.
+- To change the order, add `"auto_order": ["openrouter", "groq", "ollama"]` to `agent_team.config.json`.
+
+Pick **Auto** in the desktop app's status bar, or `POST /providers/switch`
+with `{"provider": "auto"}`.
+
+### Your own model source
+
+Anything that can turn a prompt into text can be a source. Put a Python
+file in `local_providers/` (next to `.env`; in the installed app, in its
+data folder) that sets `PROVIDER` to an `LLMProvider`
+(see `src/agent_team/llm/base.py`):
+
+```python
+# local_providers/my_source.py
+from agent_team.llm.base import LLMProvider
+
+class MySource(LLMProvider):
+    name = "my-source"                 # what /providers/switch takes
+    label = "My source"                # what the app shows
+    tier_models = {"fast": "small", "reasoning": "large"}   # optional
+
+    async def stream(self, system_prompt, messages, emitter, agent_name, **kwargs):
+        ...   # emit agent_start, token, agent_done; on failure emit error and return ""
+    async def call(self, system_prompt, messages, **kwargs): ...
+    async def list_models(self): return ["small", "large"]
+    def get_active_model(self): return "small"
+    def set_active_model(self, model): ...
+    async def health_check(self): return {"status": "ok"}
+
+PROVIDER = MySource()
+```
+
+The folder is loaded when the backend starts and is ignored by git, so
+what you put there stays on your machine and is never part of a packaged
+app. When it holds at least one source, the backend starts on `auto`
+with your sources first. A file that fails to load is logged and
+skipped. `AGENT_TEAM_LOCAL_PROVIDERS=off` turns the folder off.
+
 ### Ollama (default — local, offline)
 
 ```bash

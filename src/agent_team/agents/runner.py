@@ -34,6 +34,12 @@ from agent_team.files.scaffolder import scaffold_plan_paths
 from agent_team.plans.storage import save_plan_markdown
 
 
+def _fast_model() -> str | None:
+    """The active source's model for light work (None: its own active model)."""
+    from agent_team.llm.registry import resolve_tier_model
+    return resolve_tier_model("fast")
+
+
 def _parse_column_names_from_description(description: str) -> list[str]:
     """Extract column names from a db_describe_table markdown table output.
 
@@ -643,18 +649,17 @@ class AgentTeam:
         Uses the current provider's model names from PROVIDER_MODELS if available,
         falling back to the import-time routing tables.
         """
-        from agent_team.config import PROVIDER_MODELS
-        from agent_team.llm.registry import get_active_provider_name
+        from agent_team.llm.registry import resolve_tier_model
 
         # Resolve tier for this agent
         spec = AGENT_REGISTRY_MAP.get(agent_name)
         tier = spec.model_tier if spec else "fast"
-        # Map tier to model for the current provider
-        provider_name = get_active_provider_name()
-        provider_models = PROVIDER_MODELS.get(provider_name)
-        if provider_models:
-            tier_map = {"fast": "fast", "reasoning": "reasoning", "coding": "reasoning"}
-            return provider_models.get(tier_map.get(tier, "fast"), provider_models.get("fast"))
+        # Map tier to model for the current source (its own tiers, or the
+        # built-in table; "auto" gets the tier itself and maps it per source).
+        tier_map = {"fast": "fast", "reasoning": "reasoning", "coding": "reasoning"}
+        routed = resolve_tier_model(tier_map.get(tier, "fast"))
+        if routed:
+            return routed
 
         # Fallback to import-time routing tables
         if self.complexity == TaskComplexity.SIMPLE:
@@ -894,7 +899,7 @@ class AgentTeam:
             ),
             messages=[{"role": "user", "content": task["task"]}],
             temperature=0.2,
-            model_override=FAST_MODEL,
+            model_override=_fast_model(),
         )
         return result
 

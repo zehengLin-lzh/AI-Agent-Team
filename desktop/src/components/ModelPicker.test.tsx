@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import i18n from "../i18n";
+import { ApiClient } from "../api/client";
+import { useStore } from "../state/store";
+import type { ModelInfo, ProviderInfo } from "../types";
+import { ModelPicker } from "./ModelPicker";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const PROVIDERS: ProviderInfo[] = [
+  { name: "auto", label: "Auto", active: true, model: "auto", status: "ok", note: "My Source → openrouter" },
+  { name: "mine", label: "My Source", active: false, model: "small", status: "ok", local: true },
+  { name: "openrouter", active: false, model: "some/model:free", status: "ok" },
+];
+
+describe("model picker", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  const api = { providers: vi.fn(), switchProvider: vi.fn(), switchModel: vi.fn() };
+  const refreshModel = vi.fn();
+
+  const show = async (model: ModelInfo) => {
+    useStore.setState({ api: api as unknown as ApiClient, model, refreshModel });
+    await act(async () => root.render(<ModelPicker />));
+  };
+  const selects = () => [...host.querySelectorAll("select")];
+  const optionTexts = (select: HTMLSelectElement) => [...select.options].map((o) => o.textContent);
+  const open = (select: HTMLSelectElement) =>
+    act(async () => {
+      select.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+
+  beforeEach(async () => {
+    await i18n.changeLanguage("zh");
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    api.providers.mockReset().mockResolvedValue(PROVIDERS);
+    api.switchProvider.mockReset().mockResolvedValue({});
+    refreshModel.mockReset().mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("shows auto in the reader's language and hides the model choice", async () => {
+    await show({ provider: "auto", provider_label: "Auto", active_model: "auto", models: [] });
+
+    expect(selects()).toHaveLength(1);
+    expect(optionTexts(selects()[0])).toEqual(["自动"]);
+    expect(selects()[0].title).toContain("一个答不了就换下一个");
+  });
+
+  it("lists sources by the label the backend gives them", async () => {
+    await show({ provider: "auto", active_model: "auto", models: [] });
+    await open(selects()[0]);
+
+    expect(optionTexts(selects()[0])).toEqual(["自动", "My Source", "openrouter"]);
+    expect(selects()[0].title).toContain("My Source → openrouter");
+  });
+
+  it("uses the label before the list has loaded, and offers that source's models", async () => {
+    await show({
+      provider: "mine", provider_label: "My Source", active_model: "small",
+      models: [{ name: "small" }, { name: "large" }],
+    });
+
+    expect(optionTexts(selects()[0])).toEqual(["My Source"]);
+    expect(optionTexts(selects()[1])).toEqual(["small", "large"]);
+  });
+
+  it("falls back to the name with a backend that sends no label", async () => {
+    await show({ provider: "ollama", active_model: "qwen", models: [{ name: "qwen" }] });
+    expect(optionTexts(selects()[0])).toEqual(["ollama"]);
+  });
+
+  it("switches source by name, not by label", async () => {
+    await show({ provider: "auto", active_model: "auto", models: [] });
+    await open(selects()[0]);
+    await act(async () => {
+      selects()[0].value = "mine";
+      selects()[0].dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(api.switchProvider).toHaveBeenCalledWith("mine");
+    expect(refreshModel).toHaveBeenCalled();
+  });
+});

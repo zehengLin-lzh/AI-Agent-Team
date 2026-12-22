@@ -33,3 +33,8 @@ agent-team-gateway = "agent_team.gateway.entry:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+# `uv run pytest` runs the suite in tests/ only. Model sources of your own
+# in local_providers/ keep their tests next to them: `uv run pytest local_providers`.
+testpaths = ["tests"]

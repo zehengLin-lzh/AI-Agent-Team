@@ -52,6 +52,10 @@ class OpenAICompatProvider(LLMProvider):
     async def list_models(self) -> list[str]:
         return self.models
 
+    async def _free_fallbacks_for(self, current: str) -> list[str]:
+        """Free models to move to when `current` is rate limited or retired."""
+        return [m for m in getattr(self, "models", []) if m.endswith(":free") and m != current]
+
     def _resolve_key(self) -> str | None:
         """Return the API key, consulting the credential pool when eligible.
 
@@ -182,12 +186,15 @@ class OpenAICompatProvider(LLMProvider):
             # rotate to a different free model rather than waiting on the same one.
             import asyncio as _asyncio
             _max_retries = 4
-            _free_fallbacks = [m for m in getattr(self, 'models', [])
-                               if m.endswith(":free") and m != payload["model"]]
+            _free_fallbacks: list[str] | None = None  # looked up only when needed
             _fallback_idx = 0
             for _attempt in range(_max_retries + 1):
                 _resp = client.stream("POST", url, json=payload, headers=headers)
                 response = await _resp.__aenter__()
+                if _free_fallbacks is None:
+                    if response.status_code not in (404, 429, 503):
+                        break
+                    _free_fallbacks = await self._free_fallbacks_for(payload["model"])
                 # A free model that has been retired answers 404. Waiting
                 # will not bring it back, so this only counts as retryable
                 # while there is another free model left to move to.

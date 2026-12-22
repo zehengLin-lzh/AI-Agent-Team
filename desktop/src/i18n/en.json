@@ -91,6 +91,8 @@
     "interrupted": "The backend stopped while this task was running. It was not resumed."
   },
   "model": {
+    "auto": "Auto",
+    "autoHint": "Uses the available sources in order and moves on when one cannot answer.",
     "provider": "Provider",
     "model": "Model",
     "loading": "Loading…",

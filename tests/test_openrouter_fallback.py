@@ -31,10 +31,20 @@ def provider(monkeypatch):
 
     monkeypatch.setattr("asyncio.sleep", no_sleep)
 
+    # The fetched list of free models is kept on the class between calls.
+    monkeypatch.setattr(OpenRouterProvider, "_free_cache", None)
+
     prov = OpenRouterProvider()
     prov.requested: list[str] = []
+    prov.catalogue_requests = 0
+    # What OpenRouter's public model list answers; by default it is unreachable.
+    prov.catalogue = lambda: httpx.Response(503)
 
     def dispatch(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            assert request.url.path.endswith("/models")
+            prov.catalogue_requests += 1
+            return prov.catalogue()
         model = json.loads(request.content)["model"]
         prov.requested.append(model)
         return prov.handler(model)
@@ -124,3 +134,71 @@ class TestRetiredModelFallback:
         assert set(provider.requested[1:]) <= set(free)
         assert len(provider.requested) <= 5  # bounded: first try + 4 retries
         assert [t for t, _ in emitter.events].count("error") == 1
+
+
+def _catalogue(*entries):
+    """A model-list response: (id, context_length) pairs."""
+    return lambda: httpx.Response(200, json={
+        "data": [{"id": model, "context_length": ctx} for model, ctx in entries],
+    })
+
+
+class TestLiveFreeModels:
+    """The free models in use are the ones OpenRouter lists today."""
+
+    @pytest.mark.asyncio
+    async def test_listed_models_are_used_preferred_ones_first(self, provider):
+        kept = OpenRouterProvider.models[1]          # a built-in one that is still listed
+        provider.catalogue = _catalogue(
+            ("new/big:free", 1_000_000), ("new/small:free", 8_000), (kept, 100),
+            ("~new/alias-latest:free", 1_000_000),   # an alias of another entry
+            ("paid/model", 1_000_000),
+        )
+        assert await provider.live_free_models() == [kept, "new/big:free", "new/small:free"]
+
+    @pytest.mark.asyncio
+    async def test_a_model_that_was_never_built_in_can_take_over(self, provider):
+        provider.catalogue = _catalogue(("new/only:free", 32_000))
+        provider.handler = lambda model: (
+            httpx.Response(200, content=_sse("hi")) if model == "new/only:free"
+            else httpx.Response(404, json={"error": {"message": "unavailable for free"}})
+        )
+        emitter = CallbackEmitter()
+
+        assert await _stream(provider, emitter, RETIRED) == "hi"
+        assert provider.requested == [RETIRED, "new/only:free"]
+
+    @pytest.mark.asyncio
+    async def test_the_list_is_not_fetched_when_the_first_model_answers(self, provider):
+        provider.handler = lambda model: httpx.Response(200, content=_sse("ok"))
+        await _stream(provider, CallbackEmitter(), OpenRouterProvider.models[0])
+        assert provider.catalogue_requests == 0
+
+    @pytest.mark.asyncio
+    async def test_the_list_is_fetched_once_and_reused(self, provider):
+        provider.catalogue = _catalogue(("new/only:free", 32_000))
+        await provider.live_free_models()
+        await provider.live_free_models()
+        assert provider.catalogue_requests == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answer", [
+        lambda: httpx.Response(503),
+        lambda: httpx.Response(200, json={"data": []}),
+        lambda: httpx.Response(200, content=b"not json"),
+    ])
+    async def test_the_built_in_list_is_used_when_the_fetch_fails(self, provider, answer):
+        provider.catalogue = answer
+        builtin = [m for m in OpenRouterProvider.models if m.endswith(":free")]
+
+        assert await provider.live_free_models() == builtin
+        await provider.live_free_models()
+        assert provider.catalogue_requests == 1      # and it does not ask again straight away
+
+    @pytest.mark.asyncio
+    async def test_listing_models_offers_the_live_free_ones_and_the_paid_ones(self, provider):
+        provider.catalogue = _catalogue(("new/only:free", 32_000))
+        models = await provider.list_models()
+        assert models[0] == "new/only:free"
+        assert "openai/gpt-4o" in models
+        assert OpenRouterProvider.models[0] not in models   # no longer listed as free

@@ -100,15 +100,23 @@ export interface KeyStatus {
 
 export interface ModelInfo {
   provider: string;
+  /** What to show for the provider; older backends do not send it. */
+  provider_label?: string;
   active_model: string;
   models: { name: string }[];
 }
 
 export interface ProviderInfo {
   name: string;
+  /** What to show instead of the name. */
+  label?: string;
   active: boolean;
   model: string;
   status: string;
+  /** A line about its state, e.g. the sources "auto" will try, in order. */
+  note?: string;
+  /** Came from the local_providers folder rather than the app itself. */
+  local?: boolean;
 }
 
 export interface Backend {

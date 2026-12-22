@@ -38,7 +38,15 @@ export function ModelPicker() {
     }
   };
 
-  const providerNames = providers?.length ? providers.map((p) => p.name) : [model.provider];
+  // "auto" is the app's own word, so it is translated; every other source
+  // goes by the label the backend gives it, or its name.
+  const labelOf = (name: string, label?: string) => (name === "auto" ? t("model.auto") : label || name);
+  const options: { name: string; label: string; note?: string }[] = providers?.length
+    ? providers.map((p) => ({ name: p.name, label: labelOf(p.name, p.label), note: p.note }))
+    : [{ name: model.provider, label: labelOf(model.provider, model.provider_label) }];
+  const active = options.find((o) => o.name === model.provider);
+  // With "auto" the model is whichever the answering source uses.
+  const automatic = model.provider === "auto";
   const modelNames = model.models.map((m) => m.name);
   if (!modelNames.includes(model.active_model)) modelNames.unshift(model.active_model);
 
@@ -49,29 +57,32 @@ export function ModelPicker() {
         className={selectClass}
         value={model.provider}
         disabled={busy}
+        title={automatic ? [t("model.autoHint"), active?.note].filter(Boolean).join(" ") : active?.note}
         onFocus={loadProviders}
         onMouseDown={loadProviders}
         onChange={(e) => void change(() => api.switchProvider(e.target.value))}
       >
-        {providerNames.map((name) => (
-          <option key={name} value={name}>
-            {name}
+        {options.map((o) => (
+          <option key={o.name} value={o.name}>
+            {o.label}
           </option>
         ))}
       </select>
-      <select
-        aria-label={t("model.model")}
-        className={selectClass}
-        value={model.active_model}
-        disabled={busy}
-        onChange={(e) => void change(() => api.switchModel(e.target.value))}
-      >
-        {modelNames.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
+      {!automatic && (
+        <select
+          aria-label={t("model.model")}
+          className={selectClass}
+          value={model.active_model}
+          disabled={busy}
+          onChange={(e) => void change(() => api.switchModel(e.target.value))}
+        >
+          {modelNames.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
       {error && (
         <span role="alert" className="truncate text-fail" title={error}>
           {error}
