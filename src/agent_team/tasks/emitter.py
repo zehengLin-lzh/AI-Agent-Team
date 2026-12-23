@@ -16,7 +16,7 @@ EVT_USER_MESSAGE = "user_message"    # {"content"} — the task's prompt
 EVT_USER_REPLY = "user_reply"        # {"content"} — an answer to waiting_for_user
 EVT_AGENT_TEXT = "agent_text"        # {"agent", "content"} — full streamed text
 EVT_AGENT_PARTIAL = "agent_partial"  # {"agent", "content"} — live-only catch-up
-EVT_TASK_REVIEW = "task_review"      # {"review", "files"?, "branch"?} — review state changed
+EVT_TASK_REVIEW = "task_review"      # {"review", "files"?, "changes"?, "branch"?} — review state changed
 
 
 def _now() -> str:

@@ -30,7 +30,8 @@ function useNow(everyMs: number): number {
   return now;
 }
 
-function Line({ task }: { task: Task }) {
+/** Where a task stands, in a few words: the same line wherever tasks are listed. */
+export function TaskStateLine({ task }: { task: Task }) {
   const { t } = useTranslation();
   // Selecting the name (not the timeline) keeps this from re-rendering on every token.
   const agent = useStore((s) => activeAgent(s.timelines[task.id]));
@@ -99,7 +100,7 @@ function Row({ task, current, onOpen }: { task: Task; current: boolean; onOpen: 
       >
         <span className={`block truncate leading-snug ${current || waiting ? "font-medium" : ""}`}>{task.title}</span>
         <span className="mt-0.5 flex items-center justify-between gap-2 text-small">
-          <Line task={task} />
+          <TaskStateLine task={task} />
           <span className="shrink-0 text-ink-faint">{time}</span>
         </span>
       </button>

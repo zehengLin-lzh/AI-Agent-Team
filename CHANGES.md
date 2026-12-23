@@ -286,6 +286,21 @@
 
 ### Fixed
 
+- **A task still lists what it changed after you decide on it.** Once
+  changes were merged, kept on their branch or discarded, the task's
+  worktree is gone, and after the app was reopened the result page had
+  only the file names left, without the lines added and removed. The
+  `task_review` event that puts changes up for review now carries
+  `changes`: each file's path, status and line counts (never the diff),
+  and the result page reads them when the live list is gone. Tasks that
+  ended before this change keep the names only.
+- **A cancelled or failed run no longer ticks the stage it stopped in.**
+  The stage tabs marked every stage as done once a run was over, even
+  one cut off mid-way and those that never started. Now only the stages
+  before the one it stopped in are ticked.
+- **Search shows where a task stands in the same words as the task
+  list.** It said "Done" for a task whose changes were waiting for
+  review, merged, kept or discarded.
 - **Opening a finished task no longer shows it running.** The page
   applies a task's stored events one by one, so for a second or two a
   task that had ended showed "Running", a Cancel button and its first
