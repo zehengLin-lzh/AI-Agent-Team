@@ -1,4 +1,5 @@
-import type { Task } from "../types";
+import type { StreamState } from "../api/stream";
+import type { Task, TaskStatus } from "../types";
 import { isActive } from "../types";
 
 /** The folder a task belongs to: its repository if isolated, else the chosen folder. */
@@ -59,4 +60,28 @@ export function matchesQuery(task: Task, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   return [task.title, task.branch ?? "", projectPath(task)].some((s) => s.toLowerCase().includes(q));
+}
+
+const ended = (status: TaskStatus | null | undefined): status is TaskStatus => status != null && !isActive(status);
+
+/**
+ * A task's status, from the task list and from its event stream. The
+ * stream is fresher while a task runs. But a task that has ended does not
+ * start again, so when the list says it ended and the stream does not,
+ * the stream is behind: it is replaying the task's past.
+ */
+export function currentStatus(listed: TaskStatus | undefined, streamed: TaskStatus | null): TaskStatus | undefined {
+  if (ended(listed) && !ended(streamed)) return listed;
+  return streamed ?? listed;
+}
+
+/** True while an ended task's record is still arriving: it is being read, not run. */
+export function isCatchingUp(
+  listed: TaskStatus | undefined,
+  streamed: TaskStatus | null,
+  stream: StreamState | undefined,
+): boolean {
+  if (!ended(listed) || ended(streamed)) return false;
+  // A stream that closed, or never opened, has nothing more to bring.
+  return stream === "connecting" || stream === "live" || stream === "reconnecting";
 }

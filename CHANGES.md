@@ -286,6 +286,13 @@
 
 ### Fixed
 
+- **Opening a finished task no longer shows it running.** The page
+  applies a task's stored events one by one, so for a second or two a
+  task that had ended showed "Running", a Cancel button and its first
+  stage. The page now waits on "Loading…" until the last event has come,
+  and a task the list says has ended keeps that status whatever the
+  replay is up to. A page already showing a live run is not held back.
+
 - **A finished task no longer says it is still going while it loads.**
   Opened before its events had arrived, its result page said "The task
   is still going." It says "Loading…" until they do.
