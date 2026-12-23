@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { parseBrief, readableText, stageOf } from "./sections";
+import type { TaskEvent } from "../types";
+import { buildSections, parseBrief, readableText, resultOf, secondsBetween, stageOf, tabsOf } from "./sections";
+import { applyEvents, emptyTimeline } from "./timeline";
 
 describe("stageOf", () => {
   it("places named and legacy agents in their stage", () => {
@@ -81,5 +83,85 @@ describe("parseBrief", () => {
   });
   it("is null for text that is not a brief", () => {
     expect(parseBrief("## Recommendation\nBuild this.")).toBeNull();
+  });
+});
+
+const run = (events: [string, Record<string, unknown>, string?][]) =>
+  applyEvents(emptyTimeline(), events.map(([type, data, ts], i): TaskEvent => ({
+    seq: i + 1, type, data, ts: ts ?? "2026-01-01T00:00:00Z",
+  })));
+
+describe("tabsOf", () => {
+  it("gives every stage a page but understanding and the questions", () => {
+    const timeline = run([
+      ["task_status", { status: "running" }],
+      ["stages", { stages: ["orchestrator", "thinker", "planner"] }],
+      ["agent_start", { agent: "ORCH_LUMUSI" }],
+      ["agent_done", { agent: "ORCH_LUMUSI" }],
+      ["waiting_for_user", { agent: "ORCH_LUMUSI", question: "Which?" }],
+      ["task_status", { status: "waiting_for_user" }],
+    ]);
+    const { steps } = buildSections(timeline);
+    expect(steps.map((s) => s.key)).toEqual(["understand", "ask", "analyze", "plan", "result"]);
+    expect(tabsOf(steps).map((s) => s.key)).toEqual(["analyze", "plan", "result"]);
+  });
+});
+
+describe("secondsBetween", () => {
+  it("counts whole seconds, and nothing when a stamp is missing or they run backwards", () => {
+    expect(secondsBetween("2026-01-01T00:00:00Z", "2026-01-01T00:01:52.400Z")).toBe(112);
+    expect(secondsBetween("2026-01-01T00:00:00Z", null)).toBeNull();
+    expect(secondsBetween(undefined, "2026-01-01T00:00:00Z")).toBeNull();
+    expect(secondsBetween("2026-01-01T00:01:00Z", "2026-01-01T00:00:00Z")).toBeNull();
+  });
+});
+
+describe("resultOf", () => {
+  const timeline = run([
+    ["user_message", { content: "Add a discount code" }, "2026-01-01T00:00:00Z"],
+    ["task_status", { status: "running" }],
+    ["agent_start", { agent: "EXEC_KAI", model: "a/sonnet" }],
+    ["agent_done", { agent: "EXEC_KAI" }],
+    ["file_changes", { files: [{ path: "a.py", is_new: true }] }],
+    ["file_changes", { files: [{ path: "a.py", diff: "--- a\n+++ b\n-x\n+y\n+z" }, { path: "b.py" }] }],
+    ["status", { phase: "execute", message: "The request names c.py, and the answer does not write it." }],
+    ["agent_start", { agent: "REV_QUINN", model: "a/sonnet" }],
+    ["agent_done", { agent: "REV_QUINN" }],
+    ["outcome", { summary: "Done.", verdict: "approved" }],
+    ["task_review", { review: "pending", files: 2, branch: "task/x" }],
+    ["task_status", { status: "completed" }, "2026-01-01T00:00:42Z"],
+  ]);
+
+  it("keeps the review's closing lines and the run's times", () => {
+    expect(timeline.outcome).toEqual({ summary: "Done.", verdict: "approved" });
+    const result = resultOf(timeline);
+    expect(result.seconds).toBe(42);
+    expect(result.models).toEqual(["a/sonnet"]);
+    expect(result.reviewed).toBe(true);
+    expect(result.end?.status).toBe("completed");
+    expect(result.review?.review).toBe("pending");
+    expect(result.warnings).toEqual(["The request names c.py, and the answer does not write it."]);
+  });
+
+  it("lists a file once, new if it was new when first written, with the lines its diff shows", () => {
+    expect(resultOf(timeline).files).toEqual([
+      { path: "a.py", status: "added", additions: 2, deletions: 1, diff: "--- a\n+++ b\n-x\n+y\n+z" },
+      { path: "b.py", status: "modified", additions: null, deletions: null, diff: undefined },
+    ]);
+  });
+
+  it("prefers what the task's branch changed", () => {
+    const files = resultOf(timeline, [
+      { path: "a.py", status: "added", additions: 24, deletions: 0, binary: false, diff: "", truncated: false },
+      { path: "logo.png", status: "modified", additions: 0, deletions: 0, binary: true, diff: "", truncated: false },
+    ]).files;
+    expect(files).toEqual([
+      { path: "a.py", status: "added", additions: 24, deletions: 0 },
+      { path: "logo.png", status: "modified", additions: null, deletions: null },
+    ]);
+  });
+
+  it("an unknown verdict is no verdict", () => {
+    expect(run([["outcome", { summary: "x", verdict: "great" }]]).outcome).toEqual({ summary: "x", verdict: "" });
   });
 });

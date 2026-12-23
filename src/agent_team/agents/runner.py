@@ -30,6 +30,7 @@ from agent_team.agents.definitions import (
 from agent_team.agents.context import build_context_for_agent, build_pattern_context
 from agent_team.agents.complexity import TaskComplexity, classify_complexity
 from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model, set_active_model
+from agent_team.agents.closing import CLOSING_FORMAT, parse_closing
 from agent_team.agents.questions import (
     MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
     questions_as_text,
@@ -766,6 +767,10 @@ class AgentTeam:
             intra_stage_outputs=intra_stage_outputs,
             project_context=self.project_snapshot.text if self.project_snapshot else "",
         )
+
+        # A review closes with what was done and whether it passed.
+        if (spec and spec.stage == "reviewer") or agent_name == "REVIEWER":
+            system_prompt += "\n\n" + CLOSING_FORMAT
 
         # What the user already answered, and whether this agent may still ask.
         may_ask = self._may_ask(agent_name)
@@ -1813,6 +1818,13 @@ class AgentTeam:
                 )
             except Exception:
                 pass
+
+            # How it ended, in the review's own words, for the page's result.
+            closing = parse_closing(
+                self.phase_outputs.get("STAGE_REVIEWER") or self.phase_outputs.get("REVIEWER") or ""
+            )
+            if closing["summary"] or closing["verdict"]:
+                await self.ws.send_json({"type": "outcome", **closing})
 
             await self.ws.send_json({
                 "type": "complete",

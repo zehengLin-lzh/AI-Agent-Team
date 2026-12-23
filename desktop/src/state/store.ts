@@ -76,6 +76,8 @@ interface State {
   layout: Layout;
   /** Changed files per isolated task, as last fetched. */
   changes: Record<string, ChangedFile[]>;
+  /** A changed file the task page asked the changes panel to show. */
+  pickedFile: { task: string; path: string } | null;
   timelines: Record<string, Timeline>;
   streamStates: Record<string, StreamState>;
   recentFolders: string[];
@@ -94,6 +96,8 @@ interface State {
   setLayout: (patch: Partial<Layout>) => void;
   setComposeFolder: (path: string) => void;
   loadChanges: (id: string) => Promise<void>;
+  /** Open the changes panel on one file of a task. */
+  openFile: (task: string, path: string) => void;
   /** Merge the task's changes back ("merge") or leave them on its branch ("keep"). */
   accept: (id: string, mode: "merge" | "keep") => Promise<void>;
   discard: (id: string) => Promise<void>;
@@ -172,7 +176,7 @@ export const useStore = create<State>((set, get) => {
     set({
       backend, api: new ApiClient(backend), connection: "connecting",
       meta: null, model: null, tasks: [], selected: null, timelines: {}, streamStates: {},
-      changes: {}, setup: null,
+      changes: {}, pickedFile: null, setup: null,
     });
     try {
       set({ meta: await get().api!.meta() });
@@ -232,6 +236,7 @@ export const useStore = create<State>((set, get) => {
     tabs: loadTabs(),
     layout: loadLayout(),
     changes: {},
+    pickedFile: null,
 
     init: async () => {
       await open(resolveBackend);
@@ -317,6 +322,11 @@ export const useStore = create<State>((set, get) => {
     },
 
     setComposeFolder: (composeFolder) => set({ composeFolder }),
+
+    openFile: (task, path) => {
+      set({ pickedFile: { task, path } });
+      get().setLayout({ reviewOpen: true });
+    },
 
     loadChanges: async (id) => {
       const files = await get().api!.changes(id);

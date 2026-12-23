@@ -52,9 +52,12 @@ function Mark({ on, multi }: { on: boolean; multi: boolean }) {
 export function QuestionForm({
   questions,
   onReply,
+  bare = false,
 }: {
   questions: AskedQuestion[];
   onReply: (content: string, answers: ReplyAnswer[]) => Promise<void>;
+  /** Set inside something that already frames it, such as a dialog. */
+  bare?: boolean;
 }) {
   const { t } = useTranslation();
   const [step, setStep] = useState(0);
@@ -128,7 +131,7 @@ export function QuestionForm({
 
   return (
     <form
-      className="max-w-[40rem] rounded-xl border border-wait-line bg-surface px-4 py-3.5"
+      className={bare ? "" : "max-w-[40rem] rounded-xl border border-wait-line bg-surface px-4 py-3.5"}
       onSubmit={(event) => {
         event.preventDefault();
         next();

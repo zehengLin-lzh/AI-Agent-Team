@@ -190,24 +190,27 @@ try {
   await click(`document.querySelector('main form button[type="submit"]')`, "the start button");
 
   // The team works until one of them needs a decision: pick an answer and send it.
-  const answer = byText("main form button", "full price");
+  const answer = byText("[role=dialog] form button", "full price");
   await until(answer, "the question");
   await sleep(2600);
   await click(answer, "the answer");
   await sleep(900);
   await click(`(${answer}).closest("form").querySelector('button[type="submit"]')`, "the send button");
 
-  // It finishes; the changes are waiting on the task's own branch.
-  const merge = byText("section footer button", "main");
+  // It finishes on the result page: what was done, and each file it changed.
+  const merge = byText("[role=tabpanel] button", "main");
   await until(merge, "the finished task", 120_000);
-  await sleep(1800);
-  await click(byText("section ul button", "checkout.py"), "checkout.py in the changes");
   await sleep(2400);
-  await click(byText("section ul button", "discount.py"), "discount.py in the changes");
-  await sleep(2200);
+  await click(byText("[role=tabpanel] li button", "checkout.py"), "checkout.py in the result");
+  await sleep(2400);
+  // Any stage is one tab away.
+  await click(byText("[role=tab]", "Plan"), "the plan tab");
+  await sleep(1800);
+  await click(byText("[role=tab]", "Result"), "the result tab");
+  await sleep(900);
   await click(merge, "the merge button");
-  await until(byText("section p", "main"), "the merge");
-  await moveTo(900, 330);
+  await until(byText("[role=tabpanel] p", "Merged"), "the merge");
+  await moveTo(700, 330);
   await sleep(2600);
 
   recording = false;

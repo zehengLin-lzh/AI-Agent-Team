@@ -222,6 +222,39 @@
 
 ### Changed
 
+- **The task page shows one stage at a time.** The row of steps across
+  the top is now a row of tabs (Analyse, Plan, Build, Review, Result):
+  the page shows the stage being worked on, a click shows another, and
+  the arrow keys move between them. It stops following once you pick a
+  stage, follows again when you go back to the one in progress, and turns
+  to the result when the run ends. A finished stage says how long it took.
+- **What the team understood is one line above the tabs.** It replaces
+  the "Understanding the request" section: one line with what you want,
+  which opens to your own words, the kind of work, what is still open and
+  the orchestrator's full text. It is open while the request is first
+  being read and folds by itself after that.
+- **Questions open in a window of their own.** It comes up when an agent
+  asks, can be put aside ("Answer later", Escape, or a click outside) and
+  brought back from the line above the tabs with what you had picked
+  still there. Once answered, the same window shows what was asked and
+  what you said.
+- **The result is a page, not a line.** "Task finished." is gone. The
+  page opens with what was done in a sentence, says where the changes
+  are, and shows the review's verdict, how long the run took, the models
+  it used and its tokens. Each changed file is listed as new, modified or
+  deleted with the lines it gained and lost; on a task with its own
+  branch a click opens that file in the Changes panel. What the executor
+  said it left undone is repeated here, and the merge, keep and discard
+  choices sit underneath (they are also still under the diff).
+- **A review closes with two lines.** Reviewers are asked to end with
+  `Summary:` (what was made or changed, in the user's language) and
+  `Verdict: APPROVED` or `NEEDS WORK`. The backend reads them
+  (`agents/closing.py`; the older `Overall:` line and `FIX_REQUIRED`
+  still count) and sends an `outcome` event with `summary` and
+  `verdict`, which is where the result page's first sentence comes
+  from. Without it the page says what it can count ("Wrote 2 files.").
+- The desktop demo recording and its script follow the new page.
+
 - **The Thinker reports findings instead of a "reasoning chain".** Its
   prompt asked the model to write out its reasoning in a fixed
   step-by-step format, which current Claude models refuse

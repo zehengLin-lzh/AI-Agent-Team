@@ -49,117 +49,330 @@ describe("the task page", () => {
     host.remove();
   });
 
-  const render = (events: TaskEvent[], onReply = vi.fn().mockResolvedValue(undefined)) => {
-    act(() => root.render(<Timeline timeline={applyEvents(emptyTimeline(), events)} onReply={onReply} />));
+  type Props = Partial<Parameters<typeof Timeline>[0]>;
+  const render = (events: TaskEvent[], onReply = vi.fn().mockResolvedValue(undefined), props: Props = {}) => {
+    // Events are numbered in the order given, whatever order they were built in.
+    const numbered = events.map((event, index) => ({ ...event, seq: index + 1 }));
+    act(() => root.render(<Timeline timeline={applyEvents(emptyTimeline(), numbered)} onReply={onReply} {...props} />));
     return onReply;
   };
+  // The questions open in a window drawn outside the page's own element.
+  const page = document.body;
   const button = (label: string) =>
-    [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement;
+    [...page.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement;
   const click = (label: string) => act(() => button(label).click());
   const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  const steps = () =>
-    [...host.querySelectorAll("ol[aria-label='Task progress'] li")].map(
-      (li) => `${li.textContent}${li.getAttribute("aria-current") ? "*" : ""}`,
+  /** The tabs, the one in view marked with a star. */
+  const tabs = () =>
+    [...host.querySelectorAll("[role=tab]")].map(
+      (tab) => `${tab.textContent}${tab.getAttribute("aria-selected") === "true" ? "*" : ""}`,
     );
+  const panel = () => host.querySelector("[role=tabpanel]") as HTMLElement;
+  const dialog = () => page.querySelector("[role=dialog]") as HTMLElement | null;
+  const dialogOpen = () => Boolean(dialog()) && !dialog()!.parentElement!.hidden;
+  const brief = () => host.querySelector("button[aria-expanded]") as HTMLButtonElement;
 
-  it("lays the run out as numbered sections, with the stages across the top", () => {
-    render(asking());
-    expect([...host.querySelectorAll("section h3")].map((h) => h.textContent)).toEqual([
-      "Understanding the request", "Needs your answer",
-    ]);
-    expect(steps()).toEqual(["Understand", "Ask*", "Analyse", "Plan", "Result"]);
+  /** Understood and analysed; the plan is being written. */
+  const planning = (): TaskEvent[] => [
+    ev("user_message", { content: "Add a discount code" }),
+    ev("task_status", { status: "running" }),
+    ev("stages", { stages: ["orchestrator", "thinker", "planner", "executor", "reviewer"] }),
+    ...turn("ORCH_LUMUSI", "Lumusi", "Understanding: Checkout should take a discount code.\nKind of work: a small feature"),
+    ...turn("THINK_SOREN", "Soren", "A code carries a percentage and an expiry."),
+    ev("agent_start", { agent: "PLAN_ATLAS", display_name: "Atlas", model: "m" }),
+    ev("token", { agent: "PLAN_ATLAS", content: "1. Add discount.py" }),
+  ];
+
+  describe("one stage at a time", () => {
+    it("shows the stage being worked on, with every stage as a tab", () => {
+      render(planning());
+      expect(tabs()).toEqual(["Analyse", "Plan*", "Build", "Review", "Result"]);
+      expect(panel().querySelector("header")!.textContent).toBe("PlanAtlasAtlas is writing…");
+      expect(panel().textContent).toContain("Add discount.py");
+      // The other stages are not on the page.
+      expect(host.textContent).not.toContain("A code carries a percentage");
+      expect(host.querySelector("[role=tab][data-state=done]")!.textContent).toBe("Analyse");
+    });
+
+    it("turns to a stage when its tab is picked, and stays there while the run goes on", () => {
+      render(planning());
+      click("Analyse");
+      expect(tabs()).toEqual(["Analyse*", "Plan", "Build", "Review", "Result"]);
+      expect(panel().querySelector("header")!.textContent).toBe("AnalysisSorenDone");
+      expect(panel().textContent).toContain("A code carries a percentage");
+
+      render([...planning(), ev("agent_done", { agent: "PLAN_ATLAS" }), ...turn("EXEC_KAI", "Kai", "Done.")]);
+      expect(tabs()).toEqual(["Analyse*", "Plan", "Build", "Review", "Result"]);
+    });
+
+    it("follows the run again once the reader goes back to the stage in progress", () => {
+      render(planning());
+      click("Analyse");
+      click("Plan");
+      render([...planning(), ev("agent_done", { agent: "PLAN_ATLAS" }), ev("agent_start", { agent: "EXEC_KAI", display_name: "Kai" })]);
+      expect(tabs()).toEqual(["Analyse", "Plan", "Build*", "Review", "Result"]);
+    });
+
+    it("says so when a stage has not been reached", () => {
+      render(planning());
+      click("Review");
+      expect(panel().textContent).toBe("This stage has not started yet.");
+    });
+
+    it("moves between tabs with the arrow keys", () => {
+      render(planning());
+      const list = host.querySelector("[role=tablist]")!;
+      act(() => void list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+      expect(tabs()).toEqual(["Analyse", "Plan", "Build*", "Review", "Result"]);
+      expect(document.activeElement!.textContent).toBe("Build");
+      act(() => void list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+      expect(tabs()).toEqual(["Analyse", "Plan*", "Build", "Review", "Result"]);
+    });
+
+    it("turns to the result when the run ends, wherever the reader was", () => {
+      render(planning());
+      click("Analyse");
+      render([...planning(), ev("agent_done", { agent: "PLAN_ATLAS" }), ev("task_status", { status: "completed" })]);
+      expect(tabs()).toEqual(["Analyse", "Plan", "Build", "Review", "Result*"]);
+    });
+
+    it("says how long a finished stage took", () => {
+      render([
+        ev("task_status", { status: "running" }),
+        { ...ev("agent_start", { agent: "THINK_SOREN", display_name: "Soren" }), ts: "2026-01-01T00:00:00Z" },
+        ev("agent_text", { agent: "THINK_SOREN", content: "Findings." }),
+        { ...ev("agent_done", { agent: "THINK_SOREN" }), ts: "2026-01-01T00:01:12Z" },
+      ]);
+      expect(panel().querySelector("header")!.textContent).toBe("AnalysisSorenDone · 1 min 12 s");
+    });
+
+    it("a stage's later turns join its page instead of starting a new one", () => {
+      render([
+        ev("task_status", { status: "running" }),
+        ...turn("THINK_SOREN", "Soren", "First findings."),
+        ...turn("THINK_MIRA", "Mira", "Another view."),
+        ...turn("THINK_SOREN", "Soren", "What we agree on."),
+      ]);
+      expect(panel().querySelector("header")!.textContent).toBe("AnalysisSoren, MiraDone");
+      expect(panel().querySelector(".prose-agent")!.textContent).toBe("What we agree on.");
+      expect(panel().querySelector("summary")!.textContent).toBe("Show how it got here (3 turns)");
+    });
+
+    it("a failed stage says so and shows the error", () => {
+      render([
+        ev("task_status", { status: "running" }),
+        ev("agent_start", { agent: "PLAN_ATLAS", display_name: "Atlas", model: "m" }),
+        ev("error", { agent: "PLAN_ATLAS", content: "API error (404)" }),
+        ev("agent_done", { agent: "PLAN_ATLAS" }),
+        ev("task_status", { status: "failed", error: "API error (404)" }),
+      ]);
+      expect(tabs()).toEqual(["Plan", "Result*"]);
+      click("Plan");
+      expect(panel().querySelector("header")!.textContent).toBe("PlanAtlasFailed");
+      expect(panel().querySelector("[role=alert]")!.textContent).toBe("API error (404)");
+    });
+
+    it("says it is getting ready before the first agent speaks", () => {
+      render([ev("user_message", { content: "Hi" }), ev("task_status", { status: "running" })]);
+      expect(host.textContent).toBe("You askedHiGetting ready…");
+    });
   });
 
-  it("shows what the agent understood as labelled rows, not its raw text", () => {
-    render(asking());
-    const section = host.querySelector("section")!;
-    expect(section.querySelector("dl")!.textContent).toBe(
-      "You wantYou want a startup idea.Kind of workproduct strategyStill openHow much time can you put in? Which markets?",
-    );
-    // The agent's own name and the rest of its text are not on show…
-    expect(section.querySelector("dl")!.textContent).not.toContain("[Ivor]");
-    // …but stay one click away.
-    const details = section.querySelector("details")!;
-    expect(details.querySelector("summary")!.textContent).toBe("Show the full text");
-    expect(details.textContent).toContain("Pick a market");
+  describe("what was understood", () => {
+    it("is one line above the stages, and opens to the full account", () => {
+      render(planning());
+      expect(brief().textContent).toBe("You wantCheckout should take a discount code.");
+      expect(brief().getAttribute("aria-expanded")).toBe("false");
+      expect(host.querySelector("dl")).toBeNull();
+
+      act(() => brief().click());
+      expect(host.querySelector("dl")!.textContent).toBe(
+        "You askedAdd a discount codeYou wantCheckout should take a discount code.Kind of worka small feature",
+      );
+      // The agent's own words stay one click further away.
+      expect(host.querySelector("details summary")!.textContent).toBe("Show the full text");
+      act(() => brief().click());
+      expect(host.querySelector("dl")).toBeNull();
+    });
+
+    it("is open while the request is first being read, then folds by itself", () => {
+      const reading = [
+        ev("user_message", { content: "Add a discount code" }),
+        ev("task_status", { status: "running" }),
+        ev("agent_start", { agent: "ORCH_LUMUSI", display_name: "Lumusi" }),
+        ev("token", { agent: "ORCH_LUMUSI", content: "Reading the request" }),
+      ];
+      render(reading);
+      expect(brief().getAttribute("aria-expanded")).toBe("true");
+      expect(host.textContent).toContain("Reading the request");
+      expect(host.textContent).toContain("Lumusi is writing…");
+
+      render([...reading, ev("agent_done", { agent: "ORCH_LUMUSI" }), ev("agent_start", { agent: "THINK_SOREN", display_name: "Soren" })]);
+      expect(brief().getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("keeps the pipeline's own chatter off the page, but not what the reader needs", () => {
+      render([
+        ev("user_message", { content: "Hi" }),
+        ev("task_status", { status: "running" }),
+        ev("status", { phase: "mcp", message: "Connecting to MCP tools…" }),
+        ev("status", { phase: "setup", message: "Task: MEDIUM / domain: coding" }),
+        ev("status", { phase: "project", message: "Read the project: 3 files, 3 shown to the agents in full." }),
+        ...turn("ORCH_LUMUSI", "Lumusi", "Brief."),
+        ev("status", { phase: "provider", message: "Claude could not answer. Switching to openrouter." }),
+        ev("status", { phase: "intake", message: "Got your answers. Continuing with them." }),
+      ]);
+      act(() => brief().click());
+      expect(host.textContent).not.toContain("MEDIUM");
+      expect(host.textContent).not.toContain("MCP");
+      expect(host.textContent).not.toContain("Got your answers");
+      expect(host.textContent).toContain("Read the project: 3 files");
+      expect(host.textContent).toContain("Switching to openrouter");
+    });
   });
 
-  it("asks one question at a time: single choice, then several, then sends", async () => {
-    const onReply = render(asking());
-    expect(host.textContent).toContain("Question 1 of 2");
-    expect(host.textContent).toContain("Pick one");
-    expect(host.textContent).not.toContain("Which markets?Pick");
+  describe("long text", () => {
+    it("shows a long answer still being written as a short window of its latest lines", () => {
+      const long = Array.from({ length: 40 }, (_, n) => `Line ${n + 1} of the analysis.`).join("\n\n");
+      const writing = [
+        ev("user_message", { content: "Give me a startup idea" }),
+        ev("task_status", { status: "running" }),
+        ev("agent_start", { agent: "THINK_SOREN", display_name: "Soren" }),
+        ev("agent_text", { agent: "THINK_SOREN", content: long }),
+      ];
+      render(writing);
+      expect(host.querySelector(".clamped-live")).not.toBeNull();
+      expect(host.querySelector(".clamped")).toBeNull();
 
-    // Nothing chosen yet: it says so and stays.
-    click("Next");
-    expect(host.querySelector("[role=alert]")!.textContent).toContain("Pick an answer");
-    expect(host.textContent).toContain("Question 1 of 2");
+      // The reader can still unfold it while it is being written.
+      click("Show all");
+      expect(host.querySelector(".clamped-live")).toBeNull();
+      click("Show less");
 
-    click("Full time");
-    click("Part time");                       // single choice: the second replaces the first
-    expect(button("Full time").getAttribute("aria-pressed")).toBe("false");
-    click("Next");
+      // Finished: the same window, now showing how the text begins.
+      render([...writing, ev("agent_done", { agent: "THINK_SOREN" })]);
+      expect(host.querySelector(".clamped-live")).toBeNull();
+      expect(host.querySelector(".clamped")).not.toBeNull();
+    });
 
-    expect(host.textContent).toContain("Question 2 of 2");
-    expect(host.textContent).toContain("Pick any that apply");
-    click("China");
-    click("Overseas");
-    click("Something else");
-    act(() => type(host.querySelector("form input") as HTMLInputElement, " Japan "));
-    await act(async () => button("Send answers").click());
-
-    expect(onReply).toHaveBeenCalledExactlyOnceWith(
-      "1. How much time can you put in?\n   Part time\n2. Which markets?\n   China; Overseas; Japan",
-      [
-        { question: "How much time can you put in?", answer: "Part time" },
-        { question: "Which markets?", answer: "China; Overseas; Japan" },
-      ],
-    );
+    it("leaves a short answer being written as it is", () => {
+      render([
+        ev("task_status", { status: "running" }),
+        ev("agent_start", { agent: "THINK_SOREN", display_name: "Soren" }),
+        ev("agent_text", { agent: "THINK_SOREN", content: "Two lines.\n\nNo more." }),
+      ]);
+      expect(host.querySelector(".clamped-live")).toBeNull();
+      expect(button("Show all")).toBeUndefined();
+    });
   });
 
-  it("lets a question be left to the agents, and goes back without losing an answer", async () => {
-    const onReply = render(asking());
-    click("Full time");
-    click("Next");
-    click("Back");
-    expect(button("Full time").getAttribute("aria-pressed")).toBe("true");
-    click("Next");
-    await act(async () => button("Let the agents decide").click());
-    expect(onReply.mock.calls[0][1]).toEqual([
-      { question: "How much time can you put in?", answer: "Full time" },
-      { question: "Which markets?", answer: "No preference, you decide" },
-    ]);
-  });
+  describe("the questions", () => {
+    it("come up in a window of their own, named for who asks", () => {
+      render(asking());
+      expect(dialogOpen()).toBe(true);
+      expect(dialog()!.getAttribute("aria-modal")).toBe("true");
+      expect(dialog()!.querySelector("h2")!.textContent).toBe("Ivor wants to check");
+      // The page behind says the task waits, and how much there is to answer.
+      expect(button("Answer 2 questions")).toBeDefined();
+      expect(host.querySelector("form")).toBeNull();
+    });
 
-  it("an agent that asked in plain words gets one typed answer", async () => {
-    const onReply = render(asking([]).map((e) =>
-      e.type === "waiting_for_user" ? { ...e, data: { agent: "ORCH_IVOR", question: "Which database?" } } : e,
-    ));
-    expect(host.textContent).not.toContain("Question 1");
-    expect(host.querySelector("legend")!.textContent).toBe("Which database?");
-    await act(async () => button("Send answers").click());
-    expect(host.querySelector("[role=alert]")!.textContent).toContain("Write an answer");
-    expect(onReply).not.toHaveBeenCalled();
+    it("asks one question at a time: single choice, then several, then sends", async () => {
+      const onReply = render(asking());
+      const window = dialog()!;
+      expect(window.textContent).toContain("Question 1 of 2");
+      expect(window.textContent).toContain("Pick one");
+      expect(window.textContent).not.toContain("Which markets?Pick");
 
-    act(() => type(host.querySelector("textarea")!, "  Postgres "));
-    await act(async () => button("Send answers").click());
-    expect(onReply).toHaveBeenCalledExactlyOnceWith("Postgres", [{ question: "Which database?", answer: "Postgres" }]);
-  });
+      // Nothing chosen yet: it says so and stays.
+      click("Next");
+      expect(window.querySelector("[role=alert]")!.textContent).toContain("Pick an answer");
+      expect(window.textContent).toContain("Question 1 of 2");
 
-  it("shows a reply that failed and lets the user try again", async () => {
-    render(asking([QUESTIONS[0]]), vi.fn().mockRejectedValue(new Error("Task is not waiting")));
-    click("Part time");
-    await act(async () => button("Send answers").click());
-    expect(host.querySelector("[role=alert]")!.textContent).toBe("Task is not waiting");
-    expect(button("Send answers").disabled).toBe(false);
-  });
+      click("Full time");
+      click("Part time");                       // single choice: the second replaces the first
+      expect(button("Full time").getAttribute("aria-pressed")).toBe("false");
+      click("Next");
 
-  it("once answered, shows each question with its answer and moves on", () => {
-    render([
+      expect(window.textContent).toContain("Question 2 of 2");
+      expect(window.textContent).toContain("Pick any that apply");
+      click("China");
+      click("Overseas");
+      click("Something else");
+      act(() => type(window.querySelector("form input") as HTMLInputElement, " Japan "));
+      await act(async () => button("Send answers").click());
+
+      expect(onReply).toHaveBeenCalledExactlyOnceWith(
+        "1. How much time can you put in?\n   Part time\n2. Which markets?\n   China; Overseas; Japan",
+        [
+          { question: "How much time can you put in?", answer: "Part time" },
+          { question: "Which markets?", answer: "China; Overseas; Japan" },
+        ],
+      );
+    });
+
+    it("lets a question be left to the agents, and goes back without losing an answer", async () => {
+      const onReply = render(asking());
+      click("Full time");
+      click("Next");
+      click("Back");
+      expect(button("Full time").getAttribute("aria-pressed")).toBe("true");
+      click("Next");
+      await act(async () => button("Let the agents decide").click());
+      expect(onReply.mock.calls[0][1]).toEqual([
+        { question: "How much time can you put in?", answer: "Full time" },
+        { question: "Which markets?", answer: "No preference, you decide" },
+      ]);
+    });
+
+    it("an agent that asked in plain words gets one typed answer", async () => {
+      const onReply = render(asking([]).map((e) =>
+        e.type === "waiting_for_user" ? { ...e, data: { agent: "ORCH_IVOR", question: "Which database?" } } : e,
+      ));
+      const window = dialog()!;
+      expect(window.textContent).not.toContain("Question 1");
+      expect(window.querySelector("legend")!.textContent).toBe("Which database?");
+      expect(button("Answer 1 question")).toBeDefined();
+      await act(async () => button("Send answers").click());
+      expect(window.querySelector("[role=alert]")!.textContent).toContain("Write an answer");
+      expect(onReply).not.toHaveBeenCalled();
+
+      act(() => type(window.querySelector("textarea")!, "  Postgres "));
+      await act(async () => button("Send answers").click());
+      expect(onReply).toHaveBeenCalledExactlyOnceWith("Postgres", [{ question: "Which database?", answer: "Postgres" }]);
+    });
+
+    it("shows a reply that failed and lets the user try again", async () => {
+      render(asking([QUESTIONS[0]]), vi.fn().mockRejectedValue(new Error("Task is not waiting")));
+      click("Part time");
+      await act(async () => button("Send answers").click());
+      expect(dialog()!.querySelector("[role=alert]")!.textContent).toBe("Task is not waiting");
+      expect(button("Send answers").disabled).toBe(false);
+    });
+
+    it("can be put aside and brought back with what was picked still there", () => {
+      render(asking());
+      click("Part time");
+      click("Answer later");
+      expect(dialogOpen()).toBe(false);
+
+      // The page redraws while the window is aside: it stays aside.
+      render(asking());
+      expect(dialogOpen()).toBe(false);
+
+      click("Answer 2 questions");
+      expect(dialogOpen()).toBe(true);
+      expect(button("Part time").getAttribute("aria-pressed")).toBe("true");
+
+      act(() => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+      expect(dialogOpen()).toBe(false);
+    });
+
+    const replied = (): TaskEvent[] => [
       ...asking(),
       ev("user_reply", {
         content: "1. How much…",
@@ -169,159 +382,155 @@ describe("the task page", () => {
         ],
       }),
       ev("task_status", { status: "running" }),
-      ...turn("ORCH_IVOR", "Ivor", "Understanding: A part-time startup idea.\nKind of work: product strategy"),
-      ev("agent_start", { agent: "THINK_SOREN", display_name: "Soren", model: "m" }),
-      ev("token", { agent: "THINK_SOREN", content: "Looking at" }),
-    ]);
-    expect(host.querySelector("form")).toBeNull();
-    const [understand, ask, analyse] = [...host.querySelectorAll("section")];
-    // The stage shows where it ended up, with both turns kept underneath.
-    expect(understand.querySelector("dl")!.textContent).toContain("A part-time startup idea.");
-    expect(understand.querySelector("dl")!.textContent).not.toContain("Still open");
-    expect(understand.querySelector("summary")!.textContent).toBe("Show how it got here (2 turns)");
-    expect(ask.querySelector("dl")!.textContent).toBe(
-      "How much time can you put in?Part timeWhich markets?China; Overseas",
-    );
-    expect(analyse.querySelector("header")!.textContent).toBe("3AnalysisSorenSoren is writing…");
-    expect(steps()).toEqual(["Understand", "Ask", "Analyse*", "Plan", "Result"]);
-  });
-
-  it("keeps the questions ticked while the asking stage runs again with the answers", () => {
-    render([
-      ...asking(),
-      ev("user_reply", { content: "Part time" }),
-      ev("task_status", { status: "running" }),
-      ev("agent_start", { agent: "ORCH_IVOR", display_name: "Ivor", model: "m" }),
-    ]);
-    expect(steps()).toEqual(["Understand*", "Ask", "Analyse", "Plan", "Result"]);
-    const done = [...host.querySelectorAll("ol[aria-label='Task progress'] li[data-state=done]")];
-    expect(done.map((li) => li.textContent)).toEqual(["Ask"]);
-  });
-
-  it("folds what the reader had opened once they answer", () => {
-    render(asking());
-    const process = () => host.querySelector("details") as HTMLDetailsElement;
-    // Opened to read the whole brief before answering…
-    act(() => {
-      process().open = true;
-      process().dispatchEvent(new Event("toggle"));
-    });
-    expect(process().open).toBe(true);
-
-    // …and still open while the question waits, also when the page redraws.
-    render(asking());
-    expect(process().open).toBe(true);
-
-    render([
-      ...asking(),
-      ev("user_reply", { content: "Part time", answers: [{ id: "q1", question: QUESTIONS[0].text, answer: "Part time" }] }),
-      ev("task_status", { status: "running" }),
-    ]);
-    expect(process().open).toBe(false);
-  });
-
-  it("shows a long answer still being written as a short window of its latest lines", () => {
-    const long = Array.from({ length: 40 }, (_, n) => `Line ${n + 1} of the analysis.`).join("\n\n");
-    const writing = [
-      ev("user_message", { content: "Give me a startup idea" }),
-      ev("task_status", { status: "running" }),
-      ev("agent_start", { agent: "THINK_SOREN", display_name: "Soren" }),
-      ev("agent_text", { agent: "THINK_SOREN", content: long }),
     ];
-    render(writing);
-    expect(host.querySelector(".clamped-live")).not.toBeNull();
-    expect(host.querySelector(".clamped")).toBeNull();
 
-    // The reader can still unfold it while it is being written.
-    click("Show all");
-    expect(host.querySelector(".clamped-live")).toBeNull();
-    click("Show less");
+    it("goes away once answered, and the answers stay one click away", () => {
+      render(asking());
+      render([
+        ...replied(),
+        ...turn("ORCH_IVOR", "Ivor", "Understanding: A part-time startup idea.\nKind of work: product strategy"),
+        ev("agent_start", { agent: "THINK_SOREN", display_name: "Soren", model: "m" }),
+        ev("token", { agent: "THINK_SOREN", content: "Looking at" }),
+      ]);
+      expect(dialog()).toBeNull();
+      // The page moved on to the next stage, with what was understood now including the answers.
+      expect(tabs()).toEqual(["Analyse*", "Plan", "Result"]);
+      expect(brief().textContent).toBe("You wantA part-time startup idea.");
 
-    // Finished: the same window, now showing how the text begins.
-    render([...writing, ev("agent_done", { agent: "THINK_SOREN" })]);
-    expect(host.querySelector(".clamped-live")).toBeNull();
-    expect(host.querySelector(".clamped")).not.toBeNull();
+      click("2 questions answered");
+      expect(dialog()!.querySelector("h2")!.textContent).toBe("What was asked, and your answers");
+      expect(dialog()!.querySelector("dl")!.textContent).toBe(
+        "How much time can you put in?Part timeWhich markets?China; Overseas",
+      );
+      expect(dialog()!.querySelector("form")).toBeNull();
+      click("Close");
+      expect(dialog()).toBeNull();
+    });
+
+    it("folds what the reader had opened once they answer, and keeps it folded while the stage runs again", () => {
+      render(asking());
+      click("Answer later");
+      act(() => brief().click());
+      const process = () => host.querySelector("details") as HTMLDetailsElement;
+      act(() => {
+        process().open = true;
+        process().dispatchEvent(new Event("toggle"));
+      });
+      // Still open while the question waits, also when the page redraws.
+      render(asking());
+      expect(brief().getAttribute("aria-expanded")).toBe("true");
+      expect(process().open).toBe(true);
+
+      render([...replied(), ev("agent_start", { agent: "ORCH_IVOR", display_name: "Ivor", model: "m" })]);
+      expect(brief().getAttribute("aria-expanded")).toBe("false");
+      expect(host.textContent).toContain("Ivor is writing…");
+      expect(panel().textContent).toBe("This stage has not started yet.");
+    });
   });
 
-  it("leaves a short answer being written as it is", () => {
-    render([
-      ev("task_status", { status: "running" }),
-      ev("agent_start", { agent: "THINK_SOREN", display_name: "Soren" }),
-      ev("agent_text", { agent: "THINK_SOREN", content: "Two lines.\n\nNo more." }),
-    ]);
-    expect(host.querySelector(".clamped-live")).toBeNull();
-    expect(button("Show all")).toBeUndefined();
-  });
-
-  it("a stage's later turns join its section instead of starting a new one", () => {
-    render([
-      ev("task_status", { status: "running" }),
-      ...turn("ORCH_LUMUSI", "Lumusi", "First pass."),
-      ...turn("ORCH_IVOR", "Ivor", "Second view."),
-      ...turn("THINK_SOREN", "Soren", "Findings."),
-      ...turn("ORCH_LUMUSI", "Lumusi", "Final brief."),
-    ]);
-    const sections = [...host.querySelectorAll("section")];
-    expect(sections.map((s) => s.querySelector("h3")!.textContent)).toEqual(["Understanding the request", "Analysis"]);
-    expect(sections[0].querySelector("header")!.textContent).toBe("1Understanding the requestLumusi, IvorDone");
-    expect(sections[0].querySelector(".prose-agent")!.textContent).toBe("Final brief.");
-  });
-
-  it("keeps the pipeline's own chatter off the page, but not what the reader needs", () => {
-    render([
-      ev("task_status", { status: "running" }),
-      ev("status", { phase: "mcp", message: "Connecting to MCP tools…" }),
-      ev("status", { phase: "setup", message: "Task: MEDIUM / domain: coding" }),
-      ev("status", { phase: "project", message: "Read the project: 3 files, 3 shown to the agents in full." }),
-      ...turn("ORCH_LUMUSI", "Lumusi", "Brief."),
-      ev("status", { phase: "provider", message: "Claude could not answer. Switching to openrouter." }),
-      ev("status", { phase: "intake", message: "Got your answers. Continuing with them." }),
-    ]);
-    expect(host.textContent).not.toContain("MEDIUM");
-    expect(host.textContent).not.toContain("MCP");
-    expect(host.textContent).not.toContain("Got your answers");
-    expect(host.textContent).toContain("Read the project: 3 files");
-    expect(host.textContent).toContain("Switching to openrouter");
-  });
-
-  it("says it is getting ready before the first agent speaks", () => {
-    render([ev("user_message", { content: "Hi" }), ev("task_status", { status: "running" })]);
-    expect(host.textContent).toBe("HiGetting ready…");
-  });
-
-  it("closes with the result: files, the review marker and how the run ended", () => {
-    const events = [
+  describe("the result", () => {
+    const finished = (more: TaskEvent[] = []): TaskEvent[] => [
+      { ...ev("user_message", { content: "Add a discount code" }), ts: "2026-01-01T00:00:00Z" },
       ev("task_status", { status: "running" }),
       ...turn("EXEC_KAI", "Kai", "Done."),
-      ev("file_changes", { files: [{ path: "a.py", is_new: true }] }),
-      ev("task_review", { review: "pending", files: 2, branch: "task/x-abc123" }),
-      ev("task_status", { status: "completed" }),
+      ev("agent_start", { agent: "REV_QUINN", display_name: "Quinn", model: "anthropic/sonnet" }),
+      ev("agent_text", { agent: "REV_QUINN", content: "All three requirements are met." }),
+      ev("agent_done", { agent: "REV_QUINN" }),
+      ev("file_changes", { files: [{ path: "discount.py", is_new: true }, { path: "checkout.py" }] }),
+      ...more,
+      ev("complete", { token_summary: { total: 48620 } }),
+      { ...ev("task_status", { status: "completed" }), ts: "2026-01-01T00:01:52Z" },
     ];
-    render(events);
-    const result = [...host.querySelectorAll("section")].at(-1)!;
-    expect(result.querySelector("h3")!.textContent).toBe("Result");
-    expect(result.textContent).toContain("a.py");
-    expect(result.textContent).toContain("2 files are waiting for your review.");
-    expect(result.textContent).toContain("Task finished.");
-    expect(steps()).toEqual(["Build", "Result"]);
-    expect(host.querySelectorAll("li[aria-current]").length).toBe(0);
+    const approved = ev("outcome", { summary: "Checkout now takes a discount code.", verdict: "approved" });
+    const figures = () =>
+      [...panel().querySelectorAll("dl > div")].map((d) => `${d.querySelector("dt")!.textContent}: ${d.querySelector("dd")!.textContent}`);
 
-    render([...events, ev("task_review", { review: "merged", branch: "task/x-abc123", base_branch: "main" })]);
-    expect(host.textContent).toContain("Merged into main.");
-    expect(host.textContent).not.toContain("waiting for your review");
-  });
+    it("opens with what was done, in the review's own sentence", () => {
+      render(finished([approved]));
+      expect(tabs()).toEqual(["Build", "Review", "Result*"]);
+      expect(panel().querySelector("h3")!.textContent).toBe("Checkout now takes a discount code.");
+      expect(host.textContent).not.toContain("Task finished.");
+      expect(figures()).toEqual(["Review: Approved", "Took: 1 min 52 s", "Models: m, sonnet", "Tokens: 48.6k"]);
+    });
 
-  it("a failed stage says so and shows the error", () => {
-    render([
-      ev("task_status", { status: "running" }),
-      ev("agent_start", { agent: "PLAN_ATLAS", display_name: "Atlas", model: "m" }),
-      ev("error", { agent: "PLAN_ATLAS", content: "API error (404)" }),
-      ev("agent_done", { agent: "PLAN_ATLAS" }),
-      ev("task_status", { status: "failed", error: "API error (404)" }),
-    ]);
-    const plan = host.querySelector("section")!;
-    expect(plan.querySelector("header")!.textContent).toBe("1PlanAtlasFailed");
-    expect(plan.querySelector("[role=alert]")!.textContent).toBe("API error (404)");
-    expect(steps().at(-1)).toBe("Result*");
+    it("without that sentence, says what it can count", () => {
+      render(finished());
+      expect(panel().querySelector("h3")!.textContent).toBe("Wrote 2 files.");
+      expect(panel().textContent).toContain("The files were written straight into the project folder.");
+      expect(figures()[0]).toBe("Review: No verdict");
+
+      render([ev("task_status", { status: "running" }), ...turn("THINK_SOREN", "Soren", "An answer."), ev("task_status", { status: "completed" })]);
+      expect(panel().querySelector("h3")!.textContent).toBe("The task finished without writing any files.");
+      expect(figures()).toEqual(["Model: m"]);
+    });
+
+    it("lists each file with what it gained and lost, from the task's branch when it has one", () => {
+      const onOpenFile = vi.fn();
+      render(
+        finished([approved, ev("task_review", { review: "pending", files: 2, branch: "task/x-abc123", base_branch: "main" })]),
+        undefined,
+        {
+          changes: [
+            { path: "discount.py", status: "added", additions: 24, deletions: 0, binary: false, diff: "", truncated: false },
+            { path: "checkout.py", status: "modified", additions: 11, deletions: 4, binary: false, diff: "", truncated: false },
+          ],
+          onOpenFile,
+          actions: <button type="button">Merge into main</button>,
+        },
+      );
+      expect(panel().textContent).toContain("2 files are on the task's own branch, not yet in your files.");
+      expect([...panel().querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+        "discount.pyAdded+24", "checkout.pyModified+11 −4",
+      ]);
+      click("checkout.py");
+      expect(onOpenFile).toHaveBeenCalledExactlyOnceWith("checkout.py");
+      expect(button("Merge into main")).toBeDefined();
+    });
+
+    it("counts a change the executor reported itself, and shows it in place", () => {
+      render(finished([ev("file_changes", { files: [{ path: "checkout.py", diff: "--- a\n+++ b\n@@\n-old\n+new\n+more" }] })]));
+      const rows = [...panel().querySelectorAll("li")].map((li) => li.firstElementChild!.textContent);
+      expect(rows).toEqual(["discount.pyAdded", "checkout.pyModified+2 −1"]);
+      expect(panel().querySelector("details pre")!.textContent).toContain("+more");
+    });
+
+    it("says where the changes went once the user has decided", () => {
+      render(finished([
+        ev("task_review", { review: "pending", files: 2, branch: "task/x-abc123", base_branch: "main" }),
+        ev("task_review", { review: "merged", branch: "task/x-abc123", base_branch: "main" }),
+      ]));
+      expect(panel().textContent).toContain("Merged into main.");
+      expect(panel().textContent).not.toContain("not yet in your files");
+    });
+
+    it("points at the review when it asked for more work", () => {
+      render(finished([ev("outcome", { summary: "Two files were written.", verdict: "needs_work" })]));
+      expect(figures()[0]).toBe("Review: Needs work");
+      expect(panel().textContent).toContain("The review says this still needs work.");
+      click("See the review");
+      expect(tabs()).toEqual(["Build", "Review*", "Result"]);
+      expect(panel().textContent).toContain("All three requirements are met.");
+    });
+
+    it("repeats what the executor said it left undone", () => {
+      render(finished([ev("status", { phase: "execute", message: "Stopped before every file was written. Still missing: plan/gear.md." })]));
+      expect(panel().textContent).toContain("Still missing: plan/gear.md.");
+    });
+
+    it("a run that failed says so, with the reason", () => {
+      render([
+        ev("task_status", { status: "running" }),
+        ...turn("EXEC_KAI", "Kai", "Half."),
+        ev("task_status", { status: "failed", error: "API error (404)" }),
+      ]);
+      expect(panel().querySelector("h3")!.textContent).toBe("Task failed.");
+      expect(panel().textContent).toContain("API error (404)");
+    });
+
+    it("while the run goes on, says the result is still to come", () => {
+      render(planning());
+      click("Result");
+      expect(panel().textContent).toBe("The task is still going. When it ends, this page says what was done.");
+    });
   });
 });

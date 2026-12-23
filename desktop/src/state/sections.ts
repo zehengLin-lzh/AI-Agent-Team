@@ -1,4 +1,5 @@
 import { isActive } from "../types";
+import type { ChangedFile } from "../types";
 import type { Timeline, TimelineItem } from "./timeline";
 
 /**
@@ -57,8 +58,11 @@ export function stageOf(agentId: string): StageKey {
 /** Status lines the reader needs; the rest is the pipeline talking to itself. */
 function worthShowing(item: Item<"status">): boolean {
   if (item.phase === "provider" || item.phase === "retry" || item.phase === "project") return true;
-  return item.phase === "execute" && /^warning/i.test(item.text);
+  return item.phase === "execute" && UNFINISHED.test(item.text);
 }
+
+/** The executor's own account of what it left undone. */
+const UNFINISHED = /^(warning|stopped before|the request names)/i;
 
 export function buildSections(timeline: Timeline): { sections: Section[]; steps: Step[] } {
   const sections: Section[] = [];
@@ -228,4 +232,103 @@ export function parseBrief(text: string): Brief | null {
   if (context) rest = rest.replace(context[0], "");
   const tidy = (value: string) => value.replace(/\*\*/g, "").trim();
   return { understanding: tidy(understanding[1]), kind: kind ? tidy(kind[1]) : "", rest: rest.trim() };
+}
+
+
+/** The steps that get a page of their own. Understanding and the questions sit above them. */
+export function tabsOf(steps: Step[]): Step[] {
+  return steps.filter((step) => step.key !== "understand" && step.key !== "ask");
+}
+
+/** Whole seconds from one backend stamp to another; null when either is missing. */
+export function secondsBetween(from?: string | null, to?: string | null): number | null {
+  if (!from || !to) return null;
+  const span = Date.parse(to) - Date.parse(from);
+  return Number.isFinite(span) && span >= 0 ? Math.round(span / 1000) : null;
+}
+
+/** How long a stage took, first word to last. */
+export function stageSeconds(turns: AgentItem[]): number | null {
+  if (turns.some((turn) => turn.streaming)) return null;
+  return secondsBetween(turns[0]?.startedAt, turns.findLast((turn) => turn.endedAt)?.endedAt);
+}
+
+export interface ResultFile {
+  path: string;
+  status: "added" | "modified" | "deleted";
+  /** Lines added and removed; null when nobody counted. */
+  additions: number | null;
+  deletions: number | null;
+  /** The change itself, when the page holds it and no panel beside it does. */
+  diff?: string;
+}
+
+export interface Result {
+  end?: Item<"end">;
+  review?: Item<"review">;
+  files: ResultFile[];
+  errors: Item<"error">[];
+  /** What the executor said it left undone. */
+  warnings: string[];
+  models: string[];
+  seconds: number | null;
+  /** A review stage ran, whether or not it reached a verdict. */
+  reviewed: boolean;
+}
+
+function countDiff(diff: string): [number, number] {
+  let additions = 0;
+  let deletions = 0;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++")) additions++;
+    else if (line.startsWith("-") && !line.startsWith("---")) deletions++;
+  }
+  return [additions, deletions];
+}
+
+/**
+ * How the run ended, gathered from wherever it was said. The files come
+ * from the task's branch when it has one (`changes`), which knows what
+ * each file gained and lost; otherwise from what the executor reported.
+ */
+export function resultOf(timeline: Timeline, changes?: ChangedFile[]): Result {
+  const items = timeline.items;
+  let files: ResultFile[];
+  if (changes?.length) {
+    files = changes.map((file) => ({
+      path: file.path,
+      status: file.status,
+      additions: file.binary ? null : file.additions,
+      deletions: file.binary ? null : file.deletions,
+    }));
+  } else {
+    const byPath = new Map<string, ResultFile>();
+    for (const item of items) {
+      if (item.kind !== "files") continue;
+      for (const file of item.files) {
+        const [additions, deletions] = file.diff ? countDiff(file.diff) : [null, null];
+        // Written twice in one run: it is new if it was new the first time.
+        const before = byPath.get(file.path);
+        byPath.set(file.path, {
+          path: file.path,
+          status: before?.status === "added" || file.isNew ? "added" : "modified",
+          additions, deletions, diff: file.diff,
+        });
+      }
+    }
+    files = [...byPath.values()];
+  }
+  const agents = items.filter((item): item is AgentItem => item.kind === "agent");
+  return {
+    end: items.findLast((item): item is Item<"end"> => item.kind === "end"),
+    review: items.findLast((item): item is Item<"review"> => item.kind === "review"),
+    files,
+    errors: items.filter((item): item is Item<"error"> => item.kind === "error"),
+    warnings: items.flatMap((item) =>
+      item.kind === "status" && item.phase === "execute" && UNFINISHED.test(item.text) ? [item.text] : [],
+    ),
+    models: [...new Set(agents.map((agent) => agent.model).filter(Boolean))],
+    seconds: secondsBetween(timeline.startedAt, timeline.endedAt),
+    reviewed: agents.some((agent) => stageOf(agent.agent) === "review"),
+  };
 }

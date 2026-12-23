@@ -86,6 +86,75 @@ function Refusal({ error, task }: { error: unknown; task: Task }) {
 }
 
 /**
+ * What to do with a finished task's changes: merge them, keep the branch,
+ * or throw them away. Shown under the diff and on the task's result page.
+ */
+export function ReviewActions({ task }: { task: Task }) {
+  const { t } = useTranslation();
+  const accept = useStore((s) => s.accept);
+  const discard = useStore((s) => s.discard);
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [refusal, setRefusal] = useState<unknown>(null);
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await action();
+    } catch (e) {
+      setRefusal(e);
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  };
+
+  if (task.review !== "pending") return null;
+  return (
+    <div className="flex flex-col gap-2 text-small">
+      {refusal != null && <Refusal error={refusal} task={task} />}
+      {confirming ? (
+        <>
+          <p>{t("review.confirmDiscard")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="danger" disabled={busy} onClick={() => void run(() => discard(task.id))}>
+              <Trash2 size={13} aria-hidden />
+              {t("review.discardYes")}
+            </Button>
+            <Button disabled={busy} onClick={() => setConfirming(false)}>
+              {t("review.cancel")}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          {!task.base_branch && <p className="text-ink-soft">{t("review.detached")}</p>}
+          <div className="flex flex-wrap gap-2">
+            {task.base_branch && (
+              <Button variant="primary" disabled={busy} onClick={() => void run(() => accept(task.id, "merge"))}>
+                <GitMerge size={13} aria-hidden />
+                {t("review.merge", { branch: task.base_branch })}
+              </Button>
+            )}
+            <Button
+              variant={task.base_branch ? "quiet" : "primary"}
+              disabled={busy}
+              onClick={() => void run(() => accept(task.id, "keep"))}
+            >
+              {t("review.keep")}
+            </Button>
+            <Button variant="danger" disabled={busy} onClick={() => setConfirming(true)}>
+              {t("review.discard")}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
  * What an isolated task changed, and what to do about it. The changes live
  * on the task's own branch until the user accepts them here.
  */
@@ -93,13 +162,13 @@ export function ReviewPanel({ task, onClose }: { task: Task; onClose: () => void
   const { t } = useTranslation();
   const files = useStore((s) => s.changes[task.id]);
   const loadChanges = useStore((s) => s.loadChanges);
-  const accept = useStore((s) => s.accept);
-  const discard = useStore((s) => s.discard);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [refusal, setRefusal] = useState<unknown>(null);
+  const asked = useStore((s) => (s.pickedFile?.task === task.id ? s.pickedFile.path : null));
+  const [picked, setPicked] = useState<string | null>(asked);
   const [loadError, setLoadError] = useState("");
+  // The task page pointed at a file: show that one.
+  useEffect(() => {
+    if (asked) setPicked(asked);
+  }, [asked]);
 
   const active = isActive(task.status);
   const settled = task.review === "merged" || task.review === "kept" || task.review === "discarded";
@@ -121,19 +190,6 @@ export function ReviewPanel({ task, onClose }: { task: Task; onClose: () => void
       if (timer) clearInterval(timer);
     };
   }, [task.id, task.review, hasWorktree, active, settled, loadChanges]);
-
-  const run = async (action: () => Promise<void>) => {
-    setBusy(true);
-    setRefusal(null);
-    try {
-      await action();
-    } catch (e) {
-      setRefusal(e);
-    } finally {
-      setBusy(false);
-      setConfirming(false);
-    }
-  };
 
   const current = files?.find((f) => f.path === picked) ?? files?.[0];
   const additions = files?.reduce((n, f) => n + f.additions, 0) ?? 0;
@@ -227,48 +283,10 @@ export function ReviewPanel({ task, onClose }: { task: Task; onClose: () => void
           {files && files.length === 0 && <span className="flex-1" />}
 
           <footer className="flex shrink-0 flex-col gap-2 border-t border-line p-2.5 text-small empty:hidden">
-            {refusal != null && <Refusal error={refusal} task={task} />}
             {active ? (
               <p className="text-ink-soft">{t("review.whenDone")}</p>
-            ) : task.review !== "pending" ? null : confirming ? (
-              <>
-                <p>{t("review.confirmDiscard")}</p>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="danger" disabled={busy} onClick={() => void run(() => discard(task.id))}>
-                    <Trash2 size={13} aria-hidden />
-                    {t("review.discardYes")}
-                  </Button>
-                  <Button disabled={busy} onClick={() => setConfirming(false)}>
-                    {t("review.cancel")}
-                  </Button>
-                </div>
-              </>
             ) : (
-              <>
-                {!task.base_branch && <p className="text-ink-soft">{t("review.detached")}</p>}
-                <div className="flex flex-wrap gap-2">
-                  {task.base_branch && (
-                    <Button
-                      variant="primary"
-                      disabled={busy}
-                      onClick={() => void run(() => accept(task.id, "merge"))}
-                    >
-                      <GitMerge size={13} aria-hidden />
-                      {t("review.merge", { branch: task.base_branch })}
-                    </Button>
-                  )}
-                  <Button
-                    variant={task.base_branch ? "quiet" : "primary"}
-                    disabled={busy}
-                    onClick={() => void run(() => accept(task.id, "keep"))}
-                  >
-                    {t("review.keep")}
-                  </Button>
-                  <Button variant="danger" disabled={busy} onClick={() => setConfirming(true)}>
-                    {t("review.discard")}
-                  </Button>
-                </div>
-              </>
+              <ReviewActions task={task} />
             )}
           </footer>
         </>

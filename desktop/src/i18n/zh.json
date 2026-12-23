@@ -69,13 +69,9 @@
     "notIsolatedHint": "这个文件夹不是 git 仓库，任务直接写入其中，不能审改动。"
   },
   "question": {
-    "someone": "团队",
-    "yourAnswer": "你的回答"
+    "someone": "团队"
   },
   "files": {
-    "heading": "写入的文件",
-    "new": "新建",
-    "changed": "修改",
     "diff": "查看改动"
   },
   "end": {
@@ -213,11 +209,6 @@
       "kept": "改动保留在分支 {{branch}}。",
       "discarded": "改动已丢弃。"
     },
-    "note": {
-      "pending": "{{count}} 个文件等你审。",
-      "pending_other": "{{count}} 个文件等你审。",
-      "pendingHint": "它们还在任务自己的分支上，没有进入你的文件。在「改动」里查看。"
-    },
     "refused": {
       "conflict": "和 {{branch}} 上的改动冲突，没有合并。你的仓库保持原样。冲突的文件：",
       "dirty": "你有未提交的改动会被覆盖，没有合并。请先提交或收起这些文件：",
@@ -286,19 +277,22 @@
     "done": "完成",
     "failed": "出错",
     "runningBy": "{{agent}} 正在输出…",
-    "waiting": "等你回答",
-    "answered": "已回答",
-    "notAnswered": "没有回答",
     "rounds": "查看过程（{{count}} 轮）",
     "rounds_other": "查看过程（{{count}} 轮）",
     "fullText": "查看完整内容",
     "preparing": "正在准备…",
-    "and": "、"
+    "and": "、",
+    "notStarted": "这个阶段还没开始。"
   },
   "brief": {
     "want": "你要的",
     "kind": "类型",
-    "open": "还不确定"
+    "open": "还不确定",
+    "request": "你的请求",
+    "answerNow": "回答 {{count}} 个问题",
+    "answerNow_other": "回答 {{count}} 个问题",
+    "answered": "已回答 {{count}} 个问题",
+    "answered_other": "已回答 {{count}} 个问题"
   },
   "ask": {
     "count": "问题 {{n}} / {{total}}",
@@ -314,6 +308,39 @@
     "submit": "提交回答",
     "sending": "正在发送…",
     "needAnswer": "先选一个，或者点「让 agent 决定」。",
-    "needText": "先写下回答，或者点「让 agent 决定」。"
+    "needText": "先写下回答，或者点「让 agent 决定」。",
+    "title": "{{agent}} 想确认",
+    "answersTitle": "问过的问题和你的回答",
+    "later": "稍后再答",
+    "close": "关闭"
+  },
+  "verdict": {
+    "approved": "通过",
+    "needs_work": "需要修改",
+    "none": "没有结论"
+  },
+  "result": {
+    "running": "任务还在进行。结束后这里会说明做了什么。",
+    "wrote": "写了 {{count}} 个文件。",
+    "wrote_other": "写了 {{count}} 个文件。",
+    "noFiles": "任务已完成，没有写文件。",
+    "where": {
+      "pending": "{{count}} 个文件在任务自己的分支上，还没有进入你的文件。",
+      "pending_other": "{{count}} 个文件在任务自己的分支上，还没有进入你的文件。",
+      "direct": "文件已直接写入项目文件夹。"
+    },
+    "took": "用时",
+    "models": "模型",
+    "models_other": "模型",
+    "tokens": "用量（token）",
+    "files": "{{count}} 个文件",
+    "files_other": "{{count}} 个文件",
+    "openDiff": "在右侧查看这个文件的改动",
+    "needsWork": "评审认为还需要修改。",
+    "seeReview": "查看评审"
+  },
+  "span": {
+    "seconds": "{{n}} 秒",
+    "minutes": "{{m}} 分 {{s}} 秒"
   }
 }

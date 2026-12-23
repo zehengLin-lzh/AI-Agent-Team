@@ -65,6 +65,7 @@ TEXT = {
         "atlas": "1. `discount.py`: codes, validation, `apply`\n2. `checkout.py`: take an optional `code`\n3. Tests for a valid code, an unknown code and an expired one\n4. A line in the README",
         "kai": "Done. An expired or unknown code leaves the price as it was and the result says why, so the shop can tell the customer.\n\n- `discount.py` is new\n- `checkout.py` now returns the amount and a note\n- three new tests, all passing",
         "quinn": "Checked the three paths. Rounding happens once, after the discount, so a 15% code on 9.99 charges 8.49 and not 8.50. Ready for you to review.",
+        "summary": "Checkout now takes a discount code. An unknown or expired code leaves the price as it was, and the result says why.",
         "rounding_kai": "`subtotal` summed floats, so 0.1 + 0.2 came out as 0.30000000000000004. It now adds in cents and converts once at the end. Added a test with that exact case.",
         "tests_kai": "Writing the cases: an empty cart, a cart whose only line has quantity zero, and a missing `items` key.",
         "tests_more": "\n\nRunning them against the current code to see which already hold…",
@@ -81,6 +82,7 @@ TEXT = {
         "atlas": "1. `discount.py`：折扣码、校验、`apply`\n2. `checkout.py`：接收可选的 `code`\n3. 测试：有效的码、不存在的码、过期的码\n4. README 里加一行说明",
         "kai": "做完了。过期或不存在的折扣码不改变价格，结果里会写明原因，商店可以据此告诉顾客。\n\n- 新增 `discount.py`\n- `checkout.py` 现在返回金额和一条说明\n- 新增三个测试，全部通过",
         "quinn": "三条路径都检查过了。舍入只在打完折之后做一次，所以 9.99 用 15% 的码收 8.49，而不是 8.50。可以交给你审了。",
+        "summary": "结算现在支持折扣码。不存在或已过期的折扣码不改变价格，结果里会写明原因。",
         "rounding_kai": "`subtotal` 直接把浮点数相加，所以 0.1 + 0.2 得到 0.30000000000000004。现在按「分」累加，最后只转换一次。并为这个例子加了测试。",
         "tests_kai": "正在写用例：空购物车、唯一一行数量为零的购物车、以及缺少 `items` 的情况。",
         "tests_more": "\n\n先对现有代码跑一遍，看哪些已经成立…",
@@ -212,6 +214,7 @@ def build_pipeline(text: dict, speed: float):
             + "\nPass a discount code as `checkout(cart, code)`. An unknown or expired code\nleaves the price unchanged and the note says why.\n",
         })
         await say(emitter, "REV_QUINN", text["quinn"])
+        await emitter.emit("outcome", {"summary": text["summary"], "verdict": "approved"})
         await emitter.emit("complete", {"model": MODEL, "token_summary": {"total": 18452}})
 
     async def rounding(emitter, task) -> None:

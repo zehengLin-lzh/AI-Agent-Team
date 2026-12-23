@@ -22,6 +22,9 @@ export type TimelineItem =
       toolCalls: number;
       /** What the agent had written before it was asked to carry on. */
       base?: string;
+      /** When it began and last stopped writing, as the backend stamped them. */
+      startedAt?: string;
+      endedAt?: string;
     }
   | { kind: "status"; id: string; text: string; phase: string }
   | {
@@ -40,6 +43,12 @@ export type TimelineItem =
   | { kind: "review"; id: string; review: Review; files: number; branch: string; baseBranch: string }
   | { kind: "end"; id: string; status: TaskStatus; error?: string };
 
+/** How the review said the run ended. */
+export interface Outcome {
+  summary: string;
+  verdict: "approved" | "needs_work" | "";
+}
+
 export interface Timeline {
   items: TimelineItem[];
   /** Highest stored sequence number applied; stored events at or below it are skipped. */
@@ -48,6 +57,10 @@ export interface Timeline {
   /** The pipeline stages this run goes through, in order, when the backend said. */
   stages: string[];
   totalTokens: number | null;
+  outcome: Outcome | null;
+  /** When the first and the closing event of the run were recorded. */
+  startedAt: string | null;
+  endedAt: string | null;
   /** agent id → index of its card that is still streaming. */
   open: Record<string, number>;
   /** agent id → index of its most recent card. */
@@ -56,7 +69,10 @@ export interface Timeline {
 }
 
 export function emptyTimeline(): Timeline {
-  return { items: [], lastSeq: 0, status: null, stages: [], totalTokens: null, open: {}, latest: {}, counter: 0 };
+  return {
+    items: [], lastSeq: 0, status: null, stages: [], totalTokens: null, outcome: null,
+    startedAt: null, endedAt: null, open: {}, latest: {}, counter: 0,
+  };
 }
 
 type AgentItem = Extract<TimelineItem, { kind: "agent" }>;
@@ -78,6 +94,7 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     open: { ...prev.open },
     latest: { ...prev.latest },
     lastSeq: event.seq ?? prev.lastSeq,
+    startedAt: prev.startedAt ?? (event.seq != null && event.ts ? event.ts : null),
   };
   const data = event.data ?? {};
   const agent: string = data.agent ?? "";
@@ -95,7 +112,7 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     const index = push({
       kind: "agent", id: nextId(), agent,
       name: data.display_name || agent, color: data.color || "", model: data.model || "",
-      text: "", streaming: true, toolCalls: 0,
+      text: "", streaming: true, toolCalls: 0, startedAt: event.ts,
     });
     tl.open[agent] = index;
     tl.latest[agent] = index;
@@ -160,7 +177,7 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
 
     case "agent_done": {
       const index = tl.open[agent];
-      if (index !== undefined) patchAgent(index, { streaming: false });
+      if (index !== undefined) patchAgent(index, { streaming: false, endedAt: event.ts });
       delete tl.open[agent];
       break;
     }
@@ -277,6 +294,14 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
       if (typeof data.token_summary?.total === "number") tl.totalTokens = data.token_summary.total;
       break;
 
+    // The review's closing lines: what was done, and whether it passed.
+    case "outcome":
+      tl.outcome = {
+        summary: String(data.summary ?? ""),
+        verdict: data.verdict === "approved" || data.verdict === "needs_work" ? data.verdict : "",
+      };
+      break;
+
     case "task_status": {
       const status = data.status as TaskStatus;
       tl.status = status;
@@ -284,6 +309,7 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
         // Nothing can still be streaming once the task is over.
         for (const index of Object.values(tl.open)) patchAgent(index, { streaming: false });
         tl.open = {};
+        tl.endedAt = event.ts ?? null;
         push({ kind: "end", id: nextId(), status, error: data.error });
       }
       break;
