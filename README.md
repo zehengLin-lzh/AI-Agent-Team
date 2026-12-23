@@ -125,6 +125,8 @@ bin/mat-agent-desktop
 
 Opens the desktop app if you have built it; otherwise builds the browser version on first run (needs Node.js 20+), starts the backend and opens `http://localhost:8000/app/`. You can run several tasks at once, watch each agent write, answer its questions, switch model, and manage API keys in Settings. Chinese and English; light and dark follow the system.
 
+A task's page follows the work stage by stage: understanding, analysis, plan, build, review, result, with a row of steps across the top showing where it is. Each stage is one section with what it concluded; the turns that led there are folded underneath. When the team needs a decision it asks once, as choices: pick one, pick several, write your own, or leave it to the agents.
+
 When the project folder is a git repository, each task works on its own branch in its own worktree, so your files are untouched until you say so. The Changes panel on the right shows what the task changed; from there you accept (merge into the branch you were on), keep the branch for later, or discard. Changes you have not committed are not seen by the task. A folder that is not a git repository is written to directly and has no review step. ⌘K jumps to a task by name.
 
 The window is laid out like an editor. The bar along the top is the git status of what you are looking at: the project, the branch the task started from and the task's own branch, how many files the task has changed with lines added and removed (click it to open Changes), and your own checkout, either clean or with its count of uncommitted files. The strip of icons at the far left shows and hides the task list and the Changes panel; the task list, the conversation and Changes can each be dragged wider or narrower. Text is small by default; Settings has three text sizes.
@@ -420,7 +422,7 @@ Agents can write only inside the task's folder: a path that climbs out of it is 
 | GET | `/tasks/{id}` | One task |
 | GET | `/tasks/{id}/events?after=N` | Stored events after sequence `N` |
 | WS | `/tasks/{id}/stream?after=N` | Replay, then live events until the task ends |
-| POST | `/tasks/{id}/reply` | Answer an agent's question: `{content}` |
+| POST | `/tasks/{id}/reply` | Answer an agent's question: `{content}`, optionally with `answers: [{question, answer}]` |
 | POST | `/tasks/{id}/cancel` | Cancel |
 | GET | `/tasks/{id}/changes` | Files an isolated task changed, with diffs |
 | GET | `/tasks/{id}/change-stats` | Just the totals: `{files, additions, deletions}` |
@@ -436,6 +438,8 @@ curl -X POST localhost:8000/tasks -H 'Content-Type: application/json' \
 - **Statuses**: `queued`, `running`, `waiting_for_user`, `completed`, `failed`, `cancelled`, `interrupted`.
 - **Resuming**: every stored event has an increasing `seq`. Reconnect with `?after=<last seq you saw>`. Live-only events (`token`, `agent_partial`) have `seq: null`.
 - **Replying over the stream**: send `{"type": "reply", "content": "..."}` on the WebSocket.
+- **Questions**: a `waiting_for_user` event has the whole ask as text in `question` and, question by question, in `questions`: `[{id, text, multi, options}]` (no options means a typed answer). A client that shows them one by one can send `answers: [{question, answer}]` with its reply; `content` is still required and is what the agents read. Understanding and planning are the only stages that ask, each at most once.
+- **Stages**: a `stages` event lists the stages this run goes through, in order (`orchestrator`, `thinker`, `planner`, `executor`, `reviewer`), so a client can show progress.
 - **Isolation**: a task that writes into a git repository with at least one commit gets a branch (`task/<title>-<id>`) and a worktree under `data/worktrees/` (`AGENT_TEAM_WORKTREES_DIR`), cut from `HEAD`. When it ends with changes its `review` is `pending` until you accept or discard. A merge that would conflict or overwrite uncommitted changes is refused with 409 `{code, message, files}` and leaves the repository as it was.
 - **Concurrency**: `AGENT_TEAM_MAX_CONCURRENT_TASKS` (default 2). Isolated tasks can share a repository; two tasks cannot write into the same non-git `execution_path` at once (HTTP 409).
 - **Where files are written**: API keys (`.env`), `mcp.json`, `data/`, `plans/` and learned skills live in the checkout. Set `AGENT_TEAM_DATA_HOME` to keep them somewhere else; the packaged desktop app does.

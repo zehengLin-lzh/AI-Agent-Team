@@ -85,6 +85,31 @@ class TestHttp:
             f"/tasks/{task['id']}/reply", json={"content": "again"}
         ).status_code == 409
 
+    def test_reply_keeps_the_answers_question_by_question(self, client):
+        answers = [{"question": "Proceed?", "answer": "Yes"}]
+        task = client.post("/tasks", json={"prompt": "ask me"}).json()
+        _wait_status(client, task["id"], "waiting_for_user")
+        res = client.post(f"/tasks/{task['id']}/reply", json={"content": "Yes", "answers": answers})
+        assert res.status_code == 200
+        _wait_status(client, task["id"], "completed")
+        events = client.get(f"/tasks/{task['id']}/events").json()["events"]
+        assert [e["data"] for e in events if e["type"] == "user_reply"] == [
+            {"content": "Yes", "answers": answers},
+        ]
+
+        # The same over the stream; anything that is not an answer is dropped.
+        task = client.post("/tasks", json={"prompt": "ask me again"}).json()
+        _wait_status(client, task["id"], "waiting_for_user")
+        with client.websocket_connect(f"/tasks/{task['id']}/stream") as ws:
+            ws.send_json({"type": "reply", "content": "Yes", "answers": answers + ["junk", {"answer": 3}]})
+            while True:
+                event = ws.receive_json()
+                if event["type"] == "user_reply":
+                    break
+        assert event["data"] == {
+            "content": "Yes", "answers": answers + [{"question": "", "answer": "3"}],
+        }
+
     def test_cancel(self, client):
         task = client.post("/tasks", json={"prompt": "ask me"}).json()
         _wait_status(client, task["id"], "waiting_for_user")

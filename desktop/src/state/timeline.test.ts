@@ -97,6 +97,47 @@ describe("timeline", () => {
     expect(agents(tl.items).map((a) => a.text)).toEqual(["first", "second"]);
   });
 
+  it("keeps an executor that carries on in the block it began", () => {
+    seq = 0;
+    const first = "--- FILE: a.md ---\nA\n--- END FILE ---\n\nNext: b.md\n";
+    const more = "--- FILE: b.md ---\nB\n--- END FILE ---";
+    const writing = applyEvents(emptyTimeline(), [
+      stored("agent_start", { agent: "EXEC_KAI", display_name: "Kai" }),
+      stored("agent_text", { agent: "EXEC_KAI", content: first }),
+      stored("agent_done", { agent: "EXEC_KAI" }),
+      stored("agent_continues", { agent: "EXEC_KAI", resumes: false, next: "b.md" }),
+      stored("agent_start", { agent: "EXEC_KAI", display_name: "Kai" }),
+      live("token", { agent: "EXEC_KAI", content: "--- FILE: b.md" }),
+    ]);
+    expect(agents(writing.items)).toEqual([
+      expect.objectContaining({ streaming: true, text: `${first.trimEnd()}\n\n--- FILE: b.md` }),
+    ]);
+
+    const done = applyEvents(writing, [
+      stored("agent_text", { agent: "EXEC_KAI", content: more }),
+      stored("agent_done", { agent: "EXEC_KAI" }),
+      stored("agent_whole", { agent: "EXEC_KAI", content: "the whole answer, as the backend joined it" }),
+    ]);
+    expect(agents(done.items)).toEqual([
+      expect.objectContaining({ streaming: false, text: "the whole answer, as the backend joined it" }),
+    ]);
+  });
+
+  it("resumes a file that was cut off at the very character, also for a client joining midway", () => {
+    seq = 0;
+    const half = "--- FILE: a.md ---\nHel";
+    const tl = applyEvents(emptyTimeline(), [
+      stored("agent_start", { agent: "EXEC_KAI" }),
+      stored("agent_text", { agent: "EXEC_KAI", content: half }),
+      stored("agent_done", { agent: "EXEC_KAI" }),
+      stored("agent_continues", { agent: "EXEC_KAI", resumes: true, next: "a.md" }),
+      stored("agent_start", { agent: "EXEC_KAI" }),
+      live("agent_partial", { agent: "EXEC_KAI", content: "lo wor" }),
+      live("token", { agent: "EXEC_KAI", content: "ld" }),
+    ]);
+    expect(agents(tl.items)).toEqual([expect.objectContaining({ text: `${half}lo world`, streaming: true })]);
+  });
+
   it("applies each stored event once, even when a replay overlaps", () => {
     seq = 0;
     const events = [
@@ -136,6 +177,25 @@ describe("timeline", () => {
     expect(tl.items[0]).toMatchObject({ kind: "question", answer: "yes" });
   });
 
+  it("keeps an ask question by question, with the answers the reply carries", () => {
+    seq = 0;
+    let tl = applyEvents(emptyTimeline(), [
+      stored("stages", { stages: ["orchestrator", "planner"] }),
+      stored("waiting_for_user", {
+        agent: "ORCH_IVOR", question: "1. Time?",
+        questions: [{ id: "q1", text: "Time?", multi: false, options: ["Full", "Part"] }, { text: "" }],
+      }),
+    ]);
+    expect(tl.stages).toEqual(["orchestrator", "planner"]);
+    expect(tl.items[0]).toMatchObject({
+      kind: "question",
+      questions: [{ id: "q1", text: "Time?", multi: false, options: ["Full", "Part"] }],
+    });
+
+    tl = applyEvent(tl, stored("user_reply", { content: "Part", answers: [{ question: "Time?", answer: "Part" }] }));
+    expect(tl.items[0]).toMatchObject({ answer: "Part", answers: [{ question: "Time?", answer: "Part" }] });
+  });
+
   it("normalises both shapes of file_changes", () => {
     seq = 0;
     const tl = applyEvents(emptyTimeline(), [
@@ -149,6 +209,23 @@ describe("timeline", () => {
     expect(files).toHaveLength(2);
     expect(files[0]).toMatchObject({ baseDir: "/proj", files: [{ path: "a.py", isNew: true, diff: "+x" }] });
     expect(files[1]).toMatchObject({ files: [{ path: "b.py", isNew: false }, { path: "c.py", isNew: false }] });
+  });
+
+  it("gives written files from the project's folder, not from the disk's root", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("file_changes", {
+        base_dir: "/home/me/proj/",
+        changes: [
+          { path: "/home/me/proj/plan/week1.md", is_new: true },
+          { path: "/home/me/project-two/x.md" },      // a folder that only starts the same
+          "/home/me/proj/notes.md",
+        ],
+      }),
+    ]);
+    expect(tl.items[0]).toMatchObject({
+      files: [{ path: "plan/week1.md" }, { path: "/home/me/project-two/x.md" }, { path: "notes.md" }],
+    });
   });
 
   it("ends the timeline and stops any streaming card on a final status", () => {

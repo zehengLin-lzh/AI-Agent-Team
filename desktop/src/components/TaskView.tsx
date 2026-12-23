@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
 import { emptyTimeline } from "../state/timeline";
 import { isActive } from "../types";
-import { ReplyBar } from "./ReplyBar";
 import { Timeline } from "./Timeline";
 import { Button, StatusLabel, errorMessage } from "./ui";
 
@@ -38,12 +37,6 @@ export function TaskView({ taskId }: { taskId: string }) {
   // The stream is the freshest source of status; the polled list fills in before it connects.
   const status = timeline.status ?? task?.status;
   const active = status ? isActive(status) : false;
-
-  const question = timeline.items.findLast((i) => i.kind === "question" && i.answer === undefined);
-  const asker =
-    question?.kind === "question"
-      ? timeline.items.findLast((i) => i.kind === "agent" && i.agent === question.agent)
-      : undefined;
 
   const onCancel = async () => {
     setCancelling(true);
@@ -111,19 +104,12 @@ export function TaskView({ taskId }: { taskId: string }) {
         className="min-h-0 flex-1 overflow-y-auto"
       >
         <div className={`${COLUMN} selectable py-5`}>
-          <Timeline items={timeline.items} waiting={status === "waiting_for_user"} />
-        </div>
-      </div>
-
-      {status === "waiting_for_user" && (
-        <div className={`${COLUMN} shrink-0 pb-4`}>
-          <ReplyBar
-            key={question?.id}
-            asker={asker?.kind === "agent" ? asker.name : undefined}
-            onReply={(text) => reply(taskId, text)}
+          <Timeline
+            timeline={timeline.status ? timeline : { ...timeline, status: status ?? null }}
+            onReply={(content, answers) => reply(taskId, content, answers)}
           />
         </div>
-      )}
+      </div>
     </div>
   );
 }

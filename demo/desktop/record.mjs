@@ -189,14 +189,13 @@ try {
   await sleep(700);
   await click(`document.querySelector('main form button[type="submit"]')`, "the start button");
 
-  // The team works until one of them needs a decision.
-  const replyBox = `document.querySelector('main input[placeholder^="Answer"]')`;
-  await until(replyBox, "the question");
+  // The team works until one of them needs a decision: pick an answer and send it.
+  const answer = byText("main form button", "full price");
+  await until(answer, "the question");
   await sleep(2600);
-  await clickField(replyBox, "the reply box");
-  await type("Charge full price and say the code was not applied", 30);
-  await sleep(600);
-  await click(`(${replyBox}).form.querySelector('button[type="submit"]')`, "the send button");
+  await click(answer, "the answer");
+  await sleep(900);
+  await click(`(${answer}).closest("form").querySelector('button[type="submit"]')`, "the send button");
 
   // It finishes; the changes are waiting on the task's own branch.
   const merge = byText("section footer button", "main");

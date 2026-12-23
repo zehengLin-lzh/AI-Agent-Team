@@ -34,13 +34,14 @@ class FakeSocket {
 
 const ev = (seq: number | null, type: string, data: Record<string, unknown> = {}): TaskEvent => ({ seq, type, data });
 
-function follow(token = "", after = 0) {
+function follow(token = "", after = 0, finished = false) {
   const events: TaskEvent[] = [];
   const states: StreamState[] = [];
   const stream = new TaskStream({
     backend: { url: "http://localhost:8000", token },
     taskId: "abc",
     after,
+    finished,
     onEvent: (e) => events.push(e),
     onState: (s) => states.push(s),
     retryDelay: 100,
@@ -140,6 +141,21 @@ describe("TaskStream", () => {
     vi.advanceTimersByTime(10_000);
     expect(FakeSocket.instances).toHaveLength(1);
     expect(states.at(-1)).toBe(state);
+  });
+
+  it("following a task that is already over: the server closing is the end, not a drop", () => {
+    // Opening a finished task again asks for what came after its last event.
+    // The server has nothing more (or a late review note) and closes.
+    const { events, states } = follow("", 75, true);
+    const socket = FakeSocket.instances[0];
+    socket.open();
+    socket.push(ev(76, "task_review", { review: "merged" }));
+    socket.drop(1000);
+
+    expect(events.map((e) => e.seq)).toEqual([76]);
+    expect(states).toEqual(["connecting", "live", "ended"]);
+    vi.advanceTimersByTime(10_000);
+    expect(FakeSocket.instances).toHaveLength(1);       // no reconnect loop
   });
 
   it("close() stops following and cancels a pending reconnect", () => {

@@ -3,7 +3,9 @@ import { ApiClient, ApiError, OfflineError, type NewTask } from "../api/client";
 import { TaskStream, type StreamState } from "../api/stream";
 import { backendProgress, isDesktopApp, resolveBackend, restartBackend, saveBackend } from "../platform";
 import { announce } from "./announce";
-import type { Backend, ChangedFile, Meta, ModelInfo, SetupStatus, StartupProgress, Task } from "../types";
+import type {
+  Backend, ChangedFile, Meta, ModelInfo, ReplyAnswer, SetupStatus, StartupProgress, Task,
+} from "../types";
 import { isActive } from "../types";
 import { applyEvent, applyEvents, emptyTimeline, type Timeline } from "./timeline";
 
@@ -96,7 +98,7 @@ interface State {
   accept: (id: string, mode: "merge" | "keep") => Promise<void>;
   discard: (id: string) => Promise<void>;
   createTask: (task: NewTask) => Promise<void>;
-  reply: (id: string, content: string) => Promise<void>;
+  reply: (id: string, content: string, answers?: ReplyAnswer[]) => Promise<void>;
   cancel: (id: string) => Promise<void>;
 }
 
@@ -123,6 +125,7 @@ export const useStore = create<State>((set, get) => {
       backend,
       taskId: id,
       after: timeline.lastSeq,
+      finished: timeline.status !== null && !isActive(timeline.status),
       onEvent: (event) =>
         set((s) => ({
           timelines: { ...s.timelines, [id]: applyEvent(s.timelines[id] ?? emptyTimeline(), event) },
@@ -344,8 +347,8 @@ export const useStore = create<State>((set, get) => {
       get().select(created.id);
     },
 
-    reply: async (id, content) => {
-      await get().api!.reply(id, content);
+    reply: async (id, content, answers) => {
+      await get().api!.reply(id, content, answers);
       await get().refresh();
     },
 

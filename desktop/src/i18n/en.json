@@ -69,20 +69,14 @@
     "notIsolatedHint": "This folder is not a git repository, so the task writes straight into it and there is nothing to review."
   },
   "question": {
-    "asks": "{{agent}} asks",
     "someone": "The team",
-    "send": "Send answer",
-    "sending": "Sending…",
-    "yourAnswer": "Your answer",
-    "replyTo": "Answer {{agent}}",
-    "answerBelow": "Type your answer below."
+    "yourAnswer": "Your answer"
   },
   "files": {
     "heading": "Files written",
     "new": "New",
     "changed": "Changed",
-    "diff": "Show changes",
-    "in": "in {{dir}}"
+    "diff": "Show changes"
   },
   "end": {
     "completed": "Task finished.",
@@ -267,5 +261,60 @@
     "tasks": "Task list",
     "changes": "Changes",
     "noChanges": "This task has no changes to review"
+  },
+  "stage": {
+    "understand": "Understanding the request",
+    "ask": "Needs your answer",
+    "analyze": "Analysis",
+    "plan": "Plan",
+    "build": "Build",
+    "review": "Review",
+    "result": "Result",
+    "other": "Other"
+  },
+  "step": {
+    "understand": "Understand",
+    "ask": "Ask",
+    "analyze": "Analyse",
+    "plan": "Plan",
+    "build": "Build",
+    "review": "Review",
+    "result": "Result",
+    "other": "Other"
+  },
+  "section": {
+    "progress": "Task progress",
+    "done": "Done",
+    "failed": "Failed",
+    "runningBy": "{{agent}} is writing…",
+    "waiting": "Waiting for you",
+    "answered": "Answered",
+    "notAnswered": "Not answered",
+    "rounds": "Show how it got here ({{count}} turn)",
+    "rounds_other": "Show how it got here ({{count}} turns)",
+    "fullText": "Show the full text",
+    "preparing": "Getting ready…",
+    "and": ", "
+  },
+  "brief": {
+    "want": "You want",
+    "kind": "Kind of work",
+    "open": "Still open"
+  },
+  "ask": {
+    "count": "Question {{n}} of {{total}}",
+    "pickOne": "Pick one",
+    "pickAny": "Pick any that apply",
+    "write": "Write your answer",
+    "other": "Something else",
+    "otherLabel": "Your own answer",
+    "skip": "Let the agents decide",
+    "skipped": "No preference, you decide",
+    "prev": "Back",
+    "next": "Next",
+    "submit": "Send answers",
+    "sending": "Sending…",
+    "needAnswer": "Pick an answer, or choose “Let the agents decide”.",
+    "needText": "Write an answer, or choose “Let the agents decide”."
   }
 }

@@ -6,6 +6,29 @@
 
 ### Added
 
+- **Questions are now choices, asked once.** An agent that needs a
+  decision ends its answer with a `---QUESTIONS---` block: up to four
+  questions, each single choice, multiple choice or a typed answer. The
+  desktop app shows them one at a time with the agent's options, an
+  option to write something else, and "Let the agents decide". The
+  `waiting_for_user` event carries them as `questions` beside the plain
+  text `question`, which the command line and Telegram keep using; a
+  reply can carry `answers` (`{question, answer}` each), stored on the
+  `user_reply` event. Only the stages that settle what to build
+  (understanding and planning) may ask, each once, and two agents of
+  one stage that both ask produce one ask. The old `WAITING_FOR_USER:`
+  line is still read, as one typed question.
+- **The task page is laid out by stage, not by agent turn.** A row of
+  steps across the top (Understand, Ask, Analyse, Plan, Build, Review,
+  Result) shows where the run is; the backend sends the list as a new
+  `stages` event. Below it each stage is one numbered section showing
+  what it concluded, with every turn that led there one click away. The
+  first section gives what the team understood as three rows (what you
+  want, the kind of work, what is still open) instead of the agent's
+  labelled text. Text meant for the pipeline is no longer shown: the
+  agent's own name repeated on top, routing lines, the question block,
+  and status lines such as the task graph size.
+
 - **Agents now see the project's existing files.** A task with a folder
   reads it once at the start and gives every agent the file listing, the
   full text of the files most relevant to the request (about 8,000
@@ -221,6 +244,50 @@
   change in behaviour.
 
 ### Fixed
+
+- **An executor that stops short is asked to carry on.** Smaller models
+  often end their turn after `Next: some/file`, run into their output
+  limit in the middle of a file, or say they created a file they never
+  output; the task then finished with files missing. The executor is
+  now shown its own unfinished answer and asked for the rest, up to six
+  times, and stops as soon as asking brings nothing new. A file cut off
+  mid-line is resumed where it stopped, and a line the model starts
+  again is not written twice. Files the request names by path, and the
+  project does not have yet, are asked for once when the answer leaves
+  them out. On the task page the executor keeps writing in the block it
+  began; when files are still missing in the end, the page says which.
+- **Tasks that are not code now write their files.** Only the coding
+  domain turned the executor's `--- FILE: … --- END FILE ---` blocks
+  into files; a general, writing, research or data task that produced a
+  set of documents finished with nothing on disk. Every domain now
+  writes the files its executor hands over. Outside coding only the
+  explicit blocks count, so an example shown inside a document is not
+  written as a file.
+- **A plan's prose is no longer mistaken for paths.** Any two words
+  joined by a slash after a space ("80/20", "weekly/monthly") were
+  created as folders in the project. A path is now taken only from a
+  `Step N: … → path →` line or a drawn file tree, has to be a file with
+  an extension or a folder written with its closing slash, and is never
+  created outside the task's folder.
+- **The task page shows a written file as its name over its content**,
+  set as code, instead of running the file's text into the agent's
+  answer. Files in the result list are given from the project's folder
+  rather than as full disk paths.
+- **Your answer to an agent's question now reaches the agents.** It was
+  appended to a record the model never saw, so the next agent asked the
+  same thing again. The answers are now put in front of every agent that
+  runs afterwards, with a note that they are settled.
+- **Discussion rounds are given what the others wrote.** An agent told
+  to "review all perspectives below" got none, and asked the user to
+  send its colleagues' analyses.
+- **The first agent no longer reports the app's mode as the kind of
+  work.** A request for a business plan was labelled "Mode: Coding". It
+  now names what the request actually needs.
+- **A finished task no longer says "Connection lost. Reconnecting…".**
+  Opening a finished task a second time started a live connection that
+  the backend closed at once, and the app retried forever.
+- **The question now names who asked.** The reply box said "Answer
+  Lumusi" when Ivor had asked.
 
 - **Agents could write outside the task's folder.** A file path with
   `..` in an agent's output was followed. Such paths are now skipped, in

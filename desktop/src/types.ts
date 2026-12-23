@@ -13,9 +13,24 @@ export function isActive(status: TaskStatus): boolean {
   return ACTIVE_STATUSES.includes(status);
 }
 
+/** One question an agent puts to the user. No options means a typed answer. */
+export interface AskedQuestion {
+  id: string;
+  text: string;
+  multi: boolean;
+  options: string[];
+}
+
+/** One answered question, as the user's reply carries it. */
+export interface ReplyAnswer {
+  question: string;
+  answer: string;
+}
+
 export interface PendingQuestion {
   question?: string;
   agent?: string;
+  questions?: AskedQuestion[];
 }
 
 export interface Task {

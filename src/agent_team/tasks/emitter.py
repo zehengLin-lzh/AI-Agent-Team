@@ -88,11 +88,14 @@ class TaskEmitter:
             payload["error"] = error
         self.record(EVT_TASK_STATUS, payload)
 
-    def submit_reply(self, content: str) -> None:
+    def submit_reply(self, content: str, answers: list[dict] | None = None) -> None:
         if not self.waiting:
             raise TaskConflictError("Task is not waiting for a reply")
         self.waiting = False
-        self.record(EVT_USER_REPLY, {"content": content})
+        event = {"content": content}
+        if answers:
+            event["answers"] = answers
+        self.record(EVT_USER_REPLY, event)
         self.set_status(TaskStatus.RUNNING)
         self._replies.put_nowait({"content": content})
 

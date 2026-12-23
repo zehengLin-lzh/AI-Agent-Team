@@ -11,6 +11,12 @@ export interface TaskStreamOptions {
   taskId: string;
   /** Resume after this sequence number (0 = from the beginning). */
   after?: number;
+  /**
+   * The task is already over as far as the caller has seen. The stream then
+   * only collects what was recorded since, and its closing is the end, not a
+   * dropped connection to retry.
+   */
+  finished?: boolean;
   onEvent: (event: TaskEvent) => void;
   onState?: (state: StreamState) => void;
   /** First retry delay in ms; doubles up to `maxRetryDelay`. */
@@ -31,10 +37,11 @@ export class TaskStream {
   private delay: number;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
-  private finished = false;
+  private finished: boolean;
 
   constructor(private opts: TaskStreamOptions) {
     this.lastSeq = opts.after ?? 0;
+    this.finished = opts.finished ?? false;
     this.delay = opts.retryDelay ?? 500;
   }
 

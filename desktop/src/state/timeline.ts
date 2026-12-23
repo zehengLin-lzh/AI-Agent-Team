@@ -1,4 +1,4 @@
-import type { Review, TaskEvent, TaskStatus } from "../types";
+import type { AskedQuestion, ReplyAnswer, Review, TaskEvent, TaskStatus } from "../types";
 import { isActive } from "../types";
 
 export interface FileChange {
@@ -20,9 +20,21 @@ export type TimelineItem =
       streaming: boolean;
       error?: string;
       toolCalls: number;
+      /** What the agent had written before it was asked to carry on. */
+      base?: string;
     }
   | { kind: "status"; id: string; text: string; phase: string }
-  | { kind: "question"; id: string; agent: string; question: string; answer?: string }
+  | {
+      kind: "question";
+      id: string;
+      agent: string;
+      /** The whole ask as plain text. */
+      question: string;
+      /** The same ask one question at a time; empty for an agent that asked in prose. */
+      questions: AskedQuestion[];
+      answer?: string;
+      answers?: ReplyAnswer[];
+    }
   | { kind: "files"; id: string; files: FileChange[]; baseDir?: string }
   | { kind: "error"; id: string; text: string }
   | { kind: "review"; id: string; review: Review; files: number; branch: string; baseBranch: string }
@@ -33,6 +45,8 @@ export interface Timeline {
   /** Highest stored sequence number applied; stored events at or below it are skipped. */
   lastSeq: number;
   status: TaskStatus | null;
+  /** The pipeline stages this run goes through, in order, when the backend said. */
+  stages: string[];
   totalTokens: number | null;
   /** agent id → index of its card that is still streaming. */
   open: Record<string, number>;
@@ -42,7 +56,7 @@ export interface Timeline {
 }
 
 export function emptyTimeline(): Timeline {
-  return { items: [], lastSeq: 0, status: null, totalTokens: null, open: {}, latest: {}, counter: 0 };
+  return { items: [], lastSeq: 0, status: null, stages: [], totalTokens: null, open: {}, latest: {}, counter: 0 };
 }
 
 type AgentItem = Extract<TimelineItem, { kind: "agent" }>;
@@ -93,10 +107,14 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
       push({ kind: "user", id: nextId(), text: String(data.content ?? "") });
       break;
 
-    case "agent_start":
+    case "agent_start": {
+      // Carrying on: the block is already open, and keeps what it holds.
+      const continued = tl.open[agent];
+      if (continued !== undefined && (tl.items[continued] as AgentItem).base !== undefined) break;
       delete tl.open[agent];
       openCard();
       break;
+    }
 
     case "token": {
       const index = openCard();
@@ -106,14 +124,37 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
 
     // Sent once to a client that joins while an agent is mid-sentence: the
     // text so far. Tokens that follow continue from it.
-    case "agent_partial":
-      patchAgent(openCard(), { text: String(data.content ?? "") });
+    case "agent_partial": {
+      const index = openCard();
+      patchAgent(index, { text: ((tl.items[index] as AgentItem).base ?? "") + String(data.content ?? "") });
       break;
+    }
 
     // The agent's complete streamed text, stored when it finishes.
     case "agent_text": {
       const index = tl.open[agent] ?? tl.latest[agent];
-      if (index !== undefined) patchAgent(index, { text: String(data.content ?? "") });
+      if (index !== undefined) {
+        patchAgent(index, { text: ((tl.items[index] as AgentItem).base ?? "") + String(data.content ?? "") });
+      }
+      break;
+    }
+
+    // An executor that stopped short is asked to carry on. What it writes
+    // next belongs to the answer it already began, not to a new turn.
+    case "agent_continues": {
+      const index = tl.latest[agent];
+      if (index === undefined) break;
+      const written = (tl.items[index] as AgentItem).text;
+      const base = data.resumes ? written : `${written.replace(/\s+$/, "")}\n\n`;
+      patchAgent(index, { base, text: base, streaming: true });
+      tl.open[agent] = index;
+      break;
+    }
+
+    // The answer with its continuation, joined as the backend joined it.
+    case "agent_whole": {
+      const index = tl.latest[agent];
+      if (index !== undefined) patchAgent(index, { text: String(data.content ?? ""), base: undefined });
       break;
     }
 
@@ -164,18 +205,41 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
       }
       break;
 
-    case "waiting_for_user":
+    case "stages":
+      if (Array.isArray(data.stages)) tl.stages = data.stages.map(String);
+      break;
+
+    case "waiting_for_user": {
+      const asked: unknown[] = Array.isArray(data.questions) ? data.questions : [];
       push({
         kind: "question", id: nextId(), agent,
         question: String(data.question ?? ""),
+        questions: asked.map((entry, i): AskedQuestion => {
+          const q = entry as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+          return {
+            id: String(q.id ?? `q${i + 1}`),
+            text: String(q.text ?? ""),
+            multi: Boolean(q.multi),
+            options: Array.isArray(q.options) ? q.options.map(String) : [],
+          };
+        }).filter((q) => q.text),
       });
       break;
+    }
 
     case "user_reply":
       for (let i = tl.items.length - 1; i >= 0; i--) {
         const item = tl.items[i];
         if (item.kind === "question" && item.answer === undefined) {
-          tl.items[i] = { ...item, answer: String(data.content ?? "") };
+          const answers: unknown[] = Array.isArray(data.answers) ? data.answers : [];
+          tl.items[i] = {
+            ...item,
+            answer: String(data.content ?? ""),
+            answers: answers.map((entry): ReplyAnswer => {
+              const a = entry as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+              return { question: String(a.question ?? ""), answer: String(a.answer ?? "") };
+            }),
+          };
           break;
         }
       }
@@ -184,11 +248,15 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     case "file_changes": {
       const raw: unknown[] = Array.isArray(data.files) ? data.files
         : Array.isArray(data.changes) ? data.changes : [];
+      const baseDir = typeof data.base_dir === "string" ? data.base_dir.replace(/\/+$/, "") : "";
+      // Inside the project a path is given from its folder, not from the disk's root.
+      const inProject = (path: string) =>
+        baseDir && path.startsWith(`${baseDir}/`) ? path.slice(baseDir.length + 1) : path;
       const files = raw.map((entry): FileChange => {
-        if (typeof entry === "string") return { path: entry, isNew: false };
+        if (typeof entry === "string") return { path: inProject(entry), isNew: false };
         const f = entry as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
         return {
-          path: String(f.path ?? f.file ?? f.name ?? ""),
+          path: inProject(String(f.path ?? f.file ?? f.name ?? "")),
           isNew: Boolean(f.is_new ?? f.new ?? f.created),
           diff: typeof f.diff === "string" && f.diff ? f.diff : undefined,
         };
