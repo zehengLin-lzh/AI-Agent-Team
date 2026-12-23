@@ -39,7 +39,8 @@ export type TimelineItem =
       answers?: ReplyAnswer[];
     }
   | { kind: "files"; id: string; files: FileChange[]; baseDir?: string }
-  | { kind: "error"; id: string; text: string }
+  // `agent`: whose turn it was, when the turn never opened on the page (a source that failed before it wrote).
+  | { kind: "error"; id: string; text: string; agent?: string }
   | {
       kind: "review"; id: string; review: Review; files: number; branch: string; baseBranch: string;
       /** What was put up for review: each file and its line counts, without the diffs. */
@@ -235,7 +236,7 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
       const text = String(data.content ?? data.message ?? "Error");
       const index = agent ? (tl.open[agent] ?? tl.latest[agent]) : undefined;
       if (index !== undefined) patchAgent(index, { error: text });
-      else push({ kind: "error", id: nextId(), text });
+      else push({ kind: "error", id: nextId(), text, ...(agent ? { agent } : {}) });
       break;
     }
 

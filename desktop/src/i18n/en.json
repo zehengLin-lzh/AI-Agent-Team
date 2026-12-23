@@ -326,6 +326,8 @@
     "wrote_other": "Wrote {{count}} files.",
     "noFiles": "No files were written.",
     "planReady": "The plan is written. No files were changed.",
+    "answerReady": "The answer is written. No files were changed.",
+    "answer": "Answer",
     "where": {
       "pending": "{{count}} file is on the task's own branch, not yet in your files.",
       "pending_other": "{{count}} files are on the task's own branch, not yet in your files.",
@@ -338,6 +340,7 @@
     "files": "{{count}} file",
     "files_other": "{{count}} files",
     "openDiff": "Show this file's changes on the right",
+    "stumbled": "{{names}} hit an error along the way; the task still finished.",
     "needsWork": "The review says this still needs work.",
     "seeReview": "See the review"
   },

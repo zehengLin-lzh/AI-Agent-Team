@@ -120,6 +120,14 @@ class TestHttp:
 
     def test_errors(self, client, tmp_path):
         assert client.post("/tasks", json={"prompt": "   "}).status_code == 422
+        # A folder that is not there, or a file given as the folder: refused, nothing queued.
+        before = len(client.get("/tasks").json())
+        missing = client.post("/tasks", json={"prompt": "x", "execution_path": str(tmp_path / "missing")})
+        assert (missing.status_code, missing.json()["detail"].split(":")[0]) == (422, "Folder not found")
+        (tmp_path / "a.txt").write_text("a")
+        a_file = client.post("/tasks", json={"prompt": "x", "execution_path": str(tmp_path / "a.txt")})
+        assert (a_file.status_code, a_file.json()["detail"].split(":")[0]) == (422, "Not a folder")
+        assert len(client.get("/tasks").json()) == before
         assert client.get("/tasks/nope").status_code == 404
         assert client.get("/tasks/nope/events").status_code == 404
         assert client.post("/tasks/nope/reply", json={"content": "x"}).status_code == 404

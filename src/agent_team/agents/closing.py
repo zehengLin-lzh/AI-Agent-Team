@@ -23,6 +23,26 @@ The files the executor wrote out are saved into the project by the system once
 this review is over. Judge their content; do not report them as missing from
 the folder, unsaved or unconfirmed on disk."""
 
+# A run with no executor (a question, a brainstorm) ends at the planning stage:
+# what that stage writes is all the user gets, so it has to be the answer.
+ANSWER_INSTRUCTION = """\
+YOU WRITE THE ANSWER
+Nobody builds anything after you in this run. What you write is the answer
+the user reads, so this replaces the plan format above:
+
+- Give them what they asked for itself: the explanation, the ideas, the
+  analysis or the design. Not steps for somebody else to produce it.
+- Write to the user, in the language of their request.
+- Keep to any length or format they asked for. A short question gets a short answer.
+- No "[PLANNER]" header, no verification criteria, no routing or handoff lines,
+  and nothing addressed to EXECUTOR or the team."""
+
+ANSWER_REVIEW_NOTE = """\
+There was no executor in this run. The planning stage wrote the answer the
+user will read: judge whether it answers their request, correctly and in
+their language. In the Summary line say what the answer covers, as you would
+tell the user; do not name stages or agents there."""
+
 # One more pass by the executor when the review asks for changes.
 REVIEW_FIX_ROUNDS = 1
 

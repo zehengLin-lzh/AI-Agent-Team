@@ -11,7 +11,7 @@ from agent_team.tasks import worktree as wt
 from agent_team.tasks.emitter import EVT_TASK_REVIEW, EVT_USER_MESSAGE, TaskEmitter
 from agent_team.tasks.store import TaskStore
 from agent_team.tasks.types import (
-    Review, ReviewRefused, Task, TaskConflictError, TaskNotFoundError, TaskStatus,
+    Review, ReviewRefused, Task, TaskConflictError, TaskInputError, TaskNotFoundError, TaskStatus,
 )
 
 # Runs one task to completion, talking to the client only through the emitter.
@@ -123,6 +123,12 @@ class TaskManager:
         """Create a task and start it in the background. Needs a running loop."""
         execution_path = execution_path or None
         target = _normalize_path(execution_path)
+        # A folder that is not there used to be swapped for its parent without
+        # a word: the agents then read, and wrote into, a folder nobody chose.
+        if target and not Path(target).exists():
+            raise TaskInputError(f"Folder not found: {target}")
+        if target and not Path(target).is_dir():
+            raise TaskInputError(f"Not a folder: {target}")
         # A task that writes into a git repository gets its own worktree, so
         # any number can run on one project. Anything else writes straight
         # into the folder, where two tasks would overwrite each other.
@@ -166,8 +172,10 @@ class TaskManager:
                 emitter.set_status(TaskStatus.RUNNING)
                 await self._pipeline(emitter, await self._isolate(task, emitter))
             # The pipeline reports its own failures as an "error" event and
-            # then returns normally, so that is what decides the outcome.
-            if emitter.error:
+            # then returns normally. One agent failing is not the run failing:
+            # a run the pipeline went on to report complete has its result,
+            # and says so itself (a last error) when it has none.
+            if emitter.error and not emitter.completed:
                 final, error = TaskStatus.FAILED, emitter.error
         except asyncio.CancelledError:
             final = TaskStatus.INTERRUPTED if self._shutting_down else TaskStatus.CANCELLED

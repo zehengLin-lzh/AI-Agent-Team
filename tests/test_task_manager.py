@@ -373,6 +373,7 @@ class TestScheduling:
         with pytest.raises(TaskConflictError):
             manager.create("b", execution_path=str(workdir / "." ))
         # Different directory, plan-only, and no path are all fine.
+        (tmp_path / "other").mkdir()
         other = manager.create("c", execution_path=str(tmp_path / "other"))
         planning = manager.create("d", execution_path=str(workdir), plan_only=True)
         nopath = manager.create("e")

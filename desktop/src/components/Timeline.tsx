@@ -527,11 +527,14 @@ function ResultPanel({
   onSeeReview,
   actions,
   said,
+  asAnswer,
 }: {
   timeline: TimelineState;
   result: Result;
   /** The last stage of a run that was never going to write files: what it said is the result. */
   said?: Stage;
+  /** That stage answered a question, rather than planning work for later. */
+  asAnswer?: boolean;
   onOpenFile?: (path: string) => void;
   /** Show the review stage, where a verdict's reasons are. */
   onSeeReview?: () => void;
@@ -539,13 +542,18 @@ function ResultPanel({
 }) {
   const { t } = useTranslation();
   const span = useSpan();
-  const { end, review, files, errors, warnings, models, seconds, reviewed } = result;
+  const { end, review, files, errors, warnings, stumbled, models, seconds, reviewed } = result;
   const outcome = timeline.outcome;
   const status = end?.status;
   const verdict = outcome?.verdict || "";
   // Shown in full: it is what the run was for.
   const answer = status === "completed" && !files.length && said ? conclusionOf(said.turns).text : "";
-  const nothingWritten = answer && said?.stage === "plan" ? t("result.planReady") : t("result.noFiles");
+  const isAnswer = Boolean(answer) && said?.stage === "plan" && Boolean(asAnswer);
+  const nothingWritten = isAnswer
+    ? t("result.answerReady")
+    : answer && said?.stage === "plan"
+      ? t("result.planReady")
+      : t("result.noFiles");
 
   return (
     <div className="flex flex-col gap-3">
@@ -607,13 +615,28 @@ function ResultPanel({
           </span>
         </p>
       )}
+      {status === "completed" && stumbled.names.length > 0 && (
+        <div className="flex items-start gap-1.5 text-warn">
+          <AlertTriangle size={14} aria-hidden className="mt-[0.2rem] shrink-0" />
+          <div className="min-w-0">
+            <p>{t("result.stumbled", { names: stumbled.names.join(t("section.and")) })}</p>
+            {stumbled.errors.map((text) => (
+              <p key={text} className="max-w-[78ch] text-small text-ink-soft [overflow-wrap:anywhere]">{text}</p>
+            ))}
+          </div>
+        </div>
+      )}
       {warnings.map((warning, i) => (
         <p key={i} className="flex items-start gap-1.5 text-warn">
           <AlertTriangle size={14} aria-hidden className="mt-[0.2rem] shrink-0" />
           <span className="[overflow-wrap:anywhere]">{warning}</span>
         </p>
       ))}
-      {errors.map((error) => (
+      {errors
+        // Said once: a failure's reason is under the heading, and in a run that finished an
+        // agent's own failure is the warning above.
+        .filter((error) => !end?.error?.includes(error.text) && !(status === "completed" && error.agent))
+        .map((error) => (
         <p key={error.id} role="alert" className="max-w-[78ch] rounded-lg bg-fail-wash px-3.5 py-2.5 text-fail [overflow-wrap:anywhere]">
           {error.text}
         </p>
@@ -622,7 +645,7 @@ function ResultPanel({
       {answer && said && (
         <section className="border-t border-line pt-3">
           <header className="mb-2 flex flex-wrap items-baseline gap-x-2">
-            <h4 className="text-[0.9375rem] font-semibold">{t(`stage.${said.stage}`)}</h4>
+            <h4 className="text-[0.9375rem] font-semibold">{isAnswer ? t("result.answer") : t(`stage.${said.stage}`)}</h4>
             <span className="text-small text-ink-soft">
               {[...new Set(said.turns.map((turn) => turn.name))].join(t("section.and"))}
             </span>
@@ -727,10 +750,15 @@ export function Timeline({
 
   const understand = stages.find((s) => s.stage === "understand");
   const section = stages.find((s) => s.stage === selected);
-  // A run with no build stage (plan only, or a question answered) writes nothing: its last stage is the result.
+  // A run with no build stage (plan only, or a question answered) writes nothing: the last stage
+  // that wrote for the user is the result. A review judges that text, so it only stands in when
+  // nothing else was said.
+  const spoke = (s: Stage) => s.stage !== "understand" && Boolean(conclusionOf(s.turns).text);
   const said = tabs.some((tab) => tab.key === "build")
     ? undefined
-    : stages.findLast((s) => s.stage !== "understand" && conclusionOf(s.turns).text);
+    : (stages.findLast((s) => spoke(s) && s.stage !== "review") ?? stages.findLast(spoke));
+  // Reviewed but never built: the run was asked a question, and its planning stage wrote the answer.
+  const asAnswer = tabs.some((tab) => tab.key === "review");
   return (
     <div ref={root} className="text-read">
       <StageTabs
@@ -764,6 +792,7 @@ export function Timeline({
               onSeeReview={tabs.some((tab) => tab.key === "review") ? () => setPicked("review") : undefined}
               actions={actions}
               said={said}
+              asAnswer={asAnswer}
             />
           ) : section ? (
             <StagePanel key={section.id} section={section} closeOn={answered.length} />

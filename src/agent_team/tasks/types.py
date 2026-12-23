@@ -72,6 +72,10 @@ class TaskNotFoundError(KeyError):
     """No task with that id."""
 
 
+class TaskInputError(ValueError):
+    """The request names something that cannot be worked on, such as a folder that is not there."""
+
+
 class TaskConflictError(RuntimeError):
     """The request conflicts with the task's (or another task's) current state."""
 

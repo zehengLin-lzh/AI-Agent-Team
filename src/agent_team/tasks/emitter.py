@@ -32,7 +32,10 @@ class TaskEmitter:
         self._partials: dict[str, list[str]] = {}
         self._replies: asyncio.Queue[dict] = asyncio.Queue()
         self.waiting = False
+        # The last error an agent or the pipeline reported, and whether the
+        # pipeline has reported the run complete since then.
         self.error: str | None = None
+        self.completed = False
         self.closed = False
 
     # ── EventEmitter protocol ───────────────────────────────────────────
@@ -54,7 +57,14 @@ class TaskEmitter:
             if parts:
                 self.record(EVT_AGENT_TEXT, {"agent": agent, "content": "".join(parts)})
         elif event_type == "error":
-            self.error = str(data.get("content") or data.get("message") or "error")
+            text = str(data.get("content") or data.get("message") or "error")
+            if data.get("no_result") and self.error:
+                # The pipeline's verdict on the whole run: keep the reason with it.
+                text = f"{text} {self.error}"
+            self.error = text
+            self.completed = False
+        elif event_type == "complete":
+            self.completed = True
 
         self.record(event_type, data)
 

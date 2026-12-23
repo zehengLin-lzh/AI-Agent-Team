@@ -19,7 +19,7 @@ from agent_team.server.auth import (  # noqa: F401 — API_TOKEN_ENV re-exported
     API_TOKEN_ENV, WS_UNAUTHORIZED, require_token, ws_authorized,
 )
 from agent_team.tasks import (
-    ReviewRefused, TaskConflictError, TaskManager, TaskNotFoundError,
+    ReviewRefused, TaskConflictError, TaskInputError, TaskManager, TaskNotFoundError,
 )
 from agent_team.tasks import worktree
 
@@ -77,6 +77,8 @@ async def create_task(body: CreateTaskRequest,
             execution_path=(body.execution_path or "").strip() or None,
             plan_only=body.plan_only,
         )
+    except TaskInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     except TaskConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     return task.to_dict()
