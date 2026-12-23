@@ -323,7 +323,8 @@
     "running": "任务还在进行。结束后这里会说明做了什么。",
     "wrote": "写了 {{count}} 个文件。",
     "wrote_other": "写了 {{count}} 个文件。",
-    "noFiles": "任务已完成，没有写文件。",
+    "noFiles": "这次没有写文件。",
+    "planReady": "计划写好了，没有改动任何文件。",
     "where": {
       "pending": "{{count}} 个文件在任务自己的分支上，还没有进入你的文件。",
       "pending_other": "{{count}} 个文件在任务自己的分支上，还没有进入你的文件。",

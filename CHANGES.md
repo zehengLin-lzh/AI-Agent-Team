@@ -222,6 +222,14 @@
 
 ### Changed
 
+- **A run that writes no files shows what it said as its result.** A
+  plan-only task (or any run with no build stage) used to end on a
+  result page that said only "The task finished without writing any
+  files." Its result page now carries the last stage's text in full,
+  under that stage's name: the plan for a plan-only task, opening with
+  "The plan is written. No files were changed." A run that did have a
+  build stage and wrote nothing says "No files were written."
+
 - **The task page shows one stage at a time.** The row of steps across
   the top is now a row of tabs (Analyse, Plan, Build, Review, Result):
   the page shows the stage being worked on, a click shows another, and
@@ -277,6 +285,10 @@
   change in behaviour.
 
 ### Fixed
+
+- **A finished task no longer says it is still going while it loads.**
+  Opened before its events had arrived, its result page said "The task
+  is still going." It says "Loading…" until they do.
 
 - **The task page folds again once a question is answered.** A stage's
   full text or process, opened to read before answering, stayed open

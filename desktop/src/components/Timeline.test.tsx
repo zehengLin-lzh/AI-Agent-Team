@@ -460,8 +460,61 @@ describe("the task page", () => {
       expect(figures()[0]).toBe("Review: No verdict");
 
       render([ev("task_status", { status: "running" }), ...turn("THINK_SOREN", "Soren", "An answer."), ev("task_status", { status: "completed" })]);
-      expect(panel().querySelector("h3")!.textContent).toBe("The task finished without writing any files.");
+      expect(panel().querySelector("h3")!.textContent).toBe("No files were written.");
       expect(figures()).toEqual(["Model: m"]);
+    });
+
+    describe("of a run that was never going to write files", () => {
+      const long = Array.from({ length: 40 }, (_, i) => `Step ${i + 1} of the plan.`).join("\n\n");
+      const planned = (plan: string): TaskEvent[] => [
+        ev("task_status", { status: "running" }),
+        ev("stages", { stages: ["orchestrator", "thinker", "planner"] }),
+        ...turn("THINK_SOREN", "Soren", "The findings."),
+        ...turn("PLAN_ATLAS", "Atlas", plan),
+        ev("task_status", { status: "completed" }),
+      ];
+
+      it("is the plan itself, in full", () => {
+        render(planned(long));
+        expect(tabs()).toEqual(["Analyse", "Plan", "Result*"]);
+        expect(panel().querySelector("h3")!.textContent).toBe("The plan is written. No files were changed.");
+        expect(panel().querySelector("section h4")!.textContent).toBe("Plan");
+        expect(panel().querySelector("section header")!.textContent).toContain("Atlas");
+        // Nothing to open: the last step is on the page.
+        expect(panel().textContent).toContain("Step 40 of the plan.");
+        expect(panel().textContent).not.toContain("Show all");
+        expect(panel().textContent).not.toContain("The findings.");
+      });
+
+      it("is the answer when the run stopped at the analysis", () => {
+        render([ev("task_status", { status: "running" }), ...turn("THINK_SOREN", "Soren", "An answer."), ev("task_status", { status: "completed" })]);
+        expect(panel().querySelector("section h4")!.textContent).toBe("Analysis");
+        expect(panel().querySelector("section")!.textContent).toContain("An answer.");
+      });
+
+      it("waits for the run to end well", () => {
+        render([...planned("Half a pl").slice(0, -1), ev("task_status", { status: "failed", error: "The model stopped." })]);
+        expect(panel().querySelector("section")).toBeNull();
+        expect(panel().textContent).not.toContain("Half a pl");
+      });
+    });
+
+    it("says a finished task is loading, not running, until its record arrives", () => {
+      // The task list already knows it ended; its events have not come yet.
+      render([], undefined, { timeline: { ...emptyTimeline(), status: "completed" } });
+      expect(host.textContent).toContain("Loading…");
+      expect(host.textContent).not.toContain("still");
+    });
+
+    it("does not repeat a stage when the run had a build stage", () => {
+      render([
+        ev("task_status", { status: "running" }),
+        ...turn("PLAN_ATLAS", "Atlas", "The plan."),
+        ...turn("EXEC_KAI", "Kai", "I wrote nothing."),
+        ev("task_status", { status: "completed" }),
+      ]);
+      expect(panel().querySelector("h3")!.textContent).toBe("No files were written.");
+      expect(panel().querySelector("section")).toBeNull();
     });
 
     it("lists each file with what it gained and lost, from the task's branch when it has one", () => {
