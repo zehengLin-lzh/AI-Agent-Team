@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fastapi import WebSocketDisconnect
@@ -32,6 +33,12 @@ from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active
 from agent_team.files.writer import extract_and_write_files, extract_run_commands, _resolve_base_dir
 from agent_team.files.scaffolder import scaffold_plan_paths
 from agent_team.plans.storage import save_plan_markdown
+
+
+def _fast_model() -> str | None:
+    """The active source's model for light work (None: its own active model)."""
+    from agent_team.llm.registry import resolve_tier_model
+    return resolve_tier_model("fast")
 
 
 def _parse_column_names_from_description(description: str) -> list[str]:
@@ -100,6 +107,7 @@ class AgentTeam:
         self.mode = AgentMode.CODING
         self.complexity = TaskComplexity.MEDIUM
         self.memory_context = ""
+        self.project_snapshot = None   # files/snapshot.ProjectSnapshot once the folder was read
         self.patterns_context = ""
         self.injected_pattern_ids: list[str] = []
         self.injected_feedback_ids: list[str] = []
@@ -643,18 +651,17 @@ class AgentTeam:
         Uses the current provider's model names from PROVIDER_MODELS if available,
         falling back to the import-time routing tables.
         """
-        from agent_team.config import PROVIDER_MODELS
-        from agent_team.llm.registry import get_active_provider_name
+        from agent_team.llm.registry import resolve_tier_model
 
         # Resolve tier for this agent
         spec = AGENT_REGISTRY_MAP.get(agent_name)
         tier = spec.model_tier if spec else "fast"
-        # Map tier to model for the current provider
-        provider_name = get_active_provider_name()
-        provider_models = PROVIDER_MODELS.get(provider_name)
-        if provider_models:
-            tier_map = {"fast": "fast", "reasoning": "reasoning", "coding": "reasoning"}
-            return provider_models.get(tier_map.get(tier, "fast"), provider_models.get("fast"))
+        # Map tier to model for the current source (its own tiers, or the
+        # built-in table; "auto" gets the tier itself and maps it per source).
+        tier_map = {"fast": "fast", "reasoning": "reasoning", "coding": "reasoning"}
+        routed = resolve_tier_model(tier_map.get(tier, "fast"))
+        if routed:
+            return routed
 
         # Fallback to import-time routing tables
         if self.complexity == TaskComplexity.SIMPLE:
@@ -738,6 +745,7 @@ class AgentTeam:
             memory_context=self.memory_context,
             patterns_context=self.patterns_context,
             intra_stage_outputs=intra_stage_outputs,
+            project_context=self.project_snapshot.text if self.project_snapshot else "",
         )
 
         display_name = spec.name if spec else agent_name
@@ -894,7 +902,7 @@ class AgentTeam:
             ),
             messages=[{"role": "user", "content": task["task"]}],
             temperature=0.2,
-            model_override=FAST_MODEL,
+            model_override=_fast_model(),
         )
         return result
 
@@ -1232,6 +1240,57 @@ class AgentTeam:
         if self.mcp_registry:
             await self._auto_execute_from_output(output)
 
+    async def _read_project(self, request: str) -> None:
+        """Show the agents the files already in the task's folder.
+
+        Only for a task that was given a folder: without one, files go to
+        the default output folder, which is not a project.
+        """
+        if not self.execution_path:
+            return
+        try:
+            from agent_team.config import PROJECT_CONTEXT_MAX_TOKENS
+            from agent_team.files.snapshot import build_project_snapshot
+
+            snapshot = await asyncio.to_thread(
+                build_project_snapshot, _resolve_base_dir(self.execution_path), request,
+                PROJECT_CONTEXT_MAX_TOKENS,
+            )
+        except Exception as exc:  # reading the folder must never stop a task
+            await self.send_status(f"Could not read the project folder: {exc}", "project")
+            return
+        self.project_snapshot = snapshot
+        if not snapshot.listed:
+            await self.send_status("The project folder is empty.", "project")
+            return
+        message = (
+            f"Read the project: {snapshot.listed} file{'s' if snapshot.listed != 1 else ''}, "
+            f"{len(snapshot.shown)} shown to the agents in full"
+        )
+        if snapshot.not_shown:
+            message += f", {len(snapshot.not_shown)} not shown"
+        await self.send_status(message + ".", "project")
+
+    async def _warn_about_unseen_rewrites(self, replaced_paths) -> None:
+        """Say so when a file was replaced by agents that never saw all of it."""
+        if self.project_snapshot is None:
+            return
+        base = _resolve_base_dir(self.execution_path)
+        unseen = []
+        for path in replaced_paths:
+            try:
+                relative = Path(path).resolve().relative_to(base).as_posix()
+            except ValueError:
+                continue
+            if not self.project_snapshot.saw_in_full(relative):
+                unseen.append(relative)
+        if unseen:
+            await self.send_status(
+                "Warning: rewritten without the agents having seen the whole file: "
+                + ", ".join(unseen) + ". Check these changes line by line.",
+                "execute",
+            )
+
     async def _write_executor_files(self, executor_output: str):
         """Write files from executor output to disk (shared by legacy and named pipeline)."""
         if self.mode not in (AgentMode.CODING, AgentMode.EXECUTION):
@@ -1258,6 +1317,7 @@ class AgentTeam:
                 "base_dir": str(base),
             })
             await self.send_status(f"Wrote {len(changes)} file(s).", "execute")
+            await self._warn_about_unseen_rewrites(c.path for c in changes if not c.is_new)
 
         if self.mode == AgentMode.EXECUTION:
             commands = extract_run_commands(executor_output)
@@ -1446,6 +1506,9 @@ class AgentTeam:
                 "setup",
             )
 
+            # Pre-session: read the project the task is about
+            await self._read_project(user_plan)
+
             # Pre-session: query memory for relevant context
             try:
                 from agent_team.memory.search import HybridSearch
@@ -1557,6 +1620,9 @@ class AgentTeam:
                             "type": "file_changes",
                             "changes": file_changes,
                         })
+                        await self._warn_about_unseen_rewrites(
+                            c["path"] for c in file_changes if not c["is_new"]
+                        )
 
                     # Emit artifact summary
                     if artifact_store.count > 0:

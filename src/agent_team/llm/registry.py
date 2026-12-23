@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_team.llm.base import LLMProvider, SessionTokenTracker
@@ -20,12 +22,37 @@ INDUSTRIALIZED_PROVIDERS = frozenset({"anthropic", "openai", "openrouter"})
 
 # Lazy-initialized providers
 _providers: dict[str, LLMProvider] = {}
-def _detect_default_provider() -> str:
-    """Auto-detect best provider: prefer OpenRouter if key is set, else Ollama.
+_local_names: list[str] = []
 
-    Checks env vars and .env file. Does NOT make network calls at import time.
+# A routed model is normally a model name. With the "auto" source the model
+# depends on which source ends up answering, so the pipeline passes the tier
+# instead, spelled "tier:fast" or "tier:reasoning".
+TIER_PREFIX = "tier:"
+
+
+def _local_provider_files() -> list[Path]:
+    """Files in the local model-source folder, in a fixed order; [] when off."""
+    from agent_team import config
+    if os.environ.get(config.LOCAL_PROVIDERS_ENV, "").strip().lower() in ("off", "0", "false", "no"):
+        return []
+    folder = config.LOCAL_PROVIDERS_DIR
+    if not folder.is_dir():
+        return []
+    return sorted(
+        p for p in folder.glob("*.py")
+        if not p.name.startswith(("_", "test_")) and p.name != "conftest.py"
+    )
+
+
+def _detect_default_provider() -> str:
+    """Pick the source to start with, without any network call.
+
+    With a model source of your own present: "auto", which tries it first
+    and moves on to the others. Otherwise OpenRouter if it has a key, else
+    Ollama.
     """
-    import os
+    if _local_provider_files():
+        return "auto"
     if os.environ.get("OPENROUTER_API_KEY"):
         return "openrouter"
     try:
@@ -89,6 +116,68 @@ def _ensure_providers():
     _providers["together"] = TogetherProvider()
     _providers["openrouter"] = OpenRouterProvider()
 
+    _load_local_providers()
+
+    from agent_team.llm.auto_provider import AutoProvider
+    _providers["auto"] = AutoProvider()
+
+
+def _load_local_providers() -> None:
+    """Register the model sources found in the local folder.
+
+    Each file sets PROVIDER to an LLMProvider instance. A file that fails
+    to load is reported and skipped: one broken file must not stop the
+    backend from starting.
+    """
+    import importlib.util
+
+    _local_names.clear()
+    for path in _local_provider_files():
+        try:
+            spec = importlib.util.spec_from_file_location(f"agent_team_local_provider_{path.stem}", path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            provider = getattr(module, "PROVIDER", None)
+            if not isinstance(provider, LLMProvider):
+                raise TypeError("it must set PROVIDER to an LLMProvider instance")
+            if provider.name in _providers:
+                raise ValueError(f"the name '{provider.name}' is already taken")
+        except Exception as exc:
+            logger.warning("Skipped local model source %s: %s", path.name, exc)
+            continue
+        _providers[provider.name] = provider
+        _local_names.append(provider.name)
+
+
+def list_local_providers() -> list[str]:
+    """Names of the sources that came from the local folder, in load order."""
+    _ensure_providers()
+    return list(_local_names)
+
+
+def tier_models_for(name: str) -> dict | None:
+    """The {"fast": ..., "reasoning": ...} models of a source, if it has tiers.
+
+    A source may carry its own `tier_models`; the built-in ones are listed
+    in config.PROVIDER_MODELS.
+    """
+    from agent_team.config import PROVIDER_MODELS
+    _ensure_providers()
+    own = getattr(_providers.get(name), "tier_models", None)
+    return dict(own) if own else PROVIDER_MODELS.get(name)
+
+
+def resolve_tier_model(tier: str) -> str | None:
+    """What to pass as the model for a tier with the active source.
+
+    None means "the source's own active model" (it has no tiers).
+    """
+    name = get_active_provider_name()
+    if name == "auto":
+        return f"{TIER_PREFIX}{tier}"
+    models = tier_models_for(name)
+    return (models.get(tier) or models.get("fast")) if models else None
+
 
 def get_provider(name: str | None = None) -> LLMProvider:
     """Get a provider by name, or the active provider."""
@@ -112,8 +201,10 @@ def get_active_provider_name() -> str:
 
 
 def list_providers() -> list[str]:
+    """Every source, the automatic one and your own first."""
     _ensure_providers()
-    return list(_providers.keys())
+    first = ["auto", *_local_names]
+    return first + [name for name in _providers if name not in first]
 
 
 # ── Convenience functions (match the old API) ────────────────────────────────

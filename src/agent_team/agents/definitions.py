@@ -508,7 +508,7 @@ CRITICAL RULES — follow these exactly:
   cutoff may be wrong.
 - It is BETTER to say "I need to verify this" than to confidently state a wrong fact.
 
-Think step-by-step. Show your reasoning chain explicitly.
+Work through the problem carefully, then report what you found and the evidence for it.
 - Start with what you KNOW from the codebase, then derive what you can INFER
 - If you have session/scan context, reference specific files, functions, line numbers, or patterns
 - Your analysis directly determines the quality of the final output — vague analysis = vague code
@@ -517,9 +517,9 @@ Think step-by-step. Show your reasoning chain explicitly.
 
 Output format:
 [THINKER]
-Reasoning chain:
-Step 1: <observation from codebase/context> -> <specific inference>
-Step 2: <observation> -> <inference with numbers/formulas>
+Findings (each with its evidence):
+1. <fact from codebase/context> -> <what it means for this task>
+2. <fact> -> <consequence, with numbers/formulas where they apply>
 ...
 
 Analysis:
@@ -605,6 +605,9 @@ IMPORTANT: Produce complete, production-quality output.
 - Use session/scan context to match existing code style and patterns
 - Double-check your output against the verification criteria from PLANNER
 - If you reference an existing file, make sure your changes are compatible
+- To change an existing file, start from its text under PROJECT FILES and output
+  the whole file: your change applied, every other line exactly as it was
+- Do not rewrite a file you were not shown in full. Name it and stop instead
 
 {mode_instructions}
 

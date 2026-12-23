@@ -6,6 +6,41 @@
 
 ### Added
 
+- **Agents now see the project's existing files.** A task with a folder
+  reads it once at the start and gives every agent the file listing, the
+  full text of the files most relevant to the request (about 8,000
+  tokens; `PROJECT_CONTEXT_MAX_TOKENS`), and the names of the files it
+  was not shown. A file is shown whole or not at all. Files that may
+  hold secrets, non-text files, files over 60 KB and lock files are
+  never shown. Before this, agents only ever wrote into the folder: a
+  request to change a file was answered by refusing or by rewriting the
+  file from imagination. The timeline reports what was read, and warns
+  when a file is replaced that the agents had not seen in full.
+- **`auto` model source.** It hands each agent call to the first source
+  that can answer and moves on when one is rate limited, out of quota,
+  not running, or cut off partway, leaving one line in the task's
+  timeline per switch. Default order: your own sources, OpenRouter,
+  Ollama; `"auto_order"` in `agent_team.config.json` replaces it.
+  Sources that cannot be used are skipped, and one that failed before
+  producing text is tried last for 10 minutes. Each agent's tier (fast
+  or reasoning) is mapped to the answering source's own model.
+- **Your own model sources.** A Python file in `local_providers/` that
+  sets `PROVIDER` to an `LLMProvider` is registered when the backend
+  starts. The folder is ignored by git and is not packed into the app.
+  A source can carry its own `tier_models`, `label` and status note.
+  With at least one such source the backend starts on `auto`.
+  `AGENT_TEAM_LOCAL_PROVIDERS=off` turns the folder off.
+- **OpenRouter's free models are looked up live.** When a free model is
+  rate limited or retired, the next one comes from OpenRouter's current
+  public list (kept for a day), with the built-in list as the fallback
+  when that lookup fails. `/models` lists the same live set.
+- **`GET /providers`** also returns `label`, `note` and `local` for each
+  source, and lists `auto` and your own sources first. `GET /models`
+  returns `provider_label`.
+- **Desktop app:** the provider menu shows Auto and each source's label;
+  with Auto selected the model menu is hidden and a tooltip lists the
+  sources in order.
+- **README:** "Which model to use", "Auto" and "Your own model source".
 - **Redesigned desktop UI.** The app now looks and is laid out like an
   editor: a neutral dark theme (and a matching light one, following the
   system), the system font, compact rows and controls, a strip of icons
@@ -164,6 +199,14 @@
 
 ### Changed
 
+- **The Thinker reports findings instead of a "reasoning chain".** Its
+  prompt asked the model to write out its reasoning in a fixed
+  step-by-step format, which current Claude models refuse
+  (`reasoning_extraction`). It now asks for numbered findings, each with
+  its evidence. The rest of its output format is unchanged.
+- `uv run pytest` runs `tests/` only (`testpaths`), and the suite never
+  loads the developer's own `local_providers/`.
+
 - **CORS is limited to local origins.** The backend used to answer any
   website (`allow_origins=["*"]`), which would have let any page you
   visit call the new key endpoints. It now accepts only `localhost`,
@@ -178,6 +221,14 @@
   change in behaviour.
 
 ### Fixed
+
+- **Agents could write outside the task's folder.** A file path with
+  `..` in an agent's output was followed. Such paths are now skipped, in
+  both write paths.
+- **Helper agents used a model from the wrong source.** Sub-agent
+  research calls always passed the model chosen at import time, even
+  after switching to another source. They now ask the active source for
+  its fast model.
 
 - Asking for a task's changes from two places at once (the Changes panel
   and the top bar both do while a task runs) could fail with git's

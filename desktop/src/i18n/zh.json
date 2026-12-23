@@ -91,6 +91,8 @@
     "interrupted": "这个任务运行时后端停止了，没有继续执行。"
   },
   "model": {
+    "auto": "自动",
+    "autoHint": "按顺序使用可用的来源，一个答不了就换下一个。",
     "provider": "服务商",
     "model": "模型",
     "loading": "加载中…",

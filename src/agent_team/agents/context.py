@@ -62,6 +62,7 @@ def build_context_for_agent(
     patterns_context: str = "",
     intra_stage_outputs: dict[str, str] | None = None,
     max_tokens: int = 24000,
+    project_context: str = "",
 ) -> list[dict]:
     """Build the message history an agent should see, with token budgeting.
 
@@ -77,6 +78,17 @@ def build_context_for_agent(
     plan_tokens = estimate_tokens(original_plan)
     messages.append({"role": "user", "content": original_plan})
     token_count += plan_tokens
+
+    # Priority 1.5: The project's existing files. Built to its own budget
+    # (files/snapshot.py) and never cut here: a file cut off partway would
+    # look complete to an agent that is about to rewrite it.
+    if project_context:
+        from agent_team.files.snapshot import PROJECT_FILES_LABEL
+        messages.append({
+            "role": "system",
+            "content": f"{PROJECT_FILES_LABEL}\n\n{project_context}",
+        })
+        token_count += estimate_tokens(project_context)
 
     # Priority 2: Memory/session context (capped at 35% of budget)
     if memory_context:
