@@ -245,6 +245,17 @@
 
 ### Fixed
 
+- **An executor that stops short is asked to carry on.** Smaller models
+  often end their turn after `Next: some/file`, run into their output
+  limit in the middle of a file, or say they created a file they never
+  output; the task then finished with files missing. The executor is
+  now shown its own unfinished answer and asked for the rest, up to six
+  times, and stops as soon as asking brings nothing new. A file cut off
+  mid-line is resumed where it stopped, and a line the model starts
+  again is not written twice. Files the request names by path, and the
+  project does not have yet, are asked for once when the answer leaves
+  them out. On the task page the executor keeps writing in the block it
+  began; when files are still missing in the end, the page says which.
 - **Tasks that are not code now write their files.** Only the coding
   domain turned the executor's `--- FILE: … --- END FILE ---` blocks
   into files; a general, writing, research or data task that produced a

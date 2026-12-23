@@ -20,6 +20,8 @@ export type TimelineItem =
       streaming: boolean;
       error?: string;
       toolCalls: number;
+      /** What the agent had written before it was asked to carry on. */
+      base?: string;
     }
   | { kind: "status"; id: string; text: string; phase: string }
   | {
@@ -105,10 +107,14 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
       push({ kind: "user", id: nextId(), text: String(data.content ?? "") });
       break;
 
-    case "agent_start":
+    case "agent_start": {
+      // Carrying on: the block is already open, and keeps what it holds.
+      const continued = tl.open[agent];
+      if (continued !== undefined && (tl.items[continued] as AgentItem).base !== undefined) break;
       delete tl.open[agent];
       openCard();
       break;
+    }
 
     case "token": {
       const index = openCard();
@@ -118,14 +124,37 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
 
     // Sent once to a client that joins while an agent is mid-sentence: the
     // text so far. Tokens that follow continue from it.
-    case "agent_partial":
-      patchAgent(openCard(), { text: String(data.content ?? "") });
+    case "agent_partial": {
+      const index = openCard();
+      patchAgent(index, { text: ((tl.items[index] as AgentItem).base ?? "") + String(data.content ?? "") });
       break;
+    }
 
     // The agent's complete streamed text, stored when it finishes.
     case "agent_text": {
       const index = tl.open[agent] ?? tl.latest[agent];
-      if (index !== undefined) patchAgent(index, { text: String(data.content ?? "") });
+      if (index !== undefined) {
+        patchAgent(index, { text: ((tl.items[index] as AgentItem).base ?? "") + String(data.content ?? "") });
+      }
+      break;
+    }
+
+    // An executor that stopped short is asked to carry on. What it writes
+    // next belongs to the answer it already began, not to a new turn.
+    case "agent_continues": {
+      const index = tl.latest[agent];
+      if (index === undefined) break;
+      const written = (tl.items[index] as AgentItem).text;
+      const base = data.resumes ? written : `${written.replace(/\s+$/, "")}\n\n`;
+      patchAgent(index, { base, text: base, streaming: true });
+      tl.open[agent] = index;
+      break;
+    }
+
+    // The answer with its continuation, joined as the backend joined it.
+    case "agent_whole": {
+      const index = tl.latest[agent];
+      if (index !== undefined) patchAgent(index, { text: String(data.content ?? ""), base: undefined });
       break;
     }
 

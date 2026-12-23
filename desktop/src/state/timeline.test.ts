@@ -97,6 +97,47 @@ describe("timeline", () => {
     expect(agents(tl.items).map((a) => a.text)).toEqual(["first", "second"]);
   });
 
+  it("keeps an executor that carries on in the block it began", () => {
+    seq = 0;
+    const first = "--- FILE: a.md ---\nA\n--- END FILE ---\n\nNext: b.md\n";
+    const more = "--- FILE: b.md ---\nB\n--- END FILE ---";
+    const writing = applyEvents(emptyTimeline(), [
+      stored("agent_start", { agent: "EXEC_KAI", display_name: "Kai" }),
+      stored("agent_text", { agent: "EXEC_KAI", content: first }),
+      stored("agent_done", { agent: "EXEC_KAI" }),
+      stored("agent_continues", { agent: "EXEC_KAI", resumes: false, next: "b.md" }),
+      stored("agent_start", { agent: "EXEC_KAI", display_name: "Kai" }),
+      live("token", { agent: "EXEC_KAI", content: "--- FILE: b.md" }),
+    ]);
+    expect(agents(writing.items)).toEqual([
+      expect.objectContaining({ streaming: true, text: `${first.trimEnd()}\n\n--- FILE: b.md` }),
+    ]);
+
+    const done = applyEvents(writing, [
+      stored("agent_text", { agent: "EXEC_KAI", content: more }),
+      stored("agent_done", { agent: "EXEC_KAI" }),
+      stored("agent_whole", { agent: "EXEC_KAI", content: "the whole answer, as the backend joined it" }),
+    ]);
+    expect(agents(done.items)).toEqual([
+      expect.objectContaining({ streaming: false, text: "the whole answer, as the backend joined it" }),
+    ]);
+  });
+
+  it("resumes a file that was cut off at the very character, also for a client joining midway", () => {
+    seq = 0;
+    const half = "--- FILE: a.md ---\nHel";
+    const tl = applyEvents(emptyTimeline(), [
+      stored("agent_start", { agent: "EXEC_KAI" }),
+      stored("agent_text", { agent: "EXEC_KAI", content: half }),
+      stored("agent_done", { agent: "EXEC_KAI" }),
+      stored("agent_continues", { agent: "EXEC_KAI", resumes: true, next: "a.md" }),
+      stored("agent_start", { agent: "EXEC_KAI" }),
+      live("agent_partial", { agent: "EXEC_KAI", content: "lo wor" }),
+      live("token", { agent: "EXEC_KAI", content: "ld" }),
+    ]);
+    expect(agents(tl.items)).toEqual([expect.objectContaining({ text: `${half}lo world`, streaming: true })]);
+  });
+
   it("applies each stored event once, even when a replay overlaps", () => {
     seq = 0;
     const events = [

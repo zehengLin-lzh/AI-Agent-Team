@@ -243,6 +243,11 @@ class GraphExecutor:
                     output, node.config.agent_id, extra_instruction=instruction,
                 )
                 output = self.team.phase_outputs.get(node.config.agent_id, output)
+                if node.config.stage == "executor" and hasattr(self.team, "finish_writing"):
+                    # An executor that stopped short is asked to carry on.
+                    output = await self.team.finish_writing(
+                        node.config.agent_id, output, extra_instruction=instruction,
+                    )
 
             self.graph.mark_complete(node.id, output)
 

@@ -34,7 +34,9 @@ from agent_team.agents.questions import (
     MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
     questions_as_text,
 )
-from agent_team.files.writer import extract_and_write_files, extract_run_commands, _resolve_base_dir
+from agent_team.files.writer import (
+    extract_and_write_files, extract_run_commands, resolve_inside, _resolve_base_dir,
+)
 from agent_team.files.scaffolder import scaffold_plan_paths
 from agent_team.plans.storage import save_plan_markdown
 
@@ -731,8 +733,13 @@ class AgentTeam:
         self, agent_name: str,
         intra_stage_outputs: dict[str, str] | None = None,
         extra_instruction: str = "",
+        carry_on: tuple[str, str] | None = None,
     ) -> str:
-        """Run a single agent and store its output."""
+        """Run a single agent and store its output.
+
+        ``carry_on`` is (what the agent already wrote, what to tell it now):
+        the agent sees its own unfinished answer and is asked to go on from it.
+        """
         system_prompt = get_agent_prompt(agent_name, self.mode, complexity=self.complexity.value)
 
         # For MEDIUM/COMPLEX, append handoff format instructions
@@ -773,6 +780,10 @@ class AgentTeam:
         if extra_instruction:
             proceed_msg += f"\n\n{extra_instruction}"
         messages.append({"role": "user", "content": proceed_msg})
+        if carry_on:
+            written_so_far, what_now = carry_on
+            messages.append({"role": "assistant", "content": written_so_far})
+            messages.append({"role": "user", "content": what_now})
 
         # Model routing: resolve model for this agent (parallel-safe, no global mutation)
         routed_model = self._get_model_for_agent(agent_name)
@@ -885,6 +896,68 @@ class AgentTeam:
             "content": output[:2000],  # Cap to avoid huge payloads
         })
 
+        return output
+
+    async def finish_writing(self, agent_name: str, output: str, extra_instruction: str = "") -> str:
+        """Have an executor carry on until the files it set out to write are written.
+
+        A model often ends its turn after "Next: some/file", runs into its
+        output limit in the middle of a file, or says it has created a file
+        it never output. Each time the answer looks finished and the task
+        would be handed over with files missing.
+        Returns the whole answer, and stores it as the agent's output.
+        """
+        from agent_team.agents.continuation import (
+            MAX_CONTINUATIONS, carry_on_instruction, files_named_in, join, made_progress,
+            unfinished as owed,
+        )
+
+        # Files the request names and the project does not have are to be written.
+        # One that exists already may be there only to be read.
+        base = _resolve_base_dir(self.execution_path)
+        expected = tuple(
+            path for path in files_named_in(self.original_plan or "")
+            if resolve_inside(base, path) is not None and not (base / path).exists()
+        )
+
+        def unfinished(text: str):
+            return owed(text, expected)
+
+        state = unfinished(output)
+        for _ in range(MAX_CONTINUATIONS):
+            if state is None:
+                break
+            # The page keeps writing in the agent's block instead of opening a new one.
+            await self.ws.send_json({
+                "type": "agent_continues", "agent": agent_name,
+                "resumes": bool(state.cut_off), "next": state.missing,
+            })
+            more = await self.run_agent(
+                agent_name, extra_instruction=extra_instruction,
+                carry_on=(output, carry_on_instruction(state)),
+            )
+            if not more.strip():
+                break
+            output = join(output, more, state)
+            await self.ws.send_json({"type": "agent_whole", "agent": agent_name, "content": output})
+            if not made_progress(state, output):
+                break   # asked, and nothing new came: asking again will not help
+            state = unfinished(output)
+
+        self.phase_outputs[agent_name] = output
+        state = unfinished(output)
+        if state is not None and (state.cut_off or state.announced):
+            await self.send_status(
+                f"Stopped before every file was written. Still missing: {state.missing}.",
+                "execute",
+            )
+        elif state is not None:
+            # It may have had a reason: say what happened, not that something broke.
+            await self.send_status(
+                f"The request names {state.missing}, and the answer does not write "
+                f"{'it' if len(state.unwritten) == 1 else 'them'}.",
+                "execute",
+            )
         return output
 
     def _parse_subagent_requests(self, output: str) -> list[dict]:
@@ -1400,6 +1473,8 @@ class AgentTeam:
         """Legacy executor handler for SIMPLE pipeline."""
         await self.send_status("Phase 4: Producing output...", "execute")
         executor_output = await self.run_agent("EXECUTOR")
+        executor_output = await self.finish_writing("EXECUTOR", executor_output)
+        self.phase_outputs["EXECUTOR"] = executor_output
         await self._write_executor_files(executor_output)
 
     async def run_reviewer(self):
