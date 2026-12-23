@@ -2,6 +2,7 @@ import { Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
+import { currentStatus, isCatchingUp } from "../state/tasks";
 import { emptyTimeline } from "../state/timeline";
 import { isActive } from "../types";
 import { ReviewActions } from "./ReviewPanel";
@@ -26,9 +27,15 @@ export function TaskView({ taskId }: { taskId: string }) {
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
 
-  // The stream is the freshest source of status; the polled list fills in before it connects.
-  const status = timeline.status ?? task?.status;
+  const status = currentStatus(task?.status, timeline.status);
   const active = status ? isActive(status) : false;
+  // Opening a task that has ended replays its events one by one. Until the
+  // last has come the page waits, so the task's past is not shown as if it
+  // were happening. A page that was already showing the run is left alone.
+  const shown = useRef<string | null>(null);
+  const catchingUp = isCatchingUp(task?.status, timeline.status, streamState);
+  if (!catchingUp) shown.current = taskId;
+  const loading = catchingUp && shown.current !== taskId;
 
   // While a stage is being written, follow it, but only while the reader is
   // already at the bottom: scrolling up to read is never interrupted.
@@ -113,14 +120,18 @@ export function TaskView({ taskId }: { taskId: string }) {
         className="min-h-0 flex-1 overflow-y-auto"
       >
         <div className={`${COLUMN} selectable py-5`}>
-          <Timeline
-            timeline={timeline.status ? timeline : { ...timeline, status: status ?? null }}
-            onReply={(content, answers) => reply(taskId, content, answers)}
-            // Kept after a merge too: the branch is gone, what it changed is still worth reading.
-            changes={changes}
-            onOpenFile={onBranch && !settled ? (path) => openFile(taskId, path) : undefined}
-            actions={task && !active && <ReviewActions task={task} />}
-          />
+          {loading ? (
+            <p role="status" className="text-ink-soft">{t("model.loading")}</p>
+          ) : (
+            <Timeline
+              timeline={timeline.status === status ? timeline : { ...timeline, status: status ?? null }}
+              onReply={(content, answers) => reply(taskId, content, answers)}
+              // Kept after a merge too: the branch is gone, what it changed is still worth reading.
+              changes={changes}
+              onOpenFile={onBranch && !settled ? (path) => openFile(taskId, path) : undefined}
+              actions={task && !active && <ReviewActions task={task} />}
+            />
+          )}
         </div>
       </div>
     </div>

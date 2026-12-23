@@ -324,7 +324,8 @@
     "running": "The task is still going. When it ends, this page says what was done.",
     "wrote": "Wrote {{count}} file.",
     "wrote_other": "Wrote {{count}} files.",
-    "noFiles": "The task finished without writing any files.",
+    "noFiles": "No files were written.",
+    "planReady": "The plan is written. No files were changed.",
     "where": {
       "pending": "{{count}} file is on the task's own branch, not yet in your files.",
       "pending_other": "{{count}} files are on the task's own branch, not yet in your files.",

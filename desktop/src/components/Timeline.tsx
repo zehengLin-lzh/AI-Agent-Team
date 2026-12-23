@@ -520,9 +520,12 @@ function ResultPanel({
   onOpenFile,
   onSeeReview,
   actions,
+  said,
 }: {
   timeline: TimelineState;
   result: Result;
+  /** The last stage of a run that was never going to write files: what it said is the result. */
+  said?: Stage;
   onOpenFile?: (path: string) => void;
   /** Show the review stage, where a verdict's reasons are. */
   onSeeReview?: () => void;
@@ -534,15 +537,21 @@ function ResultPanel({
   const outcome = timeline.outcome;
   const status = end?.status;
   const verdict = outcome?.verdict || "";
+  // Shown in full: it is what the run was for.
+  const answer = status === "completed" && !files.length && said ? conclusionOf(said.turns).text : "";
+  const nothingWritten = answer && said?.stage === "plan" ? t("result.planReady") : t("result.noFiles");
 
   return (
     <div className="flex flex-col gap-3">
       <div>
         {!end ? (
-          <p className="text-ink-soft">{t("result.running")}</p>
+          // A task known to be over whose record has not arrived yet is loading, not running.
+          <p className="text-ink-soft">
+            {timeline.status !== null && !isActive(timeline.status) ? t("model.loading") : t("result.running")}
+          </p>
         ) : status === "completed" ? (
           <h3 className="max-w-[78ch] text-[0.9375rem] font-semibold leading-snug">
-            {outcome?.summary || (files.length ? t("result.wrote", { count: files.length }) : t("result.noFiles"))}
+            {outcome?.summary || (files.length ? t("result.wrote", { count: files.length }) : nothingWritten)}
           </h3>
         ) : (
           <>
@@ -603,6 +612,18 @@ function ResultPanel({
           {error.text}
         </p>
       ))}
+
+      {answer && said && (
+        <section className="border-t border-line pt-3">
+          <header className="mb-2 flex flex-wrap items-baseline gap-x-2">
+            <h4 className="text-[0.9375rem] font-semibold">{t(`stage.${said.stage}`)}</h4>
+            <span className="text-small text-ink-soft">
+              {[...new Set(said.turns.map((turn) => turn.name))].join(t("section.and"))}
+            </span>
+          </header>
+          <Prose text={answer} />
+        </section>
+      )}
 
       {files.length > 0 && (
         <div>
@@ -700,6 +721,10 @@ export function Timeline({
 
   const understand = stages.find((s) => s.stage === "understand");
   const section = stages.find((s) => s.stage === selected);
+  // A run with no build stage (plan only, or a question answered) writes nothing: its last stage is the result.
+  const said = tabs.some((tab) => tab.key === "build")
+    ? undefined
+    : stages.findLast((s) => s.stage !== "understand" && conclusionOf(s.turns).text);
   return (
     <div ref={root} className="text-read">
       <StageTabs
@@ -732,6 +757,7 @@ export function Timeline({
               onOpenFile={onOpenFile}
               onSeeReview={tabs.some((tab) => tab.key === "review") ? () => setPicked("review") : undefined}
               actions={actions}
+              said={said}
             />
           ) : section ? (
             <StagePanel key={section.id} section={section} closeOn={answered.length} />

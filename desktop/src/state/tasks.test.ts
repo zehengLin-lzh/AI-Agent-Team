@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeTask } from "../testing";
-import { groupTasks, matchesQuery, projectName, taskLine } from "./tasks";
+import { currentStatus, groupTasks, isCatchingUp, matchesQuery, projectName, taskLine } from "./tasks";
 import { activeAgent, applyEvents, emptyTimeline } from "./timeline";
 
 describe("groupTasks", () => {
@@ -61,5 +61,36 @@ describe("matchesQuery", () => {
     expect(matchesQuery(task, "shop")).toBe(true);
     expect(matchesQuery(task, "  ")).toBe(true);
     expect(matchesQuery(task, "billing")).toBe(false);
+  });
+});
+
+describe("a task's status from the list and from its stream", () => {
+  it("follows the stream while the task runs", () => {
+    expect(currentStatus("running", "waiting_for_user")).toBe("waiting_for_user");
+    expect(currentStatus("running", "completed")).toBe("completed");
+    expect(currentStatus("running", null)).toBe("running");
+    expect(currentStatus(undefined, null)).toBeUndefined();
+  });
+
+  it("does not bring an ended task back to life while its past is replayed", () => {
+    expect(currentStatus("completed", "running")).toBe("completed");
+    expect(currentStatus("failed", "waiting_for_user")).toBe("failed");
+    expect(currentStatus("interrupted", "running")).toBe("interrupted");
+    // Both ended: the stream's word is the later one.
+    expect(currentStatus("completed", "failed")).toBe("failed");
+  });
+
+  it("is catching up only while an ended task's record is still arriving", () => {
+    expect(isCatchingUp("completed", null, "connecting")).toBe(true);
+    expect(isCatchingUp("completed", "running", "live")).toBe(true);
+    expect(isCatchingUp("completed", "running", "reconnecting")).toBe(true);
+    // The last event came.
+    expect(isCatchingUp("completed", "completed", "live")).toBe(false);
+    // A record with no ending in it: the stream closing is the end of the wait.
+    expect(isCatchingUp("interrupted", "running", "ended")).toBe(false);
+    expect(isCatchingUp("completed", null, undefined)).toBe(false);
+    // A task still going is never held back.
+    expect(isCatchingUp("running", "running", "live")).toBe(false);
+    expect(isCatchingUp("running", null, "connecting")).toBe(false);
   });
 });
