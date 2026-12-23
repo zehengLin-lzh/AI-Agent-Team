@@ -30,7 +30,9 @@ from agent_team.agents.definitions import (
 from agent_team.agents.context import build_context_for_agent, build_pattern_context
 from agent_team.agents.complexity import TaskComplexity, classify_complexity
 from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model, set_active_model
-from agent_team.agents.closing import CLOSING_FORMAT, parse_closing
+from agent_team.agents.closing import (
+    CLOSING_FORMAT, FIX_INSTRUCTION, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing,
+)
 from agent_team.agents.questions import (
     MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
     questions_as_text,
@@ -46,6 +48,44 @@ def _fast_model() -> str | None:
     """The active source's model for light work (None: its own active model)."""
     from agent_team.llm.registry import resolve_tier_model
     return resolve_tier_model("fast")
+
+
+# Learning from a finished run goes on after the run has been reported.
+LEARNING_TIMEOUT_S = 180
+_learning: set[asyncio.Task] = set()
+
+
+def learn_in_background(user_plan: str, mode: str, phase_outputs: dict[str, str]) -> asyncio.Task:
+    """Store what a finished run can teach, without holding the run open.
+
+    The step asks a model to summarise the run. Done inside the run, the
+    task stayed "running" with nothing on screen for as long as that
+    call took: seconds with a fast model, minutes with a rate-limited one.
+    It is best-effort: a failure or a timeout loses only the lesson.
+    """
+    async def learn() -> None:
+        try:
+            from agent_team.learning.extractor import extract_session_knowledge
+            await asyncio.wait_for(
+                extract_session_knowledge(user_plan=user_plan, mode=mode, phase_outputs=phase_outputs),
+                LEARNING_TIMEOUT_S,
+            )
+        except Exception:
+            pass
+
+    task = asyncio.get_running_loop().create_task(learn())
+    _learning.add(task)
+    task.add_done_callback(_learning.discard)
+    return task
+
+
+async def stop_learning() -> None:
+    """Cancel learning still under way (the server is shutting down)."""
+    pending = list(_learning)
+    for task in pending:
+        task.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 def _parse_column_names_from_description(description: str) -> list[str]:
@@ -965,6 +1005,49 @@ class AgentTeam:
             )
         return output
 
+    async def fix_after_review(self, graph, exec_out: str) -> str:
+        """Have the executor fix what the review asked for, then have it checked.
+
+        Without this a run whose review ends in NEEDS WORK is handed over
+        as it is, with nobody acting on the review. One round only: a
+        second review that still objects is reported, not argued with.
+        Returns the executor's output to write files from.
+        """
+        review = self.phase_outputs.get("STAGE_REVIEWER") or ""
+        if (
+            self.plan_only or not exec_out or not review
+            or self.fix_loop_count >= REVIEW_FIX_ROUNDS
+            or parse_closing(review)["verdict"] != "needs_work"
+        ):
+            return exec_out
+        nodes = list(graph.nodes.values())
+        executor = next((n.config.agent_id for n in reversed(nodes)
+                         if n.config.stage == "executor" and not n.config.is_synthesis), None)
+        reviewer = next((n.config.agent_id for n in reversed(nodes)
+                         if n.config.stage == "reviewer"), None)
+        if not executor or not reviewer:
+            return exec_out
+
+        self.fix_loop_count += 1
+        await self.send_status("The review asked for changes. Fixing them (one round).", "fix")
+        revision = await self.run_agent(
+            executor, carry_on=(exec_out, FIX_INSTRUCTION.format(review=review)),
+        )
+        if not revision.strip():
+            self.phase_outputs[executor] = exec_out
+            return exec_out
+        # The first answer and the revision together are what gets written;
+        # a file output twice is written as revised.
+        fixed = await self.finish_writing(executor, f"{exec_out}\n\n{revision}")
+        self.phase_outputs["STAGE_EXECUTOR"] = self.phase_outputs["EXECUTOR"] = fixed
+
+        recheck = await self.run_agent(
+            reviewer, extra_instruction=RECHECK_INSTRUCTION.format(review=review, revision=revision),
+        )
+        if recheck.strip():
+            self.phase_outputs["STAGE_REVIEWER"] = recheck
+        return fixed
+
     def _parse_subagent_requests(self, output: str) -> list[dict]:
         """Parse ---SUBAGENT_REQUEST--- blocks from agent output."""
         requests = []
@@ -1747,9 +1830,12 @@ class AgentTeam:
                 # Post-stage: parse executor output into artifacts via domain plugin
                 exec_out = graph.stage_output("executor")
                 if exec_out:
+                    exec_out = await self.fix_after_review(graph, exec_out)
                     self.phase_outputs["EXECUTOR"] = exec_out
-                    from agent_team.domains.base import with_written_files
-                    artifacts = with_written_files(domain_plugin.parse_output(exec_out), exec_out)
+                    from agent_team.domains.base import latest_of_each_file, with_written_files
+                    artifacts = latest_of_each_file(
+                        with_written_files(domain_plugin.parse_output(exec_out), exec_out)
+                    )
                     for a in artifacts:
                         a.producer = "executor"
                         artifact_store.add(a)
@@ -1808,17 +1894,6 @@ class AgentTeam:
             except Exception:
                 pass
 
-            # Post-session: trigger learning
-            try:
-                from agent_team.learning.extractor import extract_session_knowledge
-                await extract_session_knowledge(
-                    user_plan=user_plan,
-                    mode=self.mode.value,
-                    phase_outputs=self.phase_outputs,
-                )
-            except Exception:
-                pass
-
             # How it ended, in the review's own words, for the page's result.
             closing = parse_closing(
                 self.phase_outputs.get("STAGE_REVIEWER") or self.phase_outputs.get("REVIEWER") or ""
@@ -1832,6 +1907,10 @@ class AgentTeam:
                 "token_summary": self.token_tracker.summary(),
                 "execution_path": self.execution_path,
             })
+
+            # Post-session learning reads the finished run with one more model
+            # call. Nobody waits on it: the run is already reported complete.
+            learn_in_background(user_plan, self.mode.value, dict(self.phase_outputs))
 
         except WebSocketDisconnect:
             pass

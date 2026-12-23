@@ -1,6 +1,6 @@
 """Ollama LLM client with streaming and non-streaming support."""
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from typing import AsyncGenerator
 import httpx
 from fastapi import WebSocket
@@ -54,7 +54,14 @@ class SessionTokenTracker:
         return self.total_prompt + self.total_completion
 
     def record(self, agent: str, stats: TokenStats) -> None:
-        self.agents[agent] = stats
+        """Add one call's usage. An agent that answers in several rounds is
+        counted for each of them, not only for its last."""
+        seen = self.agents.get(agent)
+        if seen is None:
+            self.agents[agent] = replace(stats)
+            return
+        for counted in fields(stats):
+            setattr(seen, counted.name, getattr(seen, counted.name) + getattr(stats, counted.name))
 
     def summary(self) -> dict:
         return {
