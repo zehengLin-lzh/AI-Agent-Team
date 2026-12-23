@@ -17,7 +17,41 @@ Summary: <one or two plain sentences for the person who asked: what was made or 
 Verdict: APPROVED
 
 Write "Verdict: NEEDS WORK" instead when something asked for is missing or
-wrong. Write the summary in the user's language; keep the two labels in English."""
+wrong. Write the summary in the user's language; keep the two labels in English.
+
+The files the executor wrote out are saved into the project by the system once
+this review is over. Judge their content; do not report them as missing from
+the folder, unsaved or unconfirmed on disk."""
+
+# One more pass by the executor when the review asks for changes.
+REVIEW_FIX_ROUNDS = 1
+
+FIX_INSTRUCTION = """\
+The review of your work asked for changes. It is below.
+
+Fix every problem it names. Output again, in full and in the same file format
+as before, each file that has to change. Leave out files that need no change:
+they are kept as you wrote them. Add nothing the review did not ask for.
+Start with the first file: the system saves what you output, so there is
+nothing to explain about saving.
+
+The review:
+{review}"""
+
+RECHECK_INSTRUCTION = """\
+The executor revised its work after the review below. What it changed follows
+the review; the files it did not output again are unchanged.
+
+Check only whether the problems the review named are now fixed. Say briefly
+which are and which are not, then end with the closing lines. The person who
+asked has not read the first review: the Summary line says what the whole
+run produced for them, not only what was revised.
+
+The review:
+{review}
+
+The revision:
+{revision}"""
 
 _SUMMARY = re.compile(r"^\s*\**\s*Summary\s*\**\s*[:：]\s*\**\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
 _VERDICT = re.compile(

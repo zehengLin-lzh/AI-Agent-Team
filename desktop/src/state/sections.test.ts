@@ -234,3 +234,44 @@ describe("resultOf", () => {
     expect(run([["outcome", { summary: "x", verdict: "great" }]]).outcome).toEqual({ summary: "x", verdict: "" });
   });
 });
+
+describe("a run the review sent back for one round", () => {
+  const timeline = run([
+    ["task_status", { status: "running" }],
+    ["stages", { stages: ["executor", "reviewer"] }],
+    ["agent_start", { agent: "EXEC_KAI" }],
+    ["token", { agent: "EXEC_KAI", content: "first version" }],
+    ["agent_done", { agent: "EXEC_KAI" }],
+    ["agent_start", { agent: "REV_QUINN" }],
+    ["token", { agent: "REV_QUINN", content: "Dinner is after sunset.\n\nVerdict: NEEDS WORK" }],
+    ["agent_done", { agent: "REV_QUINN" }],
+    ["status", { phase: "fix", message: "The review asked for changes. Fixing them (one round)." }],
+    ["agent_start", { agent: "EXEC_KAI" }],
+    ["token", { agent: "EXEC_KAI", content: "revised version" }],
+    ["agent_done", { agent: "EXEC_KAI" }],
+    ["agent_start", { agent: "REV_QUINN" }],
+    ["token", { agent: "REV_QUINN", content: "Fixed.\n\nVerdict: APPROVED" }],
+    ["agent_done", { agent: "REV_QUINN" }],
+    ["task_status", { status: "completed" }],
+  ]);
+  const stages = buildSections(timeline).sections.filter((s) => s.kind === "stage");
+
+  it("says under the review why the executor ran again", () => {
+    const review = stages.find((s) => s.kind === "stage" && s.stage === "review");
+    expect(review?.kind === "stage" && review.notes.map((n) => n.text)).toEqual([
+      "The review asked for changes. Fixing them (one round).",
+    ]);
+  });
+
+  it("keeps one build and one review section, each ending on its last answer", () => {
+    expect(stages.map((s) => s.kind === "stage" && [s.stage, s.turns.length])).toEqual([
+      ["build", 2], ["review", 2],
+    ]);
+    const build = stages[0];
+    expect(build.kind === "stage" && build.turns.at(-1)?.text).toContain("revised version");
+  });
+
+  it("ends with every step done", () => {
+    expect(buildSections(timeline).steps.every((s) => s.state === "done")).toBe(true);
+  });
+});

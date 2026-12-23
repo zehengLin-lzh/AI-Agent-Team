@@ -203,6 +203,62 @@ class TestAutoStream:
         assert text == "from only"
 
 
+    @pytest.mark.asyncio
+    async def test_with_every_source_resting_the_one_that_answered_last_goes_first(self, sources):
+        """Out of quota on the first, one rate limit on the second: the first is
+        not asked again before every single answer."""
+        limited, backup = Source("limited", "error"), Source("backup")
+        auto = sources(limited, backup)
+        await _stream(auto)                       # limited fails, backup answers
+        backup.behaviour = "error"
+        await _stream(auto)                       # backup fails once: now both rest
+        backup.behaviour = "ok"
+        asked_before = len(limited.asked_for)
+
+        text, events = await _stream(auto)
+
+        assert text == "from backup"
+        assert len(limited.asked_for) == asked_before     # not tried first again
+        assert "status" not in _types(events)
+
+    @pytest.mark.asyncio
+    async def test_a_source_that_answers_is_no_longer_resting(self, sources):
+        limited, backup = Source("limited", "error"), Source("backup")
+        auto = sources(limited, backup)
+        await _stream(auto)
+        backup.behaviour = "error"
+        limited.behaviour = "ok"
+        await _stream(auto)                       # backup fails, limited answers again
+        assert [s.name for s in await auto.candidates()] == ["limited", "backup"]
+
+    @pytest.mark.asyncio
+    async def test_one_run_is_told_of_a_switch_once(self, sources):
+        """Agents working side by side all meet the same failed source."""
+        limited, backup = Source("limited", "error", label="Limited"), Source("backup", label="Backup")
+        auto = sources(limited, backup)
+        run = CallbackEmitter()
+        for _ in range(3):
+            auto._resting.clear()                 # each agent started before the failure was known
+            text = await auto.stream("system", [{"role": "user", "content": "hi"}], run, "KAI")
+            assert text == "from backup"
+
+        assert [t for t, _ in run.events].count("status") == 1
+
+        another_run = CallbackEmitter()
+        auto._resting.clear()
+        await auto.stream("system", [{"role": "user", "content": "hi"}], another_run, "KAI")
+        assert [t for t, _ in another_run.events].count("status") == 1
+
+    @pytest.mark.asyncio
+    async def test_every_cut_off_answer_is_still_explained(self, sources):
+        """A block that stops partway is on the page; the line under it says why."""
+        auto = sources(Source("partial", "partial", label="Partial"), Source("backup"))
+        run = CallbackEmitter()
+        for _ in range(2):
+            await auto.stream("system", [{"role": "user", "content": "hi"}], run, "KAI")
+        assert [t for t, _ in run.events].count("status") == 2
+
+
 class TestAutoModels:
     @pytest.mark.asyncio
     async def test_a_tier_becomes_each_source_s_own_model(self, sources):

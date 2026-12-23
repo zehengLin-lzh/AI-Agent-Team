@@ -57,6 +57,19 @@ def with_written_files(artifacts: list[Artifact], raw_output: str) -> list[Artif
     return artifacts + file_artifacts(raw_output)
 
 
+def latest_of_each_file(artifacts: list[Artifact]) -> list[Artifact]:
+    """Keep one artifact per file path: the last one written.
+
+    An executor that revises its work outputs a file a second time; the
+    revision is the file, the first version is not written and then
+    overwritten.
+    """
+    last = {a.file_path: i for i, a in enumerate(artifacts)
+            if a.type is ArtifactType.CODE_FILE and a.file_path}
+    return [a for i, a in enumerate(artifacts)
+            if not (a.type is ArtifactType.CODE_FILE and a.file_path) or last[a.file_path] == i]
+
+
 class DomainPlugin(ABC):
     """Abstract domain plugin — provides domain-specific prompts and output handling.
 

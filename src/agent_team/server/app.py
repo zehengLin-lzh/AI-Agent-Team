@@ -139,6 +139,8 @@ async def _lifespan(app: FastAPI):
         if watchdog:
             watchdog.cancel()
         await manager.shutdown()
+        from agent_team.agents.runner import stop_learning
+        await stop_learning()
         store.close()
 
 

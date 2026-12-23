@@ -59,6 +59,7 @@ export function stageOf(agentId: string): StageKey {
 /** Status lines the reader needs; the rest is the pipeline talking to itself. */
 function worthShowing(item: Item<"status">): boolean {
   if (item.phase === "provider" || item.phase === "retry" || item.phase === "project") return true;
+  if (item.phase === "fix") return true;      // the review sent the work back for one round
   return item.phase === "execute" && UNFINISHED.test(item.text);
 }
 

@@ -86,12 +86,29 @@ class _Attempt:
         return getattr(self._inner, name)
 
 
+def _first_time(emitter, switch: tuple[str, str]) -> bool:
+    """Whether this run has not yet been told about this switch.
+
+    Agents that work side by side all meet the same failed source, and so
+    does every agent after them while the fallback is resting too.
+    """
+    try:
+        said = vars(emitter).setdefault("_auto_switches_said", set())
+    except TypeError:        # an emitter without attributes of its own
+        return True
+    if switch in said:
+        return False
+    said.add(switch)
+    return True
+
+
 class AutoProvider(LLMProvider):
     name = "auto"
     label = "Auto"
 
     def __init__(self) -> None:
         self._resting: dict[str, float] = {}             # name -> monotonic time it may be tried again
+        self._worked: dict[str, float] = {}              # name -> monotonic time it last answered
         self._usable_cache: dict[str, tuple[float, bool]] = {}
 
     # ── which sources, in which order ────────────────────────────────────
@@ -139,10 +156,19 @@ class AutoProvider(LLMProvider):
             if not await self._usable(name):
                 continue
             (resting if self._resting.get(name, 0) > now else fresh).append(get_provider(name))
+        # With nothing fresh left, start from the one that answered most
+        # recently: a source that is out of quota would otherwise be asked
+        # again before every single answer.
+        resting.sort(key=lambda source: -self._worked.get(source.name, 0.0))
         return fresh + resting
 
     def _rest(self, name: str) -> None:
         self._resting[name] = time.monotonic() + COOLDOWN_S
+
+    def _answered(self, name: str) -> None:
+        """It works again, whatever went wrong before."""
+        self._worked[name] = time.monotonic()
+        self._resting.pop(name, None)
 
     # ── which model to ask a source for ──────────────────────────────────
 
@@ -201,6 +227,7 @@ class AutoProvider(LLMProvider):
                 text, attempt.error = "", attempt.error or f"{type(exc).__name__}: {exc}"
 
             if text and not attempt.error:
+                self._answered(source.name)
                 await attempt.deliver_unstreamed(agent_name, text)  # no-op if it streamed
                 return text
 
@@ -216,6 +243,9 @@ class AutoProvider(LLMProvider):
                 # A cut-off answer stays in the timeline as its own closed
                 # block; the next source starts a new one.
                 what = "stopped partway" if attempt.streamed else "could not answer"
+                switch = (source.name, sources[index + 1].name)
+                if not attempt.streamed and not _first_time(emitter, switch):
+                    continue   # this run was told already; once is enough
                 await emitter.emit("status", {
                     "phase": "provider",
                     "message": (
@@ -254,6 +284,7 @@ class AutoProvider(LLMProvider):
                 last = exc
                 text = ""
             if text:
+                self._answered(source.name)
                 return text
             self._rest(source.name)
         if last:

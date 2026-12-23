@@ -222,6 +222,25 @@
 
 ### Changed
 
+- **A review that ends in NEEDS WORK is acted on.** The run used to end
+  there, with the review's objections handed to the user and nobody
+  fixing them. Now the executor gets the review and outputs again the
+  files that have to change, and the lead reviewer checks that revision
+  against its own objections and closes the run with a new summary and
+  verdict. One round only: a second review that still objects is
+  reported as it is. The files are written once, each in its latest
+  version. This adds up to two model calls to a run whose review
+  objects. Plan-only runs are not affected. The page says under the
+  review why the executor ran again.
+- **Learning from a finished run no longer holds the run open.** The step
+  that summarises a run into the memory database asks a model once more.
+  It ran before the run was reported complete, so a finished task stayed
+  "running" with nothing on screen: 9 to 44 seconds with a fast model
+  in our runs, about 3 minutes with a rate-limited free one. It now
+  starts after `complete`, in the background, gives up after 3 minutes,
+  and is cancelled when the server shuts down. It still costs that one
+  call.
+
 - **A run that writes no files shows what it said as its result.** A
   plan-only task (or any run with no build stage) used to end on a
   result page that said only "The task finished without writing any
@@ -285,6 +304,24 @@
   change in behaviour.
 
 ### Fixed
+
+- **A run's token total counted only each agent's last answer.** An agent
+  that answers in several rounds (the understanding and review stages
+  do) overwrote its own earlier numbers, so a typical run showed about
+  half of what it used: 72.9k shown for 139k used, 119k for 228k. Every
+  answer is now added. The summary's `per_agent` numbers are per agent
+  across its rounds.
+- **"Auto" asked a source that is out of quota again before every
+  answer.** With the first source out of quota and the fallback rate
+  limited once, both were resting and the first was tried first each
+  time: slower, and the same "could not answer, switching" line
+  appeared up to six times in one run. With every source resting, the
+  one that answered most recently now goes first, a source that answers
+  stops resting, and a run is told of a given switch once.
+- **Reviewers reported files as not written.** They cannot see the disk,
+  and the files are saved after the review; a review summary said the
+  files were "not confirmed written" when they were. Reviewers are now
+  told the system saves them.
 
 - **A task still lists what it changed after you decide on it.** Once
   changes were merged, kept on their branch or discarded, the task's
