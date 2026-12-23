@@ -107,6 +107,48 @@ describe("tabsOf", () => {
   });
 });
 
+describe("step states", () => {
+  const upTo = (...tail: [string, Record<string, unknown>][]) =>
+    buildSections(run([
+      ["task_status", { status: "running" }],
+      ["stages", { stages: ["thinker", "planner", "executor", "reviewer"] }],
+      ["agent_start", { agent: "THINK_SOREN" }],
+      ["agent_done", { agent: "THINK_SOREN" }],
+      ["agent_start", { agent: "PLAN_ATLAS" }],
+      ...tail,
+    ])).steps.map((step) => `${step.key}:${step.state}`);
+
+  it("a cancelled run finished only the stages before the one it stopped in", () => {
+    expect(upTo(["task_status", { status: "cancelled" }])).toEqual([
+      "analyze:done", "plan:stopped", "build:todo", "review:todo", "result:current",
+    ]);
+  });
+
+  it("the same for a run that failed or was interrupted", () => {
+    for (const status of ["failed", "interrupted"]) {
+      expect(upTo(["agent_done", { agent: "PLAN_ATLAS" }], ["task_status", { status }])).toEqual([
+        "analyze:done", "plan:stopped", "build:todo", "review:todo", "result:current",
+      ]);
+    }
+  });
+
+  it("a run that completed finished every stage, and a running one is on its current stage", () => {
+    expect(upTo(["agent_done", { agent: "PLAN_ATLAS" }], ["task_status", { status: "completed" }])).toEqual([
+      "analyze:done", "plan:done", "build:done", "review:done", "result:done",
+    ]);
+    expect(upTo()).toEqual(["analyze:done", "plan:current", "build:todo", "review:todo", "result:todo"]);
+  });
+
+  it("a run cancelled before any stage spoke finished none", () => {
+    const steps = buildSections(run([
+      ["task_status", { status: "running" }],
+      ["stages", { stages: ["thinker", "planner"] }],
+      ["task_status", { status: "cancelled" }],
+    ])).steps.map((step) => `${step.key}:${step.state}`);
+    expect(steps).toEqual(["analyze:todo", "plan:todo", "result:current"]);
+  });
+});
+
 describe("secondsBetween", () => {
   it("counts whole seconds, and nothing when a stamp is missing or they run backwards", () => {
     expect(secondsBetween("2026-01-01T00:00:00Z", "2026-01-01T00:01:52.400Z")).toBe(112);
@@ -159,6 +201,33 @@ describe("resultOf", () => {
       { path: "a.py", status: "added", additions: 24, deletions: 0 },
       { path: "logo.png", status: "modified", additions: null, deletions: null },
     ]);
+  });
+
+  it("after the changes were merged, kept or discarded, lists what the run ended with", () => {
+    const decided = run([
+      ["task_status", { status: "running" }],
+      ["agent_start", { agent: "EXEC_KAI" }],
+      ["agent_done", { agent: "EXEC_KAI" }],
+      ["file_changes", { files: [{ path: "a.py", is_new: true }] }],
+      ["task_review", {
+        review: "pending", files: 2, branch: "task/x",
+        changes: [
+          { path: "a.py", status: "added", additions: 24, deletions: 0, binary: false },
+          { path: "logo.png", status: "modified", additions: 0, deletions: 0, binary: true },
+        ],
+      }],
+      ["task_status", { status: "completed" }],
+      ["task_review", { review: "merged", branch: "task/x", base_branch: "main" }],
+    ]);
+    const result = resultOf(decided);
+    expect(result.review?.review).toBe("merged");
+    expect(result.files).toEqual([
+      { path: "a.py", status: "added", additions: 24, deletions: 0 },
+      { path: "logo.png", status: "modified", additions: null, deletions: null },
+    ]);
+    // While the branch is still there, what it holds now wins.
+    const live = [{ path: "a.py", status: "added" as const, additions: 30, deletions: 0, binary: false, diff: "", truncated: false }];
+    expect(resultOf(decided, live).files).toEqual([{ path: "a.py", status: "added", additions: 30, deletions: 0 }]);
   });
 
   it("an unknown verdict is no verdict", () => {

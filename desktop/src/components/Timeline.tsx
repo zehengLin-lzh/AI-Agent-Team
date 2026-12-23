@@ -95,7 +95,13 @@ function StageTabs({
               on
                 ? "bg-accent-wash font-medium text-accent"
                 : `hover:bg-hover ${
-                    live ? "text-run" : tab.state === "done" ? "text-done" : tab.state === "current" ? "text-ink" : "text-ink-faint"
+                    live
+                      ? "text-run"
+                      : tab.state === "done"
+                        ? "text-done"
+                        : tab.state === "current" || tab.state === "stopped"
+                          ? "text-ink"
+                          : "text-ink-faint"
                   }`
             }`}
           >

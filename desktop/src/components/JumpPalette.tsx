@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
 import { matchesQuery, orderTasks, projectName, projectPath } from "../state/tasks";
-import { StatusLabel } from "./ui";
+import { TaskStateLine } from "./Sidebar";
 
 /** Type a few letters of a task's name and press Enter to go to it. */
 export function JumpPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -94,7 +94,9 @@ export function JumpPalette({ open, onClose }: { open: boolean; onClose: () => v
                   </span>
                 )}
               </span>
-              <StatusLabel status={task.status} className="shrink-0 text-small" />
+              <span className="max-w-[45%] shrink-0 text-small">
+                <TaskStateLine task={task} />
+              </span>
             </li>
           ))}
         </ul>

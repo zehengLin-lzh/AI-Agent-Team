@@ -33,7 +33,8 @@ export type Section =
 
 export interface Step {
   key: StepKey;
-  state: "done" | "current" | "todo";
+  /** "stopped": the run ended while this stage was still at work. */
+  state: "done" | "current" | "todo" | "stopped";
 }
 
 const BACKEND_STAGES: Record<string, StageKey> = {
@@ -157,11 +158,19 @@ function buildSteps(timeline: Timeline, sections: Section[]): Step[] {
   const at = current === null ? keys.length : keys.indexOf(current);
   // Once answered, the asking stage runs again with the answers: the questions stay done.
   const answered = sections.every((s) => s.kind !== "question" || s.item.answer !== undefined);
-  return keys.map((key, index) => ({
-    key,
-    state:
-      index < at || (key === "ask" && answered && current !== "ask") ? "done" : index === at ? "current" : "todo",
-  }));
+  // A run that was cancelled or failed finished only the stages before the one it stopped in.
+  let stoppedAt = keys.length;
+  if (over && status !== "completed") {
+    const last = timeline.items.findLast((i) => i.kind === "agent");
+    stoppedAt = last?.kind === "agent" ? keys.indexOf(stageOf(last.agent)) : -1;
+  }
+  return keys.map((key, index): Step => {
+    if (index === at) return { key, state: "current" };
+    if (key === "ask" && answered && current !== "ask") return { key, state: "done" };
+    if (index > at) return { key, state: "todo" };
+    if (index === stoppedAt) return { key, state: "stopped" };
+    return { key, state: index < stoppedAt ? "done" : "todo" };
+  });
 }
 
 const HANDOFF = /-{3}HANDOFF-{3}[\s\S]*?(-{3}END_HANDOFF-{3}|$)/g;
@@ -293,6 +302,7 @@ function countDiff(diff: string): [number, number] {
  */
 export function resultOf(timeline: Timeline, changes?: ChangedFile[]): Result {
   const items = timeline.items;
+  const reviewed = items.findLast((item): item is Item<"review"> => item.kind === "review" && !!item.changes)?.changes;
   let files: ResultFile[];
   if (changes?.length) {
     files = changes.map((file) => ({
@@ -301,6 +311,9 @@ export function resultOf(timeline: Timeline, changes?: ChangedFile[]): Result {
       additions: file.binary ? null : file.additions,
       deletions: file.binary ? null : file.deletions,
     }));
+  } else if (reviewed?.length) {
+    // The worktree is gone (merged, kept, discarded): what the run ended with is on record.
+    files = reviewed.map((file) => ({ ...file }));
   } else {
     const byPath = new Map<string, ResultFile>();
     for (const item of items) {

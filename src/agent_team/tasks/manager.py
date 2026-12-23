@@ -64,8 +64,8 @@ class TaskManager:
     def _repo_lock(self, repo_path: str) -> asyncio.Lock:
         return self._repo_locks.setdefault(repo_path, asyncio.Lock())
 
-    def _collect_changes(self, task: Task) -> int | None:
-        """How many files the task changed; with none, its empty worktree is removed.
+    def _collect_changes(self, task: Task) -> list[wt.FileChange] | None:
+        """The files the task changed; with none, its empty worktree is removed.
 
         None for a task that has no worktree. Runs git, so it blocks: on
         the event loop, call it in a thread. It touches neither the store
@@ -73,19 +73,30 @@ class TaskManager:
         """
         if not (task.repo_path and task.worktree_path and task.base_commit):
             return None
-        count = len(wt.changes(task.worktree_path, task.base_commit))
-        if not count:
+        changed = wt.changes(task.worktree_path, task.base_commit)
+        if not changed:
             wt.discard(task.repo_path, task.worktree_path, task.branch, self._worktrees_dir)
-        return count
+        return changed
 
-    def _record_changes(self, task: Task, emitter: TaskEmitter, count: int | None) -> None:
-        """After a run: put the task's changes up for review, or forget its worktree."""
-        if count is None:
+    def _record_changes(self, task: Task, emitter: TaskEmitter, changed: list[wt.FileChange] | None) -> None:
+        """After a run: put the task's changes up for review, or forget its worktree.
+
+        The event keeps each file's name and line counts (not its diff), so
+        the task can still say what it changed once the worktree is gone.
+        """
+        if changed is None:
             return
-        if count:
-            self.store.update_task(task.id, review=Review.PENDING, review_files=count)
+        if changed:
+            self.store.update_task(task.id, review=Review.PENDING, review_files=len(changed))
             emitter.record(EVT_TASK_REVIEW, {
-                "review": Review.PENDING.value, "files": count, "branch": task.branch,
+                "review": Review.PENDING.value, "files": len(changed), "branch": task.branch,
+                "changes": [
+                    {
+                        "path": c.path, "status": c.status, "binary": c.binary,
+                        "additions": c.additions, "deletions": c.deletions,
+                    }
+                    for c in changed
+                ],
             })
         else:
             self.store.update_task(task.id, worktree_path=None, branch=None)
@@ -171,8 +182,8 @@ class TaskManager:
                 current = self.get(task.id)
                 if current.worktree_path:
                     async with self._repo_lock(current.repo_path):
-                        count = await asyncio.to_thread(self._collect_changes, current)
-                    self._record_changes(current, emitter, count)
+                        changed = await asyncio.to_thread(self._collect_changes, current)
+                    self._record_changes(current, emitter, changed)
             except Exception as exc:
                 emitter.record("status", {
                     "phase": "worktree", "message": f"Could not collect changes: {exc}",

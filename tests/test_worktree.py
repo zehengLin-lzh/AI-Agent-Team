@@ -141,6 +141,26 @@ class TestIsolation:
         assert events[-1]["data"] == {"status": "completed"}
 
     @pytest.mark.asyncio
+    async def test_review_event_keeps_each_file_and_its_counts_after_the_worktree_is_gone(self, repo, store, trees):
+        manager = TaskManager(store, writing({**EDIT, "docs/readme.md": None}), worktrees_dir=trees)
+        task = manager.create("Edit", execution_path=str(repo))
+        await _finish(manager, task.id)
+        live = await manager.changes(task.id)
+
+        await manager.accept(task.id)                            # merged: the worktree is removed
+        assert await manager.changes(task.id) == []
+        pending = next(e["data"] for e in manager.events(task.id) if e["type"] == "task_review")
+        assert pending["files"] == len(live) == 3
+        assert pending["changes"] == [
+            {
+                "path": c["path"], "status": c["status"], "binary": c["binary"],
+                "additions": c["additions"], "deletions": c["deletions"],
+            }
+            for c in live
+        ]
+        assert all("diff" not in c for c in pending["changes"])  # the log does not carry the code
+
+    @pytest.mark.asyncio
     async def test_changes_lists_added_modified_deleted(self, repo, store, trees):
         files = {**EDIT, "docs/readme.md": None}
         manager = TaskManager(store, writing(files), worktrees_dir=trees)

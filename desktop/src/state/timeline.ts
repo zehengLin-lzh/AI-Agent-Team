@@ -40,8 +40,31 @@ export type TimelineItem =
     }
   | { kind: "files"; id: string; files: FileChange[]; baseDir?: string }
   | { kind: "error"; id: string; text: string }
-  | { kind: "review"; id: string; review: Review; files: number; branch: string; baseBranch: string }
+  | {
+      kind: "review"; id: string; review: Review; files: number; branch: string; baseBranch: string;
+      /** What was put up for review: each file and its line counts, without the diffs. */
+      changes?: ReviewedFile[];
+    }
   | { kind: "end"; id: string; status: TaskStatus; error?: string };
+
+/** A file a task changed, as the backend counted it when the run ended. */
+export interface ReviewedFile {
+  path: string;
+  status: "added" | "modified" | "deleted";
+  /** Null for a binary file, which has no lines to count. */
+  additions: number | null;
+  deletions: number | null;
+}
+
+function reviewedFiles(raw: unknown): ReviewedFile[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.flatMap((file) => {
+    if (!file || typeof file.path !== "string") return [];
+    const status = file.status === "added" || file.status === "deleted" ? file.status : "modified";
+    const count = (n: unknown) => (file.binary || typeof n !== "number" ? null : n);
+    return [{ path: file.path, status, additions: count(file.additions), deletions: count(file.deletions) }];
+  });
+}
 
 /** How the review said the run ended. */
 export interface Outcome {
@@ -287,6 +310,7 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
         kind: "review", id: nextId(), review: data.review as Review,
         files: Number(data.files ?? 0), branch: String(data.branch ?? ""),
         baseBranch: String(data.base_branch ?? ""),
+        changes: reviewedFiles(data.changes),
       });
       break;
 
