@@ -245,6 +245,12 @@
 
 ### Fixed
 
+- **The task page folds again once a question is answered.** A stage's
+  full text or process, opened to read before answering, stayed open
+  and kept growing while the stage ran again with the answers. Sending
+  the answer now closes it. Long text that is still being written is
+  shown as a short window of its latest lines, with "show all" for the
+  rest, so the page no longer grows under the reader.
 - **An executor that stops short is asked to carry on.** Smaller models
   often end their turn after `Next: some/file`, run into their output
   limit in the middle of a file, or say they created a file they never

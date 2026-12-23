@@ -295,6 +295,14 @@ select {
   overflow: hidden;
   mask-image: linear-gradient(to bottom, #000 55%, transparent);
 }
+/* Text still being written: the same window, held to its latest lines. */
+.clamped-live {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: 7.5em;
+  overflow: hidden;
+  mask-image: linear-gradient(to top, #000 55%, transparent);
+}
 
 /* First start: something is happening, for as long as it takes. */
 @keyframes progress-slide {

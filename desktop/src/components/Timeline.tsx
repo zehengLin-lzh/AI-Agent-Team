@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -92,18 +92,24 @@ function SectionShell({
   );
 }
 
-/** Long text is cut short until asked for; text still being written is shown whole. */
-function Foldable({ text, live }: { text: string; live: boolean }) {
+/**
+ * Long text is cut short until asked for. Finished text shows how it
+ * begins; text still being written shows its latest lines, so the page
+ * does not grow under the reader while an agent writes.
+ */
+function Foldable({ text, live, closeOn }: { text: string; live: boolean; closeOn: number }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  // The reader moved on (answered a question): what they had opened closes again.
+  useEffect(() => setOpen(false), [closeOn]);
   const long = text.length > 900 || text.split("\n").length > 14;
-  const folded = long && !open && !live;
+  const folded = long && !open;
   return (
     <>
-      <div className={folded ? "clamped" : undefined}>
+      <div className={folded ? (live ? "clamped-live" : "clamped") : undefined}>
         <Prose text={text} />
       </div>
-      {long && !live && (
+      {long && (
         <button
           type="button"
           aria-expanded={open}
@@ -142,10 +148,13 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Every turn of a stage, for the reader who wants to see how it got there. */
-function Turns({ turns, label }: { turns: AgentItem[]; label: string }) {
+function Turns({ turns, label, closeOn }: { turns: AgentItem[]; label: string; closeOn: number }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  // Opened to read before answering: once the answer is sent, it closes again.
+  useEffect(() => setOpen(false), [closeOn]);
   return (
-    <details className="mt-2">
+    <details className="mt-2" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer text-small text-ink-soft hover:text-ink">{label}</summary>
       <ol className="mt-2 flex flex-col gap-3 border-l border-line pl-3">
         {turns.map((turn) => (
@@ -170,11 +179,14 @@ function StageSection({
   section,
   number,
   open,
+  closeOn,
 }: {
   section: Extract<Section, { kind: "stage" }>;
   number: number;
   /** Questions of this stage the user has not answered yet. */
   open: AskedQuestion[];
+  /** Changes when the user answers: whatever they had unfolded folds again. */
+  closeOn: number;
 }) {
   const { t } = useTranslation();
   const { turns, notes, stage } = section;
@@ -208,7 +220,7 @@ function StageSection({
             {open.length > 0 && <Row label={t("brief.open")}>{open.map((q) => q.text).join(" ")}</Row>}
           </dl>
         ) : text ? (
-          <Foldable text={text} live={Boolean(writing)} />
+          <Foldable text={text} live={Boolean(writing)} closeOn={closeOn} />
         ) : (
           !writing && !errors.length && <p className="text-ink-faint">{t("task.noOutput")}</p>
         )}
@@ -229,6 +241,7 @@ function StageSection({
       {(turns.length > 1 || brief) && (
         <Turns
           turns={turns}
+          closeOn={closeOn}
           label={brief && turns.length === 1 ? t("section.fullText") : t("section.rounds", { count: turns.length })}
         />
       )}
@@ -383,6 +396,7 @@ export function Timeline({
   const names = new Map<string, string>();
   for (const item of timeline.items) if (item.kind === "agent") names.set(item.agent, item.name);
   const started = sections.some((s) => s.kind === "stage");
+  const answered = timeline.items.filter((i) => i.kind === "question" && i.answer !== undefined).length;
 
   let number = 0;
   return (
@@ -406,6 +420,7 @@ export function Timeline({
                   open={
                     pending?.kind === "question" && waiting && section.stage === "understand" ? pending.questions : []
                   }
+                  closeOn={answered}
                 />
               );
             case "question":

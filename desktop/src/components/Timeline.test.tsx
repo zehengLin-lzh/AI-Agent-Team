@@ -198,6 +198,61 @@ describe("the task page", () => {
     expect(done.map((li) => li.textContent)).toEqual(["Ask"]);
   });
 
+  it("folds what the reader had opened once they answer", () => {
+    render(asking());
+    const process = () => host.querySelector("details") as HTMLDetailsElement;
+    // Opened to read the whole brief before answering…
+    act(() => {
+      process().open = true;
+      process().dispatchEvent(new Event("toggle"));
+    });
+    expect(process().open).toBe(true);
+
+    // …and still open while the question waits, also when the page redraws.
+    render(asking());
+    expect(process().open).toBe(true);
+
+    render([
+      ...asking(),
+      ev("user_reply", { content: "Part time", answers: [{ id: "q1", question: QUESTIONS[0].text, answer: "Part time" }] }),
+      ev("task_status", { status: "running" }),
+    ]);
+    expect(process().open).toBe(false);
+  });
+
+  it("shows a long answer still being written as a short window of its latest lines", () => {
+    const long = Array.from({ length: 40 }, (_, n) => `Line ${n + 1} of the analysis.`).join("\n\n");
+    const writing = [
+      ev("user_message", { content: "Give me a startup idea" }),
+      ev("task_status", { status: "running" }),
+      ev("agent_start", { agent: "THINK_SOREN", display_name: "Soren" }),
+      ev("agent_text", { agent: "THINK_SOREN", content: long }),
+    ];
+    render(writing);
+    expect(host.querySelector(".clamped-live")).not.toBeNull();
+    expect(host.querySelector(".clamped")).toBeNull();
+
+    // The reader can still unfold it while it is being written.
+    click("Show all");
+    expect(host.querySelector(".clamped-live")).toBeNull();
+    click("Show less");
+
+    // Finished: the same window, now showing how the text begins.
+    render([...writing, ev("agent_done", { agent: "THINK_SOREN" })]);
+    expect(host.querySelector(".clamped-live")).toBeNull();
+    expect(host.querySelector(".clamped")).not.toBeNull();
+  });
+
+  it("leaves a short answer being written as it is", () => {
+    render([
+      ev("task_status", { status: "running" }),
+      ev("agent_start", { agent: "THINK_SOREN", display_name: "Soren" }),
+      ev("agent_text", { agent: "THINK_SOREN", content: "Two lines.\n\nNo more." }),
+    ]);
+    expect(host.querySelector(".clamped-live")).toBeNull();
+    expect(button("Show all")).toBeUndefined();
+  });
+
   it("a stage's later turns join its section instead of starting a new one", () => {
     render([
       ev("task_status", { status: "running" }),
