@@ -76,8 +76,7 @@
     "heading": "写入的文件",
     "new": "新建",
     "changed": "修改",
-    "diff": "查看改动",
-    "in": "位于 {{dir}}"
+    "diff": "查看改动"
   },
   "end": {
     "completed": "任务已完成。",

@@ -1668,7 +1668,8 @@ class AgentTeam:
                 exec_out = graph.stage_output("executor")
                 if exec_out:
                     self.phase_outputs["EXECUTOR"] = exec_out
-                    artifacts = domain_plugin.parse_output(exec_out)
+                    from agent_team.domains.base import with_written_files
+                    artifacts = with_written_files(domain_plugin.parse_output(exec_out), exec_out)
                     for a in artifacts:
                         a.producer = "executor"
                         artifact_store.add(a)
@@ -1680,7 +1681,7 @@ class AgentTeam:
                             f"Validation: {len(issues)} issue(s) found", "review",
                         )
 
-                    # Write code file artifacts to disk (coding domain)
+                    # Write the files the executor produced, whatever the domain
                     from agent_team.artifacts.renderer import write_code_artifacts
                     file_changes = write_code_artifacts(
                         artifacts, execution_path=self.execution_path,
@@ -1689,6 +1690,7 @@ class AgentTeam:
                         await self.ws.send_json({
                             "type": "file_changes",
                             "changes": file_changes,
+                            "base_dir": str(_resolve_base_dir(self.execution_path).resolve()),
                         })
                         await self._warn_about_unseen_rewrites(
                             c["path"] for c in file_changes if not c["is_new"]

@@ -43,7 +43,7 @@ function StageBar({ steps }: { steps: Step[] }) {
           key={step.key}
           aria-current={step.state === "current" ? "step" : undefined}
           data-state={step.state}
-          className={`flex min-w-0 flex-auto items-center justify-center gap-1 rounded-md px-1.5 py-1 ${
+          className={`flex min-w-0 flex-auto items-center justify-center gap-1 rounded-md px-0.5 py-1 @md:px-1.5 ${
             step.state === "current"
               ? "bg-accent-wash font-medium text-accent"
               : step.state === "done"
@@ -305,12 +305,8 @@ function Files({ item }: { item: FilesItem }) {
   const { t } = useTranslation();
   return (
     <div>
-      <h4 className="text-small font-semibold">
-        {t("files.heading")}
-        {item.baseDir && (
-          <span className="ml-2 font-normal text-ink-soft">{t("files.in", { dir: item.baseDir })}</span>
-        )}
-      </h4>
+      {/* Where they went is the task's folder, already named in the bar above. */}
+      <h4 className="text-small font-semibold">{t("files.heading")}</h4>
       <ul className="mt-0.5">
         {item.files.map((file) => (
           <li key={file.path} className="py-0.5">

@@ -219,11 +219,15 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     case "file_changes": {
       const raw: unknown[] = Array.isArray(data.files) ? data.files
         : Array.isArray(data.changes) ? data.changes : [];
+      const baseDir = typeof data.base_dir === "string" ? data.base_dir.replace(/\/+$/, "") : "";
+      // Inside the project a path is given from its folder, not from the disk's root.
+      const inProject = (path: string) =>
+        baseDir && path.startsWith(`${baseDir}/`) ? path.slice(baseDir.length + 1) : path;
       const files = raw.map((entry): FileChange => {
-        if (typeof entry === "string") return { path: entry, isNew: false };
+        if (typeof entry === "string") return { path: inProject(entry), isNew: false };
         const f = entry as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
         return {
-          path: String(f.path ?? f.file ?? f.name ?? ""),
+          path: inProject(String(f.path ?? f.file ?? f.name ?? "")),
           isNew: Boolean(f.is_new ?? f.new ?? f.created),
           diff: typeof f.diff === "string" && f.diff ? f.diff : undefined,
         };

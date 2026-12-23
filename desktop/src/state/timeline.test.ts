@@ -170,6 +170,23 @@ describe("timeline", () => {
     expect(files[1]).toMatchObject({ files: [{ path: "b.py", isNew: false }, { path: "c.py", isNew: false }] });
   });
 
+  it("gives written files from the project's folder, not from the disk's root", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("file_changes", {
+        base_dir: "/home/me/proj/",
+        changes: [
+          { path: "/home/me/proj/plan/week1.md", is_new: true },
+          { path: "/home/me/project-two/x.md" },      // a folder that only starts the same
+          "/home/me/proj/notes.md",
+        ],
+      }),
+    ]);
+    expect(tl.items[0]).toMatchObject({
+      files: [{ path: "plan/week1.md" }, { path: "/home/me/project-two/x.md" }, { path: "notes.md" }],
+    });
+  });
+
   it("ends the timeline and stops any streaming card on a final status", () => {
     seq = 0;
     const tl = applyEvents(emptyTimeline(), [

@@ -76,8 +76,7 @@
     "heading": "Files written",
     "new": "New",
     "changed": "Changed",
-    "diff": "Show changes",
-    "in": "in {{dir}}"
+    "diff": "Show changes"
   },
   "end": {
     "completed": "Task finished.",

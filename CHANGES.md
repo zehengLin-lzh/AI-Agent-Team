@@ -245,6 +245,23 @@
 
 ### Fixed
 
+- **Tasks that are not code now write their files.** Only the coding
+  domain turned the executor's `--- FILE: … --- END FILE ---` blocks
+  into files; a general, writing, research or data task that produced a
+  set of documents finished with nothing on disk. Every domain now
+  writes the files its executor hands over. Outside coding only the
+  explicit blocks count, so an example shown inside a document is not
+  written as a file.
+- **A plan's prose is no longer mistaken for paths.** Any two words
+  joined by a slash after a space ("80/20", "weekly/monthly") were
+  created as folders in the project. A path is now taken only from a
+  `Step N: … → path →` line or a drawn file tree, has to be a file with
+  an extension or a folder written with its closing slash, and is never
+  created outside the task's folder.
+- **The task page shows a written file as its name over its content**,
+  set as code, instead of running the file's text into the agent's
+  answer. Files in the result list are given from the project's folder
+  rather than as full disk paths.
 - **Your answer to an agent's question now reaches the agents.** It was
   appended to a record the model never saw, so the next agent asked the
   same thing again. The answers are now put in front of every agent that

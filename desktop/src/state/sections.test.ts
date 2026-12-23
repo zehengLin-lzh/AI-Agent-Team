@@ -35,6 +35,34 @@ describe("readableText", () => {
       "#### Tasks\n1. One\n\n#### Implicit requirements\n- Two\n\nNote: stays as it is.",
     );
   });
+  it("shows a file the agent wrote out as its name over its content, untouched", () => {
+    const text = [
+      "Two files.", "",
+      "--- FILE: notes/计划.md ---",
+      "# Plan", "", "Usage:", "```sh", "run", "```", "-> Routing to: nobody",
+      "--- END FILE ---", "",
+      "--- FILE: data.csv ---", "```csv", "a,b", "```", "--- END FILE ---", "",
+      "Done.",
+    ].join("\n");
+    expect(readableText(text)).toBe([
+      "Two files.", "",
+      "**`notes/计划.md`**", "",
+      "````", "# Plan", "", "Usage:", "```sh", "run", "```", "-> Routing to: nobody", "````", "",
+      "**`data.csv`**", "",
+      "```", "a,b", "```", "",
+      "Done.",
+    ].join("\n"));
+  });
+  it("keeps a fence that closes the file's own last code block", () => {
+    expect(readableText("--- FILE: README.md ---\nRun:\n```sh\nmake\n```\n--- END FILE ---")).toBe(
+      "**`README.md`**\n\n````\nRun:\n```sh\nmake\n```\n````",
+    );
+  });
+  it("shows a file still being written as far as it has got", () => {
+    expect(readableText("Writing.\n--- FILE: a.py ---\nx = 1\ny =")).toBe(
+      "Writing.\n\n**`a.py`**\n\n```\nx = 1\ny =\n```",
+    );
+  });
   it("leaves ordinary text alone", () => {
     expect(readableText("A --- B\n\n---\n\nC")).toBe("A --- B\n\n---\n\nC");
   });

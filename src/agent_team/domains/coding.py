@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import re
-from agent_team.domains.base import DomainPlugin
-from agent_team.artifacts.types import Artifact, ArtifactType
+from agent_team.domains.base import DomainPlugin, file_artifacts
+from agent_team.artifacts.types import Artifact
 
 
 _CODING_KW = re.compile(
@@ -12,11 +12,6 @@ _CODING_KW = re.compile(
     r"python|javascript|typescript|rust|go|java|html|css|"
     r"server|client|frontend|backend|fullstack|database|schema)\b",
     re.IGNORECASE,
-)
-
-_FILE_BLOCK = re.compile(
-    r"---\s*FILE:\s*(.+?)\s*---\s*\n(.*?)---\s*END\s*FILE\s*---",
-    re.DOTALL,
 )
 
 
@@ -59,30 +54,7 @@ If fixes needed: FIX_REQUIRED: followed by specific issues."""
 
     def parse_output(self, raw_output: str) -> list[Artifact]:
         """Extract --- FILE --- blocks into code file artifacts."""
-        from agent_team.files.writer import _normalize_file_blocks
-        normalized = _normalize_file_blocks(raw_output)
-        artifacts = []
-        for match in _FILE_BLOCK.finditer(normalized):
-            path = match.group(1).strip()
-            content = match.group(2)
-            # Detect language from extension
-            ext = path.rsplit(".", 1)[-1] if "." in path else ""
-            lang_map = {
-                "py": "python", "js": "javascript", "ts": "typescript",
-                "jsx": "javascript", "tsx": "typescript", "rs": "rust",
-                "go": "go", "java": "java", "rb": "ruby",
-                "html": "html", "css": "css", "sql": "sql",
-                "yaml": "yaml", "yml": "yaml", "json": "json",
-                "toml": "toml", "md": "markdown", "sh": "bash",
-            }
-            artifacts.append(Artifact(
-                type=ArtifactType.CODE_FILE,
-                content=content,
-                file_path=path,
-                language=lang_map.get(ext, ext),
-                title=path,
-            ))
-        return artifacts
+        return file_artifacts(raw_output, loose=True)
 
     def validate(self, artifacts: list[Artifact]) -> list[str]:
         issues = []

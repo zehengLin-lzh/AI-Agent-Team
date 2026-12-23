@@ -167,20 +167,42 @@ const ROUTING = /^\s*(->|→)\s*Routing to:.*$/gm;
 const OWN_NAME = /^\s*\[[^\]\n]{1,40}\]\s*\n?/;
 const LONE_LABEL = /^([A-Z][A-Za-z][A-Za-z ()/-]{1,48}):[ \t]*$/gm;
 
+const FILE_BLOCK = /-{3}\s*FILE:\s*(.+?)\s*-{3}\n([\s\S]*?)(?:-{3}\s*END\s*FILE\s*-{3}|$)/g;
+
+/** A file an agent wrote out, as its name over its content set as code. */
+function fileAsCode(path: string, content: string): string {
+  // An agent often wraps the whole content in a fence of its own: that is not part of the file.
+  const wrapped = /^```\w*\n([\s\S]*?)\n```\s*$/.exec(content);
+  const body = (wrapped ? wrapped[1] : content).replace(/\s+$/, "");
+  // A fence longer than any run of backticks inside, so the file cannot close it.
+  const longest = Math.max(2, ...[...body.matchAll(/`+/g)].map((run) => run[0].length));
+  const fence = "`".repeat(longest + 1);
+  return `**\`${path}\`**\n\n${fence}\n${body}\n${fence}`;
+}
+
 /**
  * An agent's text as a reader wants it: without the blocks meant for the
  * next stage or for the app (handoff, questions, routing), without the
- * agent's own name repeated on top, and with its bare "Label:" lines turned
- * into headings.
+ * agent's own name repeated on top, with its bare "Label:" lines turned
+ * into headings, and with each file it wrote out shown as a named block of
+ * code rather than run into the prose.
  */
 export function readableText(text: string): string {
-  return text
+  // Files are set aside first: what is inside one is content, not the agent talking.
+  const files: string[] = [];
+  const prose = text.replace(FILE_BLOCK, (_block, path: string, content: string) => {
+    files.push(fileAsCode(path, content));
+    return `\n\n\u0000${files.length - 1}\u0000\n\n`;
+  });
+  return prose
     .replace(HANDOFF, "")
     .replace(QUESTIONS, "")
     .replace(WAITING, "")
     .replace(ROUTING, "")
     .replace(OWN_NAME, "")
     .replace(LONE_LABEL, "#### $1")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/\u0000(\d+)\u0000/g, (_mark, index: string) => files[Number(index)])
     .trim();
 }
 
