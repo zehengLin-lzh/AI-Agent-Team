@@ -202,7 +202,7 @@ class TestPipeline:
     async def test_an_empty_folder_is_reported(self, tmp_path):
         team = _Team(str(tmp_path))
         await team._read_project("anything")
-        assert team.statuses == [("project", "The project folder is empty.")]
+        assert team.statuses == [("setup", "The project folder is empty.")]
 
     @pytest.mark.asyncio
     async def test_a_failure_to_read_does_not_stop_the_task(self, project, monkeypatch):

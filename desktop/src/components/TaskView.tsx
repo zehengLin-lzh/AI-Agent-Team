@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
 import { emptyTimeline } from "../state/timeline";
 import { isActive } from "../types";
-import { ReplyBar } from "./ReplyBar";
+import { ReviewActions } from "./ReviewPanel";
 import { Timeline } from "./Timeline";
 import { Button, StatusLabel, errorMessage } from "./ui";
 
@@ -20,30 +20,31 @@ export function TaskView({ taskId }: { taskId: string }) {
   const streamState = useStore((s) => s.streamStates[taskId]);
   const reply = useStore((s) => s.reply);
   const cancel = useStore((s) => s.cancel);
+  const changes = useStore((s) => s.changes[taskId]);
+  const loadChanges = useStore((s) => s.loadChanges);
+  const openFile = useStore((s) => s.openFile);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
-
-  // Follow new output only while the reader is already at the bottom, so
-  // scrolling up to read is never interrupted.
-  const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [timeline]);
-  useEffect(() => {
-    pinned.current = true;
-  }, [taskId]);
 
   // The stream is the freshest source of status; the polled list fills in before it connects.
   const status = timeline.status ?? task?.status;
   const active = status ? isActive(status) : false;
 
-  const question = timeline.items.findLast((i) => i.kind === "question" && i.answer === undefined);
-  const asker =
-    question?.kind === "question"
-      ? timeline.items.findLast((i) => i.kind === "agent" && i.agent === question.agent)
-      : undefined;
+  // While a stage is being written, follow it, but only while the reader is
+  // already at the bottom: scrolling up to read is never interrupted.
+  const scroller = useRef<HTMLDivElement>(null);
+  const pinned = useRef(false);
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && active && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [timeline, active]);
+
+  // The result page lists what the task's branch changed, panel open or not.
+  const onBranch = Boolean(task?.worktree_path);
+  const settled = task?.review === "merged" || task?.review === "kept" || task?.review === "discarded";
+  useEffect(() => {
+    if (onBranch && !active && !settled) void loadChanges(taskId).catch(() => {});
+  }, [taskId, onBranch, active, settled, loadChanges]);
 
   const onCancel = async () => {
     setCancelling(true);
@@ -104,26 +105,24 @@ export function TaskView({ taskId }: { taskId: string }) {
 
       <div
         ref={scroller}
+        data-scroll
         onScroll={(e) => {
           const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          pinned.current = el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       >
         <div className={`${COLUMN} selectable py-5`}>
-          <Timeline items={timeline.items} waiting={status === "waiting_for_user"} />
-        </div>
-      </div>
-
-      {status === "waiting_for_user" && (
-        <div className={`${COLUMN} shrink-0 pb-4`}>
-          <ReplyBar
-            key={question?.id}
-            asker={asker?.kind === "agent" ? asker.name : undefined}
-            onReply={(text) => reply(taskId, text)}
+          <Timeline
+            timeline={timeline.status ? timeline : { ...timeline, status: status ?? null }}
+            onReply={(content, answers) => reply(taskId, content, answers)}
+            // Kept after a merge too: the branch is gone, what it changed is still worth reading.
+            changes={changes}
+            onOpenFile={onBranch && !settled ? (path) => openFile(taskId, path) : undefined}
+            actions={task && !active && <ReviewActions task={task} />}
           />
         </div>
-      )}
+      </div>
     </div>
   );
 }

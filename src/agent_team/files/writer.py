@@ -9,6 +9,20 @@ _MAX_PREVIEW_LINES = 30
 _MAX_DIFF_LINES = 200
 
 
+def strip_fences_in_file_blocks(text: str) -> str:
+    """Drop a code fence an agent wrapped around the content of a --- FILE --- block."""
+    text = re.sub(
+        r"(---\s*FILE:\s*.+?\s*---\n)\s*```\w*\n",
+        r"\1",
+        text,
+    )
+    return re.sub(
+        r"\n```\s*\n(---\s*END FILE\s*---)",
+        r"\n\1",
+        text,
+    )
+
+
 def _normalize_file_blocks(text: str) -> str:
     """Normalize common LLM output variations to standard --- FILE --- format.
 
@@ -18,16 +32,7 @@ def _normalize_file_blocks(text: str) -> str:
     - ```lang with # file: path comment inside
     """
     # 1. Strip markdown code fences INSIDE existing --- FILE --- blocks
-    text = re.sub(
-        r"(---\s*FILE:\s*.+?\s*---\n)\s*```\w*\n",
-        r"\1",
-        text,
-    )
-    text = re.sub(
-        r"\n```\s*\n(---\s*END FILE\s*---)",
-        r"\n\1",
-        text,
-    )
+    text = strip_fences_in_file_blocks(text)
 
     # 2. **path/to/file.py** or `path/to/file.py` followed by ```lang\n...\n```
     text = re.sub(

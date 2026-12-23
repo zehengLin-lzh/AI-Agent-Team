@@ -69,20 +69,10 @@
     "notIsolatedHint": "This folder is not a git repository, so the task writes straight into it and there is nothing to review."
   },
   "question": {
-    "asks": "{{agent}} asks",
-    "someone": "The team",
-    "send": "Send answer",
-    "sending": "Sending…",
-    "yourAnswer": "Your answer",
-    "replyTo": "Answer {{agent}}",
-    "answerBelow": "Type your answer below."
+    "someone": "The team"
   },
   "files": {
-    "heading": "Files written",
-    "new": "New",
-    "changed": "Changed",
-    "diff": "Show changes",
-    "in": "in {{dir}}"
+    "diff": "Show changes"
   },
   "end": {
     "completed": "Task finished.",
@@ -219,11 +209,6 @@
       "kept": "Changes kept on branch {{branch}}.",
       "discarded": "Changes discarded."
     },
-    "note": {
-      "pending_one": "{{count}} file is waiting for your review.",
-      "pending_other": "{{count}} files are waiting for your review.",
-      "pendingHint": "They are still on the task's own branch, not in your files. Open Changes to look."
-    },
     "refused": {
       "conflict": "Not merged: these changes conflict with {{branch}}. Your repository is unchanged. Conflicting files:",
       "dirty": "Not merged: it would overwrite your uncommitted changes. Commit or stash these files first:",
@@ -267,5 +252,96 @@
     "tasks": "Task list",
     "changes": "Changes",
     "noChanges": "This task has no changes to review"
+  },
+  "stage": {
+    "understand": "Understanding the request",
+    "ask": "Needs your answer",
+    "analyze": "Analysis",
+    "plan": "Plan",
+    "build": "Build",
+    "review": "Review",
+    "result": "Result",
+    "other": "Other"
+  },
+  "step": {
+    "understand": "Understand",
+    "ask": "Ask",
+    "analyze": "Analyse",
+    "plan": "Plan",
+    "build": "Build",
+    "review": "Review",
+    "result": "Result",
+    "other": "Other"
+  },
+  "section": {
+    "progress": "Task progress",
+    "done": "Done",
+    "failed": "Failed",
+    "runningBy": "{{agent}} is writing…",
+    "rounds": "Show how it got here ({{count}} turn)",
+    "rounds_other": "Show how it got here ({{count}} turns)",
+    "fullText": "Show the full text",
+    "preparing": "Getting ready…",
+    "and": ", ",
+    "notStarted": "This stage has not started yet."
+  },
+  "brief": {
+    "want": "You want",
+    "kind": "Kind of work",
+    "open": "Still open",
+    "request": "You asked",
+    "answerNow": "Answer {{count}} question",
+    "answerNow_other": "Answer {{count}} questions",
+    "answered": "{{count}} question answered",
+    "answered_other": "{{count}} questions answered"
+  },
+  "ask": {
+    "count": "Question {{n}} of {{total}}",
+    "pickOne": "Pick one",
+    "pickAny": "Pick any that apply",
+    "write": "Write your answer",
+    "other": "Something else",
+    "otherLabel": "Your own answer",
+    "skip": "Let the agents decide",
+    "skipped": "No preference, you decide",
+    "prev": "Back",
+    "next": "Next",
+    "submit": "Send answers",
+    "sending": "Sending…",
+    "needAnswer": "Pick an answer, or choose “Let the agents decide”.",
+    "needText": "Write an answer, or choose “Let the agents decide”.",
+    "title": "{{agent}} wants to check",
+    "answersTitle": "What was asked, and your answers",
+    "later": "Answer later",
+    "close": "Close"
+  },
+  "verdict": {
+    "approved": "Approved",
+    "needs_work": "Needs work",
+    "none": "No verdict"
+  },
+  "result": {
+    "running": "The task is still going. When it ends, this page says what was done.",
+    "wrote": "Wrote {{count}} file.",
+    "wrote_other": "Wrote {{count}} files.",
+    "noFiles": "The task finished without writing any files.",
+    "where": {
+      "pending": "{{count}} file is on the task's own branch, not yet in your files.",
+      "pending_other": "{{count}} files are on the task's own branch, not yet in your files.",
+      "direct": "The files were written straight into the project folder."
+    },
+    "took": "Took",
+    "models": "Model",
+    "models_other": "Models",
+    "tokens": "Tokens",
+    "files": "{{count}} file",
+    "files_other": "{{count}} files",
+    "openDiff": "Show this file's changes on the right",
+    "needsWork": "The review says this still needs work.",
+    "seeReview": "See the review"
+  },
+  "span": {
+    "seconds": "{{n}} s",
+    "minutes": "{{m}} min {{s}} s"
   }
 }

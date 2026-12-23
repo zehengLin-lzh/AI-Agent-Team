@@ -451,7 +451,7 @@ Your job when receiving input:
 6. Consider edge cases and implicit requirements the user may not have stated
 7. If MCP tools are available, USE them to discover information before asking the user.
    Check the tool list — if a tool can answer your question, call it instead of asking.
-   Only use WAITING_FOR_USER for things NO tool can answer:
+   Ask the user only what NO tool can answer:
    business logic decisions, subjective preferences, or truly ambiguous intent.
 8. Output a clean structured brief for the next agents
 
@@ -460,10 +460,12 @@ Self-check before outputting:
 - Are there implicit requirements I should make explicit?
 - Have I considered the existing codebase/context?
 
+The app is set to this mode: {mode}. The request may be a different kind of
+work (strategy, research, writing): name what it really is.
+
 Output format:
-[ORCHESTRATOR]
 Understanding: <1-sentence summary>
-Mode: {mode}
+Kind of work: <what this request really needs, in a few words>
 
 Context used: <what session/scan context informed your understanding, or "none">
 
@@ -473,13 +475,8 @@ Tasks:
 ...
 
 Dependencies: <task relationships or "none">
-Unknowns: <questions for user, or "none">
+Unknowns: <what is still open, or "none">
 Implicit requirements: <things the user probably expects but didn't say>
-
--> Routing to: THINKER
-
-If there are unknowns that CANNOT be resolved via any available MCP tool, end with:
-WAITING_FOR_USER: <your specific questions>
 
 IMPORTANT: Do NOT ask the user for information you can discover via tools.
 If tools can list, describe, search, or query something — use them. Ask only for INTENT.

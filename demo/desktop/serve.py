@@ -58,12 +58,14 @@ TEXT = {
         "rounding_prompt": "Fix rounding of the cart subtotal",
         "tests_prompt": "Add tests for an empty cart",
         "reading": "Reading the project…",
-        "lumusi": "A discount code is applied at checkout, after the subtotal. Three pieces: a table of codes, a function that validates one, and the change in `checkout`. Nothing else in the shop needs to know.",
-        "soren": "Codes carry a percentage and an expiry date. `checkout` asks `discount.apply(subtotal, code)` and stays small. One decision is yours before I go on.",
-        "question": "When a code has **expired**, should checkout refuse the order, or charge the full price and say the code was not applied?",
+        "lumusi": "Understanding: Customers can enter a discount code at checkout, taken off after the subtotal.\nKind of work: a small feature in `checkout`, with a table of codes and a function that validates one.",
+        "soren": "Codes carry a percentage and an expiry date. `checkout` asks `discount.apply(subtotal, code)` and stays small. An expired code changes nothing and the result says why.",
+        "question": "What should checkout do when a code has expired?",
+        "options": ["Charge full price and say the code was not applied", "Refuse the order"],
         "atlas": "1. `discount.py`: codes, validation, `apply`\n2. `checkout.py`: take an optional `code`\n3. Tests for a valid code, an unknown code and an expired one\n4. A line in the README",
         "kai": "Done. An expired or unknown code leaves the price as it was and the result says why, so the shop can tell the customer.\n\n- `discount.py` is new\n- `checkout.py` now returns the amount and a note\n- three new tests, all passing",
         "quinn": "Checked the three paths. Rounding happens once, after the discount, so a 15% code on 9.99 charges 8.49 and not 8.50. Ready for you to review.",
+        "summary": "Checkout now takes a discount code. An unknown or expired code leaves the price as it was, and the result says why.",
         "rounding_kai": "`subtotal` summed floats, so 0.1 + 0.2 came out as 0.30000000000000004. It now adds in cents and converts once at the end. Added a test with that exact case.",
         "tests_kai": "Writing the cases: an empty cart, a cart whose only line has quantity zero, and a missing `items` key.",
         "tests_more": "\n\nRunning them against the current code to see which already hold…",
@@ -73,12 +75,14 @@ TEXT = {
         "rounding_prompt": "修复购物车小计的舍入问题",
         "tests_prompt": "为空购物车补充测试",
         "reading": "正在阅读项目…",
-        "lumusi": "折扣码在结算时使用，在算出小计之后。分三块：折扣码表、校验一个折扣码的函数、以及 `checkout` 里的改动。商店的其他部分不需要知道这件事。",
-        "soren": "折扣码带一个百分比和一个过期日期。`checkout` 调用 `discount.apply(subtotal, code)`，自己保持简短。继续之前有一个决定需要你来做。",
-        "question": "折扣码**已过期**时，是拒绝这笔订单，还是按原价结算并说明折扣码没有生效？",
+        "lumusi": "Understanding: 顾客可以在结算时输入折扣码，在算出小计之后扣减。\nKind of work: `checkout` 里的一个小功能，外加一张折扣码表和一个校验函数。",
+        "soren": "折扣码带一个百分比和一个过期日期。`checkout` 调用 `discount.apply(subtotal, code)`，自己保持简短。过期的码不改变价格，结果里会写明原因。",
+        "question": "折扣码已过期时，结算应该怎么做？",
+        "options": ["按原价结算，并说明折扣码没有生效", "拒绝这笔订单"],
         "atlas": "1. `discount.py`：折扣码、校验、`apply`\n2. `checkout.py`：接收可选的 `code`\n3. 测试：有效的码、不存在的码、过期的码\n4. README 里加一行说明",
         "kai": "做完了。过期或不存在的折扣码不改变价格，结果里会写明原因，商店可以据此告诉顾客。\n\n- 新增 `discount.py`\n- `checkout.py` 现在返回金额和一条说明\n- 新增三个测试，全部通过",
         "quinn": "三条路径都检查过了。舍入只在打完折之后做一次，所以 9.99 用 15% 的码收 8.49，而不是 8.50。可以交给你审了。",
+        "summary": "结算现在支持折扣码。不存在或已过期的折扣码不改变价格，结果里会写明原因。",
         "rounding_kai": "`subtotal` 直接把浮点数相加，所以 0.1 + 0.2 得到 0.30000000000000004。现在按「分」累加，最后只转换一次。并为这个例子加了测试。",
         "tests_kai": "正在写用例：空购物车、唯一一行数量为零的购物车、以及缺少 `items` 的情况。",
         "tests_more": "\n\n先对现有代码跑一遍，看哪些已经成立…",
@@ -189,11 +193,16 @@ def build_pipeline(text: dict, speed: float):
     async def discount(emitter, task) -> None:
         await emitter.emit("status", {"message": text["reading"], "phase": "setup"})
         await pause(1.0)
+        await emitter.emit("stages", {"stages": ["orchestrator", "thinker", "planner", "executor", "reviewer"]})
         await say(emitter, "ORCH_LUMUSI", text["lumusi"])
-        await say(emitter, "THINK_SOREN", text["soren"])
-        await emitter.emit("waiting_for_user", {"agent": "THINK_SOREN", "question": text["question"]})
+        await emitter.emit("waiting_for_user", {
+            "agent": "ORCH_LUMUSI",
+            "question": text["question"],
+            "questions": [{"id": "q1", "text": text["question"], "multi": False, "options": text["options"]}],
+        })
         await emitter.receive()
         await pause(0.6)
+        await say(emitter, "THINK_SOREN", text["soren"])
         await say(emitter, "PLAN_ATLAS", text["atlas"])
         write(task, {"discount.py": DISCOUNT_PY})
         await pause(0.8)
@@ -205,6 +214,7 @@ def build_pipeline(text: dict, speed: float):
             + "\nPass a discount code as `checkout(cart, code)`. An unknown or expired code\nleaves the price unchanged and the note says why.\n",
         })
         await say(emitter, "REV_QUINN", text["quinn"])
+        await emitter.emit("outcome", {"summary": text["summary"], "verdict": "approved"})
         await emitter.emit("complete", {"model": MODEL, "token_summary": {"total": 18452}})
 
     async def rounding(emitter, task) -> None:

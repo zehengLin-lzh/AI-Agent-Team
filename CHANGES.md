@@ -6,6 +6,29 @@
 
 ### Added
 
+- **Questions are now choices, asked once.** An agent that needs a
+  decision ends its answer with a `---QUESTIONS---` block: up to four
+  questions, each single choice, multiple choice or a typed answer. The
+  desktop app shows them one at a time with the agent's options, an
+  option to write something else, and "Let the agents decide". The
+  `waiting_for_user` event carries them as `questions` beside the plain
+  text `question`, which the command line and Telegram keep using; a
+  reply can carry `answers` (`{question, answer}` each), stored on the
+  `user_reply` event. Only the stages that settle what to build
+  (understanding and planning) may ask, each once, and two agents of
+  one stage that both ask produce one ask. The old `WAITING_FOR_USER:`
+  line is still read, as one typed question.
+- **The task page is laid out by stage, not by agent turn.** A row of
+  steps across the top (Understand, Ask, Analyse, Plan, Build, Review,
+  Result) shows where the run is; the backend sends the list as a new
+  `stages` event. Below it each stage is one numbered section showing
+  what it concluded, with every turn that led there one click away. The
+  first section gives what the team understood as three rows (what you
+  want, the kind of work, what is still open) instead of the agent's
+  labelled text. Text meant for the pipeline is no longer shown: the
+  agent's own name repeated on top, routing lines, the question block,
+  and status lines such as the task graph size.
+
 - **Agents now see the project's existing files.** A task with a folder
   reads it once at the start and gives every agent the file listing, the
   full text of the files most relevant to the request (about 8,000
@@ -199,6 +222,39 @@
 
 ### Changed
 
+- **The task page shows one stage at a time.** The row of steps across
+  the top is now a row of tabs (Analyse, Plan, Build, Review, Result):
+  the page shows the stage being worked on, a click shows another, and
+  the arrow keys move between them. It stops following once you pick a
+  stage, follows again when you go back to the one in progress, and turns
+  to the result when the run ends. A finished stage says how long it took.
+- **What the team understood is one line above the tabs.** It replaces
+  the "Understanding the request" section: one line with what you want,
+  which opens to your own words, the kind of work, what is still open and
+  the orchestrator's full text. It is open while the request is first
+  being read and folds by itself after that.
+- **Questions open in a window of their own.** It comes up when an agent
+  asks, can be put aside ("Answer later", Escape, or a click outside) and
+  brought back from the line above the tabs with what you had picked
+  still there. Once answered, the same window shows what was asked and
+  what you said.
+- **The result is a page, not a line.** "Task finished." is gone. The
+  page opens with what was done in a sentence, says where the changes
+  are, and shows the review's verdict, how long the run took, the models
+  it used and its tokens. Each changed file is listed as new, modified or
+  deleted with the lines it gained and lost; on a task with its own
+  branch a click opens that file in the Changes panel. What the executor
+  said it left undone is repeated here, and the merge, keep and discard
+  choices sit underneath (they are also still under the diff).
+- **A review closes with two lines.** Reviewers are asked to end with
+  `Summary:` (what was made or changed, in the user's language) and
+  `Verdict: APPROVED` or `NEEDS WORK`. The backend reads them
+  (`agents/closing.py`; the older `Overall:` line and `FIX_REQUIRED`
+  still count) and sends an `outcome` event with `summary` and
+  `verdict`, which is where the result page's first sentence comes
+  from. Without it the page says what it can count ("Wrote 2 files.").
+- The desktop demo recording and its script follow the new page.
+
 - **The Thinker reports findings instead of a "reasoning chain".** Its
   prompt asked the model to write out its reasoning in a fixed
   step-by-step format, which current Claude models refuse
@@ -221,6 +277,56 @@
   change in behaviour.
 
 ### Fixed
+
+- **The task page folds again once a question is answered.** A stage's
+  full text or process, opened to read before answering, stayed open
+  and kept growing while the stage ran again with the answers. Sending
+  the answer now closes it. Long text that is still being written is
+  shown as a short window of its latest lines, with "show all" for the
+  rest, so the page no longer grows under the reader.
+- **An executor that stops short is asked to carry on.** Smaller models
+  often end their turn after `Next: some/file`, run into their output
+  limit in the middle of a file, or say they created a file they never
+  output; the task then finished with files missing. The executor is
+  now shown its own unfinished answer and asked for the rest, up to six
+  times, and stops as soon as asking brings nothing new. A file cut off
+  mid-line is resumed where it stopped, and a line the model starts
+  again is not written twice. Files the request names by path, and the
+  project does not have yet, are asked for once when the answer leaves
+  them out. On the task page the executor keeps writing in the block it
+  began; when files are still missing in the end, the page says which.
+- **Tasks that are not code now write their files.** Only the coding
+  domain turned the executor's `--- FILE: … --- END FILE ---` blocks
+  into files; a general, writing, research or data task that produced a
+  set of documents finished with nothing on disk. Every domain now
+  writes the files its executor hands over. Outside coding only the
+  explicit blocks count, so an example shown inside a document is not
+  written as a file.
+- **A plan's prose is no longer mistaken for paths.** Any two words
+  joined by a slash after a space ("80/20", "weekly/monthly") were
+  created as folders in the project. A path is now taken only from a
+  `Step N: … → path →` line or a drawn file tree, has to be a file with
+  an extension or a folder written with its closing slash, and is never
+  created outside the task's folder.
+- **The task page shows a written file as its name over its content**,
+  set as code, instead of running the file's text into the agent's
+  answer. Files in the result list are given from the project's folder
+  rather than as full disk paths.
+- **Your answer to an agent's question now reaches the agents.** It was
+  appended to a record the model never saw, so the next agent asked the
+  same thing again. The answers are now put in front of every agent that
+  runs afterwards, with a note that they are settled.
+- **Discussion rounds are given what the others wrote.** An agent told
+  to "review all perspectives below" got none, and asked the user to
+  send its colleagues' analyses.
+- **The first agent no longer reports the app's mode as the kind of
+  work.** A request for a business plan was labelled "Mode: Coding". It
+  now names what the request actually needs.
+- **A finished task no longer says "Connection lost. Reconnecting…".**
+  Opening a finished task a second time started a live connection that
+  the backend closed at once, and the app retried forever.
+- **The question now names who asked.** The reply box said "Answer
+  Lumusi" when Ivor had asked.
 
 - **Agents could write outside the task's folder.** A file path with
   `..` in an agent's output was followed. Such paths are now skipped, in

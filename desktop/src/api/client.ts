@@ -1,5 +1,16 @@
 import type {
-  Backend, ChangedFile, ChangeStats, KeyStatus, Meta, ModelInfo, ProviderInfo, RepoStatus, SetupStatus, Task, TaskEvent,
+  Backend,
+  ChangeStats,
+  ChangedFile,
+  KeyStatus,
+  Meta,
+  ModelInfo,
+  ProviderInfo,
+  ReplyAnswer,
+  RepoStatus,
+  SetupStatus,
+  Task,
+  TaskEvent,
 } from "../types";
 
 export class ApiError extends Error {
@@ -74,8 +85,8 @@ export class ApiClient {
   listTasks = async () => (await this.request<{ tasks: Task[] }>("GET", "/tasks")).tasks;
   getTask = (id: string) => this.request<Task>("GET", `/tasks/${id}`);
   createTask = (task: NewTask) => this.request<Task>("POST", "/tasks", task);
-  reply = (id: string, content: string) =>
-    this.request<Task>("POST", `/tasks/${id}/reply`, { content });
+  reply = (id: string, content: string, answers?: ReplyAnswer[]) =>
+    this.request<Task>("POST", `/tasks/${id}/reply`, answers?.length ? { content, answers } : { content });
   cancel = (id: string) => this.request<Task>("POST", `/tasks/${id}/cancel`);
   events = async (id: string, after = 0) =>
     (await this.request<{ events: TaskEvent[] }>("GET", `/tasks/${id}/events?after=${after}`))

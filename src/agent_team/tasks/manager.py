@@ -278,12 +278,12 @@ class TaskManager:
                 raise ReviewRefused("git_error", str(exc)) from exc
             return self._reviewed(task, Review.DISCARDED)
 
-    def reply(self, task_id: str, content: str) -> Task:
+    def reply(self, task_id: str, content: str, answers: list[dict] | None = None) -> Task:
         self.get(task_id)
         emitter = self._emitters.get(task_id)
         if emitter is None:
             raise TaskConflictError("Task is not running")
-        emitter.submit_reply(content)
+        emitter.submit_reply(content, answers)
         return self.get(task_id)
 
     async def cancel(self, task_id: str) -> Task:

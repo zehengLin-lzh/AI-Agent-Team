@@ -30,7 +30,14 @@ from agent_team.agents.definitions import (
 from agent_team.agents.context import build_context_for_agent, build_pattern_context
 from agent_team.agents.complexity import TaskComplexity, classify_complexity
 from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model, set_active_model
-from agent_team.files.writer import extract_and_write_files, extract_run_commands, _resolve_base_dir
+from agent_team.agents.closing import CLOSING_FORMAT, parse_closing
+from agent_team.agents.questions import (
+    MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
+    questions_as_text,
+)
+from agent_team.files.writer import (
+    extract_and_write_files, extract_run_commands, resolve_inside, _resolve_base_dir,
+)
 from agent_team.files.scaffolder import scaffold_plan_paths
 from agent_team.plans.storage import save_plan_markdown
 
@@ -83,6 +90,10 @@ class _EmitterCompat:
         return json.dumps(data) if isinstance(data, dict) else str(data)
 
 
+# Stages that may stop to ask the user: the ones that settle what to build.
+ASKING_STAGES = ("orchestrator", "planner")
+
+
 class AgentTeam:
     def __init__(
         self,
@@ -108,6 +119,10 @@ class AgentTeam:
         self.complexity = TaskComplexity.MEDIUM
         self.memory_context = ""
         self.project_snapshot = None   # files/snapshot.ProjectSnapshot once the folder was read
+        # What the user was asked and answered during this run: [{agent, questions, answer}]
+        self.clarifications: list[dict] = []
+        self._asked_stages: set[str] = set()
+        self._question_lock = asyncio.Lock()
         self.patterns_context = ""
         self.injected_pattern_ids: list[str] = []
         self.injected_feedback_ids: list[str] = []
@@ -719,8 +734,13 @@ class AgentTeam:
         self, agent_name: str,
         intra_stage_outputs: dict[str, str] | None = None,
         extra_instruction: str = "",
+        carry_on: tuple[str, str] | None = None,
     ) -> str:
-        """Run a single agent and store its output."""
+        """Run a single agent and store its output.
+
+        ``carry_on`` is (what the agent already wrote, what to tell it now):
+        the agent sees its own unfinished answer and is asked to go on from it.
+        """
         system_prompt = get_agent_prompt(agent_name, self.mode, complexity=self.complexity.value)
 
         # For MEDIUM/COMPLEX, append handoff format instructions
@@ -748,11 +768,27 @@ class AgentTeam:
             project_context=self.project_snapshot.text if self.project_snapshot else "",
         )
 
+        # A review closes with what was done and whether it passed.
+        if (spec and spec.stage == "reviewer") or agent_name == "REVIEWER":
+            system_prompt += "\n\n" + CLOSING_FORMAT
+
+        # What the user already answered, and whether this agent may still ask.
+        may_ask = self._may_ask(agent_name)
+        if may_ask:
+            system_prompt += "\n\n" + QUESTIONS_FORMAT
+        answered = clarifications_text(self.clarifications, may_ask)
+        if answered:
+            messages.insert(1, {"role": "system", "content": answered})
+
         display_name = spec.name if spec else agent_name
         proceed_msg = f"Please proceed as {display_name}."
         if extra_instruction:
             proceed_msg += f"\n\n{extra_instruction}"
         messages.append({"role": "user", "content": proceed_msg})
+        if carry_on:
+            written_so_far, what_now = carry_on
+            messages.append({"role": "assistant", "content": written_so_far})
+            messages.append({"role": "user", "content": what_now})
 
         # Model routing: resolve model for this agent (parallel-safe, no global mutation)
         routed_model = self._get_model_for_agent(agent_name)
@@ -867,6 +903,68 @@ class AgentTeam:
 
         return output
 
+    async def finish_writing(self, agent_name: str, output: str, extra_instruction: str = "") -> str:
+        """Have an executor carry on until the files it set out to write are written.
+
+        A model often ends its turn after "Next: some/file", runs into its
+        output limit in the middle of a file, or says it has created a file
+        it never output. Each time the answer looks finished and the task
+        would be handed over with files missing.
+        Returns the whole answer, and stores it as the agent's output.
+        """
+        from agent_team.agents.continuation import (
+            MAX_CONTINUATIONS, carry_on_instruction, files_named_in, join, made_progress,
+            unfinished as owed,
+        )
+
+        # Files the request names and the project does not have are to be written.
+        # One that exists already may be there only to be read.
+        base = _resolve_base_dir(self.execution_path)
+        expected = tuple(
+            path for path in files_named_in(self.original_plan or "")
+            if resolve_inside(base, path) is not None and not (base / path).exists()
+        )
+
+        def unfinished(text: str):
+            return owed(text, expected)
+
+        state = unfinished(output)
+        for _ in range(MAX_CONTINUATIONS):
+            if state is None:
+                break
+            # The page keeps writing in the agent's block instead of opening a new one.
+            await self.ws.send_json({
+                "type": "agent_continues", "agent": agent_name,
+                "resumes": bool(state.cut_off), "next": state.missing,
+            })
+            more = await self.run_agent(
+                agent_name, extra_instruction=extra_instruction,
+                carry_on=(output, carry_on_instruction(state)),
+            )
+            if not more.strip():
+                break
+            output = join(output, more, state)
+            await self.ws.send_json({"type": "agent_whole", "agent": agent_name, "content": output})
+            if not made_progress(state, output):
+                break   # asked, and nothing new came: asking again will not help
+            state = unfinished(output)
+
+        self.phase_outputs[agent_name] = output
+        state = unfinished(output)
+        if state is not None and (state.cut_off or state.announced):
+            await self.send_status(
+                f"Stopped before every file was written. Still missing: {state.missing}.",
+                "execute",
+            )
+        elif state is not None:
+            # It may have had a reason: say what happened, not that something broke.
+            await self.send_status(
+                f"The request names {state.missing}, and the answer does not write "
+                f"{'it' if len(state.unwritten) == 1 else 'them'}.",
+                "execute",
+            )
+        return output
+
     def _parse_subagent_requests(self, output: str) -> list[dict]:
         """Parse ---SUBAGENT_REQUEST--- blocks from agent output."""
         requests = []
@@ -907,8 +1005,21 @@ class AgentTeam:
         return result
 
     def needs_user_input(self, output: str) -> str | None:
-        match = re.search(r"WAITING_FOR_USER:\s*(.+?)(?:\n\n|\Z)", output, re.DOTALL)
-        return match.group(1).strip() if match else None
+        questions = parse_questions(output)
+        return questions_as_text(questions) if questions else None
+
+    def _may_ask(self, agent_name: str) -> bool:
+        """Whether this agent may still stop the task to ask the user.
+
+        Only the stages that settle what to build may ask, each at most
+        once, within the task's overall limit.
+        """
+        stage = self._get_stage_name([agent_name])
+        return (
+            stage in ASKING_STAGES
+            and stage not in self._asked_stages
+            and len(self.clarifications) < MAX_QUESTION_ROUNDS
+        )
 
     def needs_fix(self, output: str) -> list[str]:
         fixes = []
@@ -921,22 +1032,41 @@ class AgentTeam:
                         fixes.append(line)
         return fixes
 
-    async def handle_user_question(self, output: str, agent_name: str) -> bool:
-        """Check if agent needs user input and handle it. Returns True if handled."""
-        question = self.needs_user_input(output)
-        if question:
-            await self.ws.send_json({
-                "type": "waiting_for_user",
-                "question": question,
-                "agent": agent_name,
-            })
-            user_reply = await self.ws.receive_text()
-            data = json.loads(user_reply)
-            self.phase_outputs[agent_name] += f"\n\nUser clarification: {data['content']}"
-            await self.send_status("Got it! Reprocessing with your input...", "intake")
-            await self.run_agent(agent_name)
-            return True
-        return False
+    async def handle_user_question(
+        self, output: str, agent_name: str, extra_instruction: str = "",
+    ) -> bool:
+        """Put an agent's questions to the user, then let the agent redo its work.
+
+        Returns True if the agent ran again with the answers. Agents of one
+        stage run side by side and may all ask: the first one to get here
+        asks, and the others are only re-run with what the user answered.
+        """
+        questions = parse_questions(output)
+        if not questions:
+            return False
+        stage = self._get_stage_name([agent_name])
+        async with self._question_lock:
+            if stage in self._asked_stages:
+                pass  # a colleague asked while this agent was working
+            elif not self._may_ask(agent_name):
+                return False  # nothing more may be asked: go on with what it assumed
+            else:
+                self._asked_stages.add(stage)
+                await self.ws.send_json({
+                    "type": "waiting_for_user",
+                    "question": questions_as_text(questions),
+                    "questions": questions,
+                    "agent": agent_name,
+                })
+                data = json.loads(await self.ws.receive_text())
+                self.clarifications.append({
+                    "agent": agent_name,
+                    "questions": questions,
+                    "answer": str(data.get("content", "")),
+                })
+                await self.send_status("Got your answers. Continuing with them.", "intake")
+        await self.run_agent(agent_name, extra_instruction=extra_instruction)
+        return True
 
     # -- Multi-agent stage methods (MEDIUM/COMPLEX) ----------------------------
 
@@ -1105,15 +1235,22 @@ class AgentTeam:
         # Blocked — check for user questions
         questions = handoff.get("questions_for_user", [])
         if questions:
-            question_text = "\n".join(f"- {q}" for q in questions)
+            asked = [
+                {"id": f"q{i}", "text": str(q), "multi": False, "options": []}
+                for i, q in enumerate(questions[:MAX_QUESTIONS], start=1)
+            ]
             await self.ws.send_json({
                 "type": "waiting_for_user",
-                "question": f"The {stage_name} stage needs clarification:\n{question_text}",
+                "question": questions_as_text(asked),
+                "questions": asked,
                 "agent": stage_name,
             })
             user_reply = await self.ws.receive_text()
             data = json.loads(user_reply)
-            self.phase_outputs[stage_key] += f"\n\nUser clarification: {data['content']}"
+            # Kept with the other answers, so the re-run stage is shown it.
+            self.clarifications.append({
+                "agent": stage_name, "questions": asked, "answer": str(data.get("content", "")),
+            })
             return True  # Re-run this stage
 
         # Blocked without questions — re-loop to target stage
@@ -1221,9 +1358,14 @@ class AgentTeam:
             created, existing = scaffold_plan_paths(output, execution_path=self.execution_path)
             if existing:
                 existing_list = "\n".join(f"  - {p}" for p in existing)
+                question = f"These files exist:\n{existing_list}\n\noverwrite / skip / abort?"
                 await self.ws.send_json({
                     "type": "waiting_for_user",
-                    "question": f"These files exist:\n{existing_list}\n\noverwrite / skip / abort?",
+                    "question": question,
+                    "questions": [{
+                        "id": "q1", "text": question, "multi": False,
+                        "options": ["Overwrite", "Skip", "Abort"],
+                    }],
                     "agent": "PLANNER",
                 })
                 user_reply = await self.ws.receive_text()
@@ -1261,7 +1403,7 @@ class AgentTeam:
             return
         self.project_snapshot = snapshot
         if not snapshot.listed:
-            await self.send_status("The project folder is empty.", "project")
+            await self.send_status("The project folder is empty.", "setup")
             return
         message = (
             f"Read the project: {snapshot.listed} file{'s' if snapshot.listed != 1 else ''}, "
@@ -1336,6 +1478,8 @@ class AgentTeam:
         """Legacy executor handler for SIMPLE pipeline."""
         await self.send_status("Phase 4: Producing output...", "execute")
         executor_output = await self.run_agent("EXECUTOR")
+        executor_output = await self.finish_writing("EXECUTOR", executor_output)
+        self.phase_outputs["EXECUTOR"] = executor_output
         await self._write_executor_files(executor_output)
 
     async def run_reviewer(self):
@@ -1576,6 +1720,12 @@ class AgentTeam:
                     "message": f"Task graph: {len(graph.nodes)} nodes ({domain_plugin.name} domain)",
                 })
 
+                stages: list[str] = []
+                for node in graph.nodes.values():
+                    if node.config.stage not in stages:
+                        stages.append(node.config.stage)
+                await self.ws.send_json({"type": "stages", "stages": stages})
+
                 executor = GraphExecutor(self, graph)
                 await executor.execute()
 
@@ -1598,7 +1748,8 @@ class AgentTeam:
                 exec_out = graph.stage_output("executor")
                 if exec_out:
                     self.phase_outputs["EXECUTOR"] = exec_out
-                    artifacts = domain_plugin.parse_output(exec_out)
+                    from agent_team.domains.base import with_written_files
+                    artifacts = with_written_files(domain_plugin.parse_output(exec_out), exec_out)
                     for a in artifacts:
                         a.producer = "executor"
                         artifact_store.add(a)
@@ -1610,7 +1761,7 @@ class AgentTeam:
                             f"Validation: {len(issues)} issue(s) found", "review",
                         )
 
-                    # Write code file artifacts to disk (coding domain)
+                    # Write the files the executor produced, whatever the domain
                     from agent_team.artifacts.renderer import write_code_artifacts
                     file_changes = write_code_artifacts(
                         artifacts, execution_path=self.execution_path,
@@ -1619,6 +1770,7 @@ class AgentTeam:
                         await self.ws.send_json({
                             "type": "file_changes",
                             "changes": file_changes,
+                            "base_dir": str(_resolve_base_dir(self.execution_path).resolve()),
                         })
                         await self._warn_about_unseen_rewrites(
                             c["path"] for c in file_changes if not c["is_new"]
@@ -1666,6 +1818,13 @@ class AgentTeam:
                 )
             except Exception:
                 pass
+
+            # How it ended, in the review's own words, for the page's result.
+            closing = parse_closing(
+                self.phase_outputs.get("STAGE_REVIEWER") or self.phase_outputs.get("REVIEWER") or ""
+            )
+            if closing["summary"] or closing["verdict"]:
+                await self.ws.send_json({"type": "outcome", **closing})
 
             await self.ws.send_json({
                 "type": "complete",
