@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { isDesktopApp } from "../platform";
 import { LAYOUT_LIMITS, useStore } from "../state/store";
@@ -131,6 +131,8 @@ export function App() {
   // Beside the conversation on a wide window; over it on a narrow one.
   const roomy = useMediaQuery("(min-width: 1024px)");
   const [overlayReview, setOverlayReview] = useState(false);
+  const listPane = useRef<HTMLElement>(null);
+  const changesPane = useRef<HTMLElement>(null);
 
   useEffect(() => {
     void init();
@@ -192,7 +194,8 @@ export function App() {
         />
         {/* Beside the conversation on a wide window; a drawer on a narrow one. */}
         <aside
-          className={`fixed inset-y-0 left-0 z-30 w-[18rem] max-w-[85vw] border-r border-line transition-transform md:static md:z-auto md:w-[var(--sidebar-w)] md:max-w-none md:shrink-0 md:translate-x-0 md:border-r-0 ${
+          ref={listPane}
+          className={`fixed inset-y-0 left-0 z-30 w-[18rem] max-w-[85vw] border-r border-line transition-transform md:static md:z-auto md:w-[var(--sidebar-w)] md:min-w-[200px] md:max-w-none md:shrink md:translate-x-0 md:border-r-0 ${
             menuOpen ? "translate-x-0" : "-translate-x-full"
           } ${layout.sidebarOpen ? "" : "md:hidden"}`}
         >
@@ -212,12 +215,19 @@ export function App() {
             value={layout.sidebar}
             limits={LAYOUT_LIMITS.sidebar}
             grows="right"
+            shown={() => listPane.current?.getBoundingClientRect().width}
             onChange={(sidebar) => setLayout({ sidebar })}
             className="hidden md:block"
           />
         )}
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        {/*
+          The task page keeps a width it can be read at. When the list and the
+          changes panel ask for more than the window has, they give way instead
+          of the page: first the panel, down to its minimum, then the list
+          (their minimums are those of LAYOUT_LIMITS).
+        */}
+        <div className="flex min-w-0 flex-1 flex-col md:min-w-[22rem]">
           <Tabs />
           <main className="min-h-0 flex-1 overflow-y-auto bg-canvas">
             {failed ? (
@@ -239,10 +249,11 @@ export function App() {
               value={layout.review}
               limits={LAYOUT_LIMITS.review}
               grows="left"
+              shown={() => changesPane.current?.getBoundingClientRect().width}
               onChange={(review) => setLayout({ review })}
               className="hidden lg:block"
             />
-            <aside className="fixed inset-y-0 right-0 z-30 w-[min(36rem,100vw)] border-l border-line shadow-pop lg:static lg:z-auto lg:w-[var(--review-w)] lg:shrink-0 lg:border-l-0 lg:shadow-none">
+            <aside ref={changesPane} className="fixed inset-y-0 right-0 z-30 w-[min(36rem,100vw)] border-l border-line shadow-pop lg:static lg:z-auto lg:w-[var(--review-w)] lg:min-w-[320px] lg:shrink-[1000] lg:border-l-0 lg:shadow-none">
               <ReviewPanel key={task.id} task={task} onClose={toggleReview} />
             </aside>
           </>
