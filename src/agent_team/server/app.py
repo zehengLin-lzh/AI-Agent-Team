@@ -11,7 +11,7 @@ import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from agent_team.config import REPO_ROOT
 from agent_team.agents.runner import AgentTeam
@@ -454,6 +454,8 @@ async def setup_status():
     return {
         "ready": ready,
         "active_provider": active,
+        # Lets the UI say "add a key" only for a source that takes one.
+        "needs_key": bool(key_provider),
         "ollama_running": ollama_running,
         "has_any_key": any(has_key(p) for p in PROVIDER_KEY_NAMES),
     }
@@ -479,15 +481,20 @@ async def list_models():
     }
 
 
+def _refused(status: int, message: str, **extra) -> JSONResponse:
+    """A refusal both clients can read: the CLI looks for "error", the app for "detail"."""
+    return JSONResponse(status_code=status, content={"error": message, "detail": message, **extra})
+
+
 @app.post("/models/switch")
 async def switch_model(body: dict):
-    model_name = body.get("model", "").strip()
+    model_name = str(body.get("model") or "").strip()
     if not model_name:
-        return {"error": "model name required"}
+        return _refused(422, "model name required")
     provider = get_provider()
     available = await provider.list_models()
     if available and not any(model_name in m for m in available):
-        return {"error": f"Model '{model_name}' not found", "available": available}
+        return _refused(404, f"Model '{model_name}' not found", available=available)
     set_active_model(model_name)
     return {
         "status": "ok",
@@ -523,9 +530,9 @@ async def get_providers():
 @app.post("/providers/switch")
 async def switch_provider(body: dict):
     """Switch the active LLM provider. Auto-sets a valid default model."""
-    provider_name = body.get("provider", "").strip()
+    provider_name = str(body.get("provider") or "").strip()
     if not provider_name:
-        return {"error": "provider name required"}
+        return _refused(422, "provider name required")
     try:
         set_provider(provider_name)
         # Auto-set a valid default model for the new provider
@@ -546,7 +553,7 @@ async def switch_provider(body: dict):
             "model": provider.get_active_model(),
         }
     except ValueError as e:
-        return {"error": str(e)}
+        return _refused(404, str(e))
 
 
 @app.get("/mcp/status")

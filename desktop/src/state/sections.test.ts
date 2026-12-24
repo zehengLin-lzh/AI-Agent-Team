@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "../types";
 import { buildSections, parseBrief, readableText, resultOf, secondsBetween, stageOf, tabsOf, workedSeconds } from "./sections";
-import { agentName, applyEvents, emptyTimeline } from "./timeline";
+import { agentName, applyEvents, emptyTimeline, usedTokens } from "./timeline";
 
 describe("stageOf", () => {
   it("places named and legacy agents in their stage", () => {
@@ -14,6 +14,46 @@ describe("stageOf", () => {
 });
 
 describe("readableText", () => {
+  it("ends a review before the closing lines the app reads for itself", () => {
+    const review = "#### Code review\nnotes.py: CLEAN\n\n=======================================\n\nSummary: Added `pin()`.\nVerdict: APPROVED\n\n---HANDOFF---\nstatus: pass\n---END_HANDOFF---";
+    expect(readableText(review)).toBe("#### Code review\nnotes.py: CLEAN");
+    expect(readableText("Fine.\n\n**Summary:** It works.\n\n**Verdict:** NEEDS WORK - one test is missing")).toBe("Fine.");
+    expect(readableText("Looks right.\nOverall: APPROVED")).toBe("Looks right.");
+  });
+  it("keeps a Summary line that is not the closing one, and text that only mentions a verdict", () => {
+    expect(readableText("Status: COMPLETE\nSummary: Added `pin()`.\nQuality: high")).toBe("Status: COMPLETE\nSummary: Added `pin()`.\nQuality: high");
+    expect(readableText("Summary: first pass.\n\nMore checks follow.\n\nVerdict: APPROVED")).toBe("Summary: first pass.\n\nMore checks follow.");
+    expect(readableText("The verdict: approved by both reviewers.")).toBe("The verdict: approved by both reviewers.");
+  });
+  it("sets a report an agent boxed in rules as a heading over a list", () => {
+    const review = [
+      "Requirement 1: MET", "", "Verdict: APPROVED", "",
+      "=======================================", "         DELIVERY REPORT", "=======================================",
+      "Status: COMPLETE", "Summary: Added `pin()`.", "Quality: traced line by line.",
+      "=======================================", "", "Summary: Added `pin()` and two tests.", "Verdict: APPROVED",
+    ].join("\n");
+    expect(readableText(review)).toBe(
+      "Requirement 1: MET\n\n#### Delivery report\n\n- **Status:** COMPLETE\n- **Summary:** Added `pin()`.\n- **Quality:** traced line by line.",
+    );
+    // A rule left on its own would turn the line above it into a top heading.
+    expect(readableText("All four requirements are met.\n=======================================\nNext.")).toBe("All four requirements are met.\n\nNext.");
+    expect(readableText("═══════════\nResult\n═══════════\nIt works.")).toBe("#### Result\n\nIt works.");
+  });
+  it("leaves rules inside code alone", () => {
+    const text = "The run printed this.\n\n```\n==========\n4 passed\n==========\n```";
+    expect(readableText(text)).toBe(text);
+  });
+  it("drops who runs a plan step and calls agents by their names", () => {
+    expect(readableText("Step 1: add pin() -> notes.py (MODIFY) -> Executor: EXECUTOR\nStep 2: run tests → Executor: EXEC_KAI"))
+      .toBe("Step 1: add pin() -> notes.py (MODIFY)\nStep 2: run tests");
+    expect(readableText("One EXECUTOR is enough; REV_QUINN and the PLANNER agree. THINK_SOREN checked."))
+      .toBe("One Kai is enough; Quinn and the Atlas agree. Soren checked.");
+  });
+  it("leaves agent ids alone inside code", () => {
+    expect(readableText("Set `ROLE = EXECUTOR` first.\n\n```\nEXECUTOR = 1  # -> Executor: EXECUTOR\n```\n\nThen EXECUTOR runs."))
+      .toBe("Set `ROLE = EXECUTOR` first.\n\n```\nEXECUTOR = 1  # -> Executor: EXECUTOR\n```\n\nThen Kai runs.");
+    expect(readableText("The EXECUTORS table and MY_REVIEWER stay.")).toBe("The EXECUTORS table and MY_REVIEWER stay.");
+  });
   it("drops the handoff block agents append for the next stage", () => {
     expect(readableText("Plan.\n\n---HANDOFF--- status: pass flags: [] ---END_HANDOFF---")).toBe("Plan.");
   });
@@ -295,13 +335,44 @@ describe("what the regression of 24 December found", () => {
     expect(resultOf(timeline).seconds).toBe(70);
   });
 
-  it("counts no waiting for a question that was never answered", () => {
+  it("leaves out the wait of a run cancelled while its question was still open", () => {
     const timeline = applyEvents(emptyTimeline(), [
       at(1, 0, "task_status", { status: "running" }),
       at(2, 10, "waiting_for_user", { agent: "ORCH_IVOR", question: "Which?", questions: [] }),
       at(3, 40, "task_status", { status: "cancelled" }),
     ]);
-    expect(workedSeconds(timeline)).toBe(40);
+    expect(workedSeconds(timeline)).toBe(10);
+  });
+
+  it("ends an interrupted run at its last sign of life, not when the backend came back", () => {
+    const timeline = applyEvents(emptyTimeline(), [
+      at(1, 0, "task_status", { status: "running" }),
+      at(2, 5, "agent_start", { agent: "ORCH_LUMUSI" }),
+      at(3, 42, "agent_done", { agent: "ORCH_LUMUSI", token_stats: { total_tokens: 900 } }),
+      // The backend was killed at 42 s and restarted at 89 s.
+      at(4, 89, "task_status", { status: "interrupted" }),
+    ]);
+    expect(workedSeconds(timeline)).toBe(42);
+  });
+
+  it("adds up the rounds when a run ends without reporting its total", () => {
+    const rounds = [
+      at(1, 0, "task_status", { status: "running" }),
+      at(2, 1, "agent_start", { agent: "ORCH_LUMUSI" }),
+      at(3, 5, "agent_done", { agent: "ORCH_LUMUSI", token_stats: { total_tokens: 1200 } }),
+      at(4, 6, "agent_start", { agent: "PLAN_ATLAS" }),
+      at(5, 9, "agent_done", { agent: "PLAN_ATLAS", token_stats: { total_tokens: 3400 } }),
+    ];
+    expect(usedTokens(applyEvents(emptyTimeline(), rounds))).toBe(4600);
+    const cancelled = applyEvents(emptyTimeline(), [...rounds, at(6, 10, "task_status", { status: "cancelled" })]);
+    expect(usedTokens(cancelled)).toBe(4600);
+    // A finished run says its own total, and that is the one shown.
+    const finished = applyEvents(emptyTimeline(), [
+      ...rounds, at(6, 10, "complete", { token_summary: { total: 4700 } }), at(7, 10, "task_status", { status: "completed" }),
+    ]);
+    expect(usedTokens(finished)).toBe(4700);
+    expect(usedTokens(emptyTimeline())).toBeNull();
+    expect(usedTokens(undefined)).toBeNull();
   });
 
   it("shows the short route's agents under the names of the team members who do their jobs", () => {

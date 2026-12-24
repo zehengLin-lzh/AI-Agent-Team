@@ -70,7 +70,9 @@ function SetupNotice({ onSettings }: { onSettings: () => void }) {
       ? setup.has_any_key
         ? t("setup.ollamaDownHaveKey")
         : t("setup.ollamaDownNoKey")
-      : t("setup.keyMissing", { provider: setup.active_provider });
+      : setup.needs_key === false
+        ? t("setup.sourceDown", { provider: setup.active_provider === "auto" ? t("model.auto") : setup.active_provider })
+        : t("setup.keyMissing", { provider: setup.active_provider });
   return (
     <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-wait-line bg-wait-wash px-3 py-1.5 text-small">
       <span className="min-w-0 flex-1">{message}</span>

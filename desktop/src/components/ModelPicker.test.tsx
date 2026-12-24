@@ -21,9 +21,10 @@ describe("model picker", () => {
   let root: Root;
   const api = { providers: vi.fn(), switchProvider: vi.fn(), switchModel: vi.fn() };
   const refreshModel = vi.fn();
+  const refreshSetup = vi.fn();
 
   const show = async (model: ModelInfo) => {
-    useStore.setState({ api: api as unknown as ApiClient, model, refreshModel });
+    useStore.setState({ api: api as unknown as ApiClient, model, refreshModel, refreshSetup });
     await act(async () => root.render(<ModelPicker />));
   };
   const selects = () => [...host.querySelectorAll("select")];
@@ -41,6 +42,7 @@ describe("model picker", () => {
     api.providers.mockReset().mockResolvedValue(PROVIDERS);
     api.switchProvider.mockReset().mockResolvedValue({});
     refreshModel.mockReset().mockResolvedValue(undefined);
+    refreshSetup.mockReset().mockResolvedValue(undefined);
   });
   afterEach(() => {
     act(() => root.unmount());
@@ -88,5 +90,30 @@ describe("model picker", () => {
 
     expect(api.switchProvider).toHaveBeenCalledWith("mine");
     expect(refreshModel).toHaveBeenCalled();
+  });
+
+  it("checks again whether a task can run once the source has changed", async () => {
+    await show({ provider: "auto", active_model: "auto", models: [] });
+    await open(selects()[0]);
+    expect(refreshSetup).not.toHaveBeenCalled();
+    await act(async () => {
+      selects()[0].value = "openrouter";
+      selects()[0].dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(refreshSetup).toHaveBeenCalledTimes(1);
+  });
+
+  it("says which sources cannot answer before one is picked", async () => {
+    api.providers.mockResolvedValue([
+      ...PROVIDERS,
+      { name: "ollama", active: false, model: "qwen", status: "error" },
+      { name: "openai", active: false, model: "gpt", status: "no_key" },
+    ]);
+    await show({ provider: "auto", active_model: "auto", models: [] });
+    await open(selects()[0]);
+
+    expect(optionTexts(selects()[0])).toEqual(["自动", "My Source", "openrouter", "ollama（未就绪）", "openai（未就绪）"]);
+    expect([...selects()[0].options].map((o) => o.value)).toEqual(["auto", "mine", "openrouter", "ollama", "openai"]);
   });
 });

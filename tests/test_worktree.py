@@ -575,6 +575,11 @@ class TestApi:
         assert plain["exists"] and not plain["can_isolate"]
         assert not client.get("/repo-status", params={"path": "/no/such/dir"}).json()["exists"]
 
+    def test_repo_status_without_a_folder_is_refused(self, client):
+        # It used to answer 200 with "does not exist", as if a folder had been asked about.
+        assert client.get("/repo-status").status_code == 422
+        assert client.get("/repo-status", params={"path": "   "}).status_code == 422
+
     def test_changes_then_accept(self, client, repo):
         task = self._finished(client, repo)
         assert task["isolated"] and task["review"] == "pending" and task["review_files"] == 2

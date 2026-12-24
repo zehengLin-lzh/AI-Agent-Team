@@ -1,8 +1,8 @@
-import { Folder, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
-import { groupTasks, projectName, taskLine } from "../state/tasks";
+import { groupSignal, groupTasks, projectName, taskLine } from "../state/tasks";
 import { activeAgent } from "../state/timeline";
 import type { Task } from "../types";
 import { isActive } from "../types";
@@ -108,11 +108,49 @@ function Row({ task, current, onOpen }: { task: Task; current: boolean; onOpen: 
   );
 }
 
+const SIGNAL_TONE = { waiting: "text-wait", review: "text-accent", running: "text-run" } as const;
+
+/**
+ * A project's heading in the list. Clicking it folds the project's tasks
+ * away or brings them back; folded, it still shows a dot when a task inside
+ * waits for an answer, has changes to review, or is running.
+ */
+function ProjectHeading({ path, tasks, open, onToggle }: { path: string; tasks: Task[]; open: boolean; onToggle: () => void }) {
+  const { t } = useTranslation();
+  const name = path ? projectName(path) : t("list.noFolder");
+  const signal = open ? null : groupSignal(tasks);
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <h3 className="px-1.5 pt-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        title={[path, t(open ? "list.collapse" : "list.expand")].filter(Boolean).join("\n")}
+        onClick={onToggle}
+        className="group flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-small text-ink-faint hover:bg-hover hover:text-ink-soft"
+      >
+        <Chevron size={12} aria-hidden className="shrink-0" />
+        <Folder size={12} aria-hidden className="shrink-0" />
+        <span className="truncate font-medium">{name}</span>
+        {signal && (
+          <span className={`ml-auto inline-flex shrink-0 items-center ${SIGNAL_TONE[signal]}`} title={t(`list.inside.${signal}`)}>
+            <span aria-hidden className={`inline-block size-[0.4375rem] rounded-full bg-current ${signal === "running" ? "breathe" : ""}`} />
+            <span className="sr-only">{t(`list.inside.${signal}`)}</span>
+          </span>
+        )}
+        <span className={`shrink-0 ${signal ? "" : "ml-auto"}`}>{tasks.length}</span>
+      </button>
+    </h3>
+  );
+}
+
 export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
   const { t } = useTranslation();
   const tasks = useStore((s) => s.tasks);
   const selected = useStore((s) => s.selected);
   const select = useStore((s) => s.select);
+  const collapsed = useStore((s) => s.collapsedProjects);
+  const toggleProject = useStore((s) => s.toggleProject);
   const go = (id: string | null) => {
     select(id);
     onNavigate();
@@ -127,25 +165,21 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
       </PanelHeader>
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         {tasks.length === 0 && <p className="px-3 py-3 text-ink-soft">{t("list.empty")}</p>}
-        {groupTasks(tasks).map((group) => (
-          <section key={group.path} aria-label={group.path || t("list.noFolder")}>
-            <h3
-              className="flex items-center gap-1.5 px-3 pb-1 pt-3 text-small text-ink-faint"
-              title={group.path || undefined}
-            >
-              <Folder size={12} aria-hidden className="shrink-0" />
-              <span className="truncate font-medium">
-                {group.path ? projectName(group.path) : t("list.noFolder")}
-              </span>
-              <span className="ml-auto shrink-0">{group.tasks.length}</span>
-            </h3>
-            <ul className="px-1.5">
-              {group.tasks.map((task) => (
-                <Row key={task.id} task={task} current={task.id === selected} onOpen={() => go(task.id)} />
-              ))}
-            </ul>
-          </section>
-        ))}
+        {groupTasks(tasks).map((group) => {
+          const open = !collapsed.includes(group.path);
+          return (
+            <section key={group.path} aria-label={group.path || t("list.noFolder")}>
+              <ProjectHeading path={group.path} tasks={group.tasks} open={open} onToggle={() => toggleProject(group.path)} />
+              {open && (
+                <ul className="px-1.5 pt-0.5">
+                  {group.tasks.map((task) => (
+                    <Row key={task.id} task={task} current={task.id === selected} onOpen={() => go(task.id)} />
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
       </div>
     </nav>
   );

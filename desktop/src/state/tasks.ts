@@ -38,6 +38,19 @@ export function groupTasks(tasks: Task[]): TaskGroup[] {
   return [...groups].map(([path, list]) => ({ path, tasks: list }));
 }
 
+/**
+ * What a folded project still has to say, because its tasks are out of
+ * sight: someone is waiting for the user, there are changes to review, or
+ * work is going on. The most pressing of the three, or nothing.
+ */
+export function groupSignal(tasks: Task[]): "waiting" | "review" | "running" | null {
+  const lines = tasks.map((task) => taskLine(task, null).kind);
+  if (lines.includes("waiting")) return "waiting";
+  if (lines.includes("review")) return "review";
+  if (tasks.some((task) => isActive(task.status))) return "running";
+  return null;
+}
+
 /** What a task most needs said about it in one short line. */
 export type TaskLine =
   | { kind: "waiting" }

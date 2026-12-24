@@ -120,6 +120,13 @@ body,
 #root {
   height: 100%;
 }
+/* While a divider is dragged the pointer crosses the page: it must not select the text there. */
+html.dragging-divider,
+html.dragging-divider * {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: col-resize;
+}
 body {
   margin: 0;
   background: var(--canvas);
