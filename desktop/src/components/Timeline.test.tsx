@@ -492,11 +492,99 @@ describe("the task page", () => {
         expect(panel().querySelector("section")!.textContent).toContain("An answer.");
       });
 
+      describe("because it was asked a question", () => {
+        // No executor, but a review: the planning stage wrote the answer.
+        const asked = (answer: string, review: string, more: TaskEvent[] = []): TaskEvent[] => [
+          ev("task_status", { status: "running" }),
+          ev("stages", { stages: ["orchestrator", "planner", "reviewer"] }),
+          ...turn("ORCHESTRATOR", "Orchestrator", "Understanding: explain git worktree."),
+          ...turn("PLANNER", "Planner", answer),
+          ...turn("REVIEWER", "Reviewer", review),
+          ...more,
+          ev("task_status", { status: "completed" }),
+        ];
+
+        it("is the answer, not the review of it", () => {
+          render(asked("A worktree is a second checkout of one repository.", "The explanation is accurate."));
+          expect(tabs()).toEqual(["Plan", "Review", "Result*"]);
+          expect(panel().querySelector("h3")!.textContent).toBe("The answer is written. No files were changed.");
+          expect(panel().querySelector("section h4")!.textContent).toBe("Answer");
+          expect(panel().querySelector("section")!.textContent).toContain("A worktree is a second checkout");
+          expect(panel().querySelector("section")!.textContent).not.toContain("The explanation is accurate.");
+        });
+
+        it("keeps the review's own sentence on top when it wrote one", () => {
+          render(asked("A worktree is a second checkout.", "Accurate.", [
+            ev("outcome", { summary: "Explained what a git worktree is.", verdict: "approved" }),
+          ]));
+          expect(panel().querySelector("h3")!.textContent).toBe("Explained what a git worktree is.");
+          expect(panel().querySelector("section h4")!.textContent).toBe("Answer");
+        });
+
+        it("falls back to the review when nothing else was said", () => {
+          render(asked("", "Nothing was written to review."));
+          expect(panel().querySelector("section h4")!.textContent).toBe("Review");
+          expect(panel().querySelector("section")!.textContent).toContain("Nothing was written to review.");
+        });
+      });
+
       it("waits for the run to end well", () => {
         render([...planned("Half a pl").slice(0, -1), ev("task_status", { status: "failed", error: "The model stopped." })]);
         expect(panel().querySelector("section")).toBeNull();
         expect(panel().textContent).not.toContain("Half a pl");
       });
+    });
+
+    it("names an agent that failed along the way in a run that still finished", () => {
+      const stumbled: TaskEvent[] = [
+        ev("task_status", { status: "running" }),
+        ev("agent_start", { agent: "ORCH_IVOR", display_name: "Ivor", model: "m" }),
+        ev("error", { agent: "ORCH_IVOR", content: "openrouter API error (502)" }),
+        ev("agent_done", { agent: "ORCH_IVOR" }),
+        ...turn("EXEC_KAI", "Kai", "Done."),
+      ];
+      render([...stumbled, ev("task_status", { status: "completed" })]);
+      expect(panel().textContent).toContain("Ivor hit an error along the way; the task still finished.");
+      expect(panel().textContent).toContain("openrouter API error (502)");
+      expect(panel().querySelector("[role=alert]")).toBeNull();
+
+      // A source that failed before the agent's block opened leaves the error on its own.
+      render([
+        ev("task_status", { status: "running" }),
+        ev("error", { agent: "ORCH_IVOR", content: "No model source could answer." }),
+        ev("error", { agent: "ORCH_IVOR", content: "No model source could answer." }),
+        ...turn("EXEC_KAI", "Kai", "Done."),
+        ev("task_status", { status: "completed" }),
+      ]);
+      expect(panel().textContent).toContain("ORCH_IVOR hit an error along the way; the task still finished.");
+      expect(panel().textContent!.split("No model source could answer.").length - 1).toBe(1);
+      expect(panel().querySelector("[role=alert]")).toBeNull();
+
+      // A run that failed says why itself; a clean one says nothing.
+      render([...stumbled, ev("task_status", { status: "failed", error: "No result." })]);
+      expect(panel().textContent).not.toContain("hit an error along the way");
+
+      // A failure gives its reason once, under the heading, not again in a box of its own.
+      const reason = "The run has no result: the executor stage produced nothing. No model source could answer.";
+      render([
+        ev("task_status", { status: "running" }),
+        ...turn("PLAN_ATLAS", "Atlas", "The plan."),
+        ev("error", { agent: "EXEC_KAI", content: "No model source could answer." }),
+        ev("error", { content: "The run has no result: the executor stage produced nothing." }),
+        ev("task_status", { status: "failed", error: reason }),
+      ]);
+      expect(panel().textContent).toContain(reason);
+      expect(panel().querySelector("[role=alert]")).toBeNull();
+      // An error the reason does not cover is still shown.
+      render([
+        ev("task_status", { status: "running" }),
+        ...turn("PLAN_ATLAS", "Atlas", "The plan."),
+        ev("error", { content: "Could not read the project." }),
+        ev("task_status", { status: "failed", error: "Team error: boom" }),
+      ]);
+      expect(panel().querySelector("[role=alert]")!.textContent).toBe("Could not read the project.");
+      render([ev("task_status", { status: "running" }), ...turn("EXEC_KAI", "Kai", "Done."), ev("task_status", { status: "completed" })]);
+      expect(panel().textContent).not.toContain("hit an error along the way");
     });
 
     it("says a finished task is loading, not running, until its record arrives", () => {

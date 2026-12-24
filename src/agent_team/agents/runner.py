@@ -31,7 +31,8 @@ from agent_team.agents.context import build_context_for_agent, build_pattern_con
 from agent_team.agents.complexity import TaskComplexity, classify_complexity
 from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model, set_active_model
 from agent_team.agents.closing import (
-    CLOSING_FORMAT, FIX_INSTRUCTION, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing,
+    ANSWER_INSTRUCTION, ANSWER_REVIEW_NOTE, CLOSING_FORMAT, FIX_INSTRUCTION, RECHECK_INSTRUCTION,
+    REVIEW_FIX_ROUNDS, parse_closing,
 )
 from agent_team.agents.questions import (
     MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
@@ -149,6 +150,12 @@ class AgentTeam:
         self.ws = _EmitterCompat(emitter)
         self.execution_path = execution_path
         self.plan_only = plan_only
+        # Set once the stages are known: no executor and not plan-only means
+        # the planning stage writes the answer itself (see ANSWER_INSTRUCTION).
+        self.answers_in_words = False
+        # The stages of this run, in order, and its graph when it has one.
+        self._stage_names: list[str] = []
+        self._graph = None
         self.reuse_plan = reuse_plan
         self.prior_phase_outputs = prior_phase_outputs or {}
         self.phase_outputs: dict[str, str] = {}
@@ -811,6 +818,12 @@ class AgentTeam:
         # A review closes with what was done and whether it passed.
         if (spec and spec.stage == "reviewer") or agent_name == "REVIEWER":
             system_prompt += "\n\n" + CLOSING_FORMAT
+            if self.answers_in_words:
+                system_prompt += "\n\n" + ANSWER_REVIEW_NOTE
+        elif self.answers_in_words and (
+            (spec and spec.stage == "planner") or agent_name == "PLANNER"
+        ):
+            system_prompt += "\n\n" + ANSWER_INSTRUCTION
 
         # What the user already answered, and whether this agent may still ask.
         may_ask = self._may_ask(agent_name)
@@ -1152,6 +1165,30 @@ class AgentTeam:
         return True
 
     # -- Multi-agent stage methods (MEDIUM/COMPLEX) ----------------------------
+
+    def _stage_without_result(self) -> str | None:
+        """The stage whose words are the run's result, when it said nothing.
+
+        An agent that fails along the way is shown where it failed, and the
+        stages after it carry on. The run only has nothing to show when the
+        stage that produces the result came out empty: the executor, or the
+        last stage before the review when nothing is built.
+        """
+        stages = [s for s in self._stage_names if s != "reviewer"]
+        if not stages:
+            return None
+        stage = "executor" if "executor" in stages else stages[-1]
+        if self._graph is not None:
+            spoke = any(
+                (node.output or "").strip()
+                for node in self._graph.nodes.values() if node.config.stage == stage
+            )
+        else:
+            spoke = bool((
+                self.phase_outputs.get(f"STAGE_{stage.upper()}")
+                or self.phase_outputs.get(stage.upper()) or ""
+            ).strip())
+        return None if spoke else stage
 
     def _get_stage_name(self, agent_ids: list[str]) -> str:
         """Determine the stage name from agent IDs."""
@@ -1626,6 +1663,11 @@ class AgentTeam:
                            if not _exec_rev_ids.intersection(g)]
         else:
             phase_order = full_phase_order
+        self.answers_in_words = not self.plan_only and not any(
+            agent.startswith("EXEC") for group in phase_order for agent in group
+        )
+        self._stage_names = [self._get_stage_name(group) for group in phase_order]
+        self._graph = None
 
         await self.ws.send_json({
             "type": "status",
@@ -1808,6 +1850,8 @@ class AgentTeam:
                     if node.config.stage not in stages:
                         stages.append(node.config.stage)
                 await self.ws.send_json({"type": "stages", "stages": stages})
+                self.answers_in_words = not self.plan_only and "executor" not in stages
+                self._stage_names, self._graph = stages, graph
 
                 executor = GraphExecutor(self, graph)
                 await executor.execute()
@@ -1907,6 +1951,14 @@ class AgentTeam:
                 "token_summary": self.token_tracker.summary(),
                 "execution_path": self.execution_path,
             })
+
+            empty = self._stage_without_result()
+            if empty:
+                await self.ws.send_json({
+                    "type": "error", "no_result": True,
+                    "content": f"The run has no result: the {empty} stage produced nothing.",
+                })
+                return
 
             # Post-session learning reads the finished run with one more model
             # call. Nobody waits on it: the run is already reported complete.

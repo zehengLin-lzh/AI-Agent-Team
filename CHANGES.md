@@ -305,6 +305,38 @@
 
 ### Fixed
 
+- **A folder that is not there was swapped for its parent without a
+  word.** A task given a path that did not exist read, and would have
+  written into, the folder above it: one that nobody chose. Creating a
+  task with a missing folder, or with a file in place of the folder, is
+  now refused (`422`, "Folder not found" / "Not a folder"), for
+  plan-only tasks too, since planning reads the folder. The new task
+  form will not start while it says the folder does not exist, says so
+  for plan-only tasks as well, and looks again when the window comes
+  back, so the message no longer stays after the folder reappears. When
+  writing, a path that is not there is no longer replaced by its parent.
+- **A question got a plan for answering it, not the answer.** In the
+  modes with no executor (thinking, brainstorming, and simple
+  architecture requests), the last agent to write was the planner, told
+  to write steps for an executor that never ran. The result page then
+  showed the review of that plan. The planning stage of such a run is
+  now told that its text is the answer the user reads: answer the
+  request itself, in the language it was asked in, at the length asked
+  for, with no plan format or handoff. The review is told what it is
+  judging. The result page of a run that never builds shows that stage
+  in full, under "Answer", and falls back to the review only when
+  nothing else was said. Plan-only runs are unchanged.
+- **One agent failing marked the whole run as failed.** A single
+  provider error (a 502, an empty answer) anywhere in a run made the
+  task "failed", even when every later stage ran, the files were
+  written and the review approved them. A run now fails when the
+  pipeline did not finish, or when the stage that produces the result
+  (the executor, or the last stage before the review when nothing is
+  built) wrote nothing; the reason then names that stage and the last
+  error. A run that finished with an agent's error on record is
+  "completed", and its result page names the agents that failed and
+  what the error said, as a warning. A failed run's reason is shown
+  once instead of up to three times.
 - **A run's token total counted only each agent's last answer.** An agent
   that answers in several rounds (the understanding and review stages
   do) overwrote its own earlier numbers, so a typical run showed about

@@ -96,7 +96,10 @@ class FileChangeInfo:
 def _resolve_base_dir(execution_path: str | None) -> Path:
     if execution_path:
         p = Path(execution_path).expanduser().resolve()
-        return p if p.is_dir() else p.parent
+        # A file was named: work beside it. A path that is not there stays
+        # itself and is made when something is written, never its parent,
+        # which is a folder nobody chose.
+        return p.parent if p.is_file() else p
     return DEFAULT_OUTPUT_DIR
 
 

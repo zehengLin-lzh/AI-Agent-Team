@@ -6,34 +6,43 @@ import { useStore } from "../state/store";
 import type { RepoStatus } from "../types";
 import { Button, errorMessage } from "./ui";
 
-/**
- * What will happen to the chosen folder: a git repository is worked on in a
- * branch of its own; anything else is written to directly.
- */
-function FolderNote({ path }: { path: string }) {
-  const { t } = useTranslation();
+/** What the backend says about the folder typed so far; null until it has answered. */
+function useFolderStatus(path: string): RepoStatus | null {
   const api = useStore((s) => s.api);
   const [found, setFound] = useState<{ path: string; status: RepoStatus } | null>(null);
 
   useEffect(() => {
     if (!api || !path) return;
     let stale = false;
-    // Wait for a pause in typing before asking.
-    const timer = setTimeout(() => {
+    const ask = () =>
       api.repoStatus(path).then(
         (status) => !stale && setFound({ path, status }),
         () => !stale && setFound(null),
       );
-    }, 350);
+    // Wait for a pause in typing before asking.
+    const timer = setTimeout(ask, 350);
+    // The folder can appear, vanish or change branch while the window is away.
+    window.addEventListener("focus", ask);
     return () => {
       stale = true;
       clearTimeout(timer);
+      window.removeEventListener("focus", ask);
     };
   }, [api, path]);
 
-  const status = found?.path === path ? found.status : null;
-  if (!path || !status) return null;
+  return path && found?.path === path ? found.status : null;
+}
+
+/**
+ * What will happen to the chosen folder: a git repository is worked on in a
+ * branch of its own; anything else is written to directly. A run that only
+ * plans writes nothing, so it is told only when the folder is not there.
+ */
+function FolderNote({ status, planOnly }: { status: RepoStatus | null; planOnly: boolean }) {
+  const { t } = useTranslation();
+  if (!status) return null;
   if (!status.exists) return <p className="text-fail">{t("compose.repo.missing")}</p>;
+  if (planOnly) return null;
   if (!status.can_isolate) return <p className="text-warn">{t("compose.repo.plain")}</p>;
   return (
     <p className="text-ink-soft">
@@ -62,6 +71,9 @@ export function Composer() {
   const [planOnly, setPlanOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const folderStatus = useFolderStatus(folder.trim());
+  // A task cannot start in a folder that is not there.
+  const folderMissing = folderStatus !== null && !folderStatus.exists;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -159,7 +171,7 @@ export function Composer() {
           <Button
             type="submit"
             variant="primary"
-            disabled={busy || !ready || !prompt.trim()}
+            disabled={busy || !ready || !prompt.trim() || folderMissing}
             className="ml-auto"
             title={isMac ? "⌘ Return" : "Ctrl Enter"}
           >
@@ -169,7 +181,9 @@ export function Composer() {
         </div>
       </div>
 
-      <div className="min-h-[1.25rem] px-1 text-small">{!planOnly && <FolderNote path={folder.trim()} />}</div>
+      <div className="min-h-[1.25rem] px-1 text-small">
+        <FolderNote status={folderStatus} planOnly={planOnly} />
+      </div>
 
       {error && (
         <p role="alert" className="rounded-lg bg-fail-wash px-3 py-2 text-fail">

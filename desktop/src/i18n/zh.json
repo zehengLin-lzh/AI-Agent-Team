@@ -325,6 +325,8 @@
     "wrote_other": "写了 {{count}} 个文件。",
     "noFiles": "这次没有写文件。",
     "planReady": "计划写好了，没有改动任何文件。",
+    "answerReady": "回答写好了，没有改动任何文件。",
+    "answer": "回答",
     "where": {
       "pending": "{{count}} 个文件在任务自己的分支上，还没有进入你的文件。",
       "pending_other": "{{count}} 个文件在任务自己的分支上，还没有进入你的文件。",
@@ -337,6 +339,7 @@
     "files": "{{count}} 个文件",
     "files_other": "{{count}} 个文件",
     "openDiff": "在右侧查看这个文件的改动",
+    "stumbled": "{{names}} 中途出过错，任务仍然完成了。",
     "needsWork": "评审认为还需要修改。",
     "seeReview": "查看评审"
   },

@@ -280,6 +280,8 @@ export interface Result {
   errors: Item<"error">[];
   /** What the executor said it left undone. */
   warnings: string[];
+  /** Agents whose turn ended in an error, and what each error said; the run may have carried on without them. */
+  stumbled: { names: string[]; errors: string[] };
   models: string[];
   seconds: number | null;
   /** A review stage ran, whether or not it reached a verdict. */
@@ -333,6 +335,19 @@ export function resultOf(timeline: Timeline, changes?: ChangedFile[]): Result {
     files = [...byPath.values()];
   }
   const agents = items.filter((item): item is AgentItem => item.kind === "agent");
+  // A turn that failed is on its agent's block, or on its own when the block never opened.
+  const shownAs = (agent: string) => agents.findLast((a) => a.agent === agent)?.name || agent;
+  const failures = items.flatMap((item) =>
+    item.kind === "agent" && item.error
+      ? [{ name: item.name, text: item.error }]
+      : item.kind === "error" && item.agent
+        ? [{ name: shownAs(item.agent), text: item.text }]
+        : [],
+  );
+  const stumbled = {
+    names: [...new Set(failures.map((f) => f.name))],
+    errors: [...new Set(failures.map((f) => f.text))],
+  };
   return {
     end: items.findLast((item): item is Item<"end"> => item.kind === "end"),
     review: items.findLast((item): item is Item<"review"> => item.kind === "review"),
@@ -341,6 +356,7 @@ export function resultOf(timeline: Timeline, changes?: ChangedFile[]): Result {
     warnings: items.flatMap((item) =>
       item.kind === "status" && item.phase === "execute" && UNFINISHED.test(item.text) ? [item.text] : [],
     ),
+    stumbled,
     models: [...new Set(agents.map((agent) => agent.model).filter(Boolean))],
     seconds: secondsBetween(timeline.startedAt, timeline.endedAt),
     reviewed: agents.some((agent) => stageOf(agent.agent) === "review"),
