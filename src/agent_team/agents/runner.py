@@ -32,7 +32,7 @@ from agent_team.agents.complexity import TaskComplexity, classify_complexity
 from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model, set_active_model
 from agent_team.agents.closing import (
     ANSWER_FIX_INSTRUCTION, ANSWER_INSTRUCTION, ANSWER_RECHECK_INSTRUCTION, ANSWER_REVIEW_NOTE,
-    CLOSING_FORMAT, FIX_INSTRUCTION, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing,
+    CLOSING_FORMAT, FIX_INSTRUCTION, LANGUAGE_RULE, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing,
 )
 from agent_team.agents.questions import (
     MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
@@ -789,6 +789,11 @@ class AgentTeam:
         the agent sees its own unfinished answer and is asked to go on from it.
         """
         system_prompt = get_agent_prompt(agent_name, self.mode, complexity=self.complexity.value)
+        # Not for the agents that read the request first: their brief and
+        # their questions already come out in the user's language, so their
+        # prompts are left as they were.
+        if not agent_name.startswith("ORCH"):
+            system_prompt = f"{system_prompt}\n\n{LANGUAGE_RULE}"
 
         # For MEDIUM/COMPLEX, append handoff format instructions
         if self.complexity != TaskComplexity.SIMPLE and agent_name in AGENT_REGISTRY_MAP:
@@ -1867,7 +1872,7 @@ class AgentTeam:
                 from agent_team.artifacts import ArtifactStore
 
                 # Detect domain and create artifact store
-                domain_plugin = get_domain_for_task(user_plan)
+                domain_plugin = get_domain_for_task(user_plan, mode=self.mode)
                 artifact_store = ArtifactStore()
                 await self.send_status(
                     f"Domain: {domain_plugin.name}", "setup",

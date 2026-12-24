@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { applyEvents, emptyTimeline } from "../state/timeline";
 import type { TaskEvent } from "../types";
-import { Timeline } from "./Timeline";
+import { Timeline, tidy } from "./Timeline";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -674,4 +674,47 @@ describe("the task page", () => {
       expect(panel().textContent).toBe("The task is still going. When it ends, this page says what was done.");
     });
   });
+
+  describe("what the regression of 24 December found", () => {
+  it("turns a plan's indented steps into a list, and leaves code alone", () => {
+    const plan = "Execution plan:\n  Step 1: add search -> `todo.py` (MODIFY)\n    - keep `clear`\n    ```python\n    Step 9: not a step\n    ```\n  Step 2：tests";
+    expect(tidy(plan)).toBe(
+      "Execution plan:\n  - **Step 1:** add search -> `todo.py` (MODIFY)\n    - keep `clear`\n    ```python\n    Step 9: not a step\n    ```\n  - **Step 2:** tests",
+    );
+  });
+
+  it("draws a plan's steps and their details as nested lists", () => {
+    render([
+      ev("task_status", { status: "running" }),
+      ...turn("PLAN_ATLAS", "Atlas", "Execution plan:\n  Step 1: add search\n    - keep `clear`\n    - no new import\n  Step 2: tests"),
+    ]);
+    const lists = host.querySelectorAll(".prose-agent ul");
+    expect(lists.length).toBe(2);
+    expect(host.querySelectorAll(".prose-agent ul ul li").length).toBe(2);
+  });
+
+  it("says a stage was stopped when its turn was cut short", () => {
+    render([
+      ev("task_status", { status: "running" }),
+      ev("agent_start", { agent: "PLAN_ATLAS", display_name: "Atlas", model: "m" }),
+      ev("agent_text", { agent: "PLAN_ATLAS", content: "Half a pl" }),
+      ev("task_status", { status: "cancelled" }),
+    ]);
+    const plan = [...host.querySelectorAll('[role="tab"]')].find((tab) => /计划|Plan/.test(tab.textContent ?? ""));
+    act(() => (plan as HTMLElement).click());
+    expect(host.textContent).toMatch(/已停止|Stopped/);
+    expect(host.textContent).not.toMatch(/完成 ·|Done ·/);
+  });
+
+  it("draws code in the summary as code, not with its backticks", () => {
+    render([
+      ev("task_status", { status: "running" }),
+      ...turn("EXEC_KAI", "Kai", "Done."),
+      ev("outcome", { summary: "Added `rename()` to `todo.py`.", verdict: "approved" }),
+      ev("task_status", { status: "completed" }),
+    ]);
+    expect(host.textContent).toContain("Added rename() to todo.py.");
+    expect([...host.querySelectorAll("code")].map((code) => code.textContent)).toEqual(expect.arrayContaining(["rename()", "todo.py"]));
+  });
+});
 });

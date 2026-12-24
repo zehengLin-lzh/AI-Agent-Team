@@ -13,7 +13,7 @@ import asyncio
 import pytest
 
 import agent_team.agents.runner as runner_module
-from agent_team.agents.closing import ANSWER_INSTRUCTION, ANSWER_REVIEW_NOTE
+from agent_team.agents.closing import ANSWER_INSTRUCTION, ANSWER_REVIEW_NOTE, CLOSING_FORMAT, LANGUAGE_RULE
 from agent_team.agents.runner import AgentTeam
 from agent_team.agents.task_graph import AgentConfig, TaskGraph, TaskNode
 from agent_team.files.writer import _resolve_base_dir
@@ -247,3 +247,148 @@ class TestTheStageThatHoldsTheResult:
 
     def test_a_run_whose_stages_are_unknown_is_not_judged(self):
         assert AgentTeam(Client())._stage_without_result() is None
+
+
+# ── Found by the regression of 2026-12-24 ──────────────────────────────────
+
+class TestTheDomainFollowsTheModeTheUserPicked:
+    """"Add a search box" scored as research, whose executor writes no files."""
+
+    @pytest.mark.parametrize("request_text", [
+        "Add a search box that lets users find products by name",
+        "给 todo.py 加上按标题搜索的功能：search(keyword) 返回标题里包含关键词的条目",
+        "给这个项目加一个导出功能。",
+        "Compare the two parsers and explain which is faster, then switch to it",
+    ])
+    def test_coding_mode_gets_the_coding_plugin(self, request_text):
+        from agent_team.agents.definitions import AgentMode
+        from agent_team.domains import get_domain_for_task
+
+        assert get_domain_for_task(request_text, mode=AgentMode.CODING).name == "coding"
+        assert get_domain_for_task(request_text, mode="coding").name == "coding"
+        assert "--- FILE:" in get_domain_for_task(request_text, mode="coding").get_executor_prompt()
+
+    def test_plain_data_work_keeps_its_plugin_in_coding_mode(self):
+        from agent_team.domains import get_domain_for_task
+
+        request_text = "Write a SQL query that joins the sales table to inventory and aggregates revenue by month"
+        assert get_domain_for_task(request_text, mode="coding").name == "data"
+
+    def test_execution_mode_never_gets_the_plugin_that_writes_no_files(self):
+        from agent_team.domains import get_domain_for_task
+
+        request_text = "Research and compare the alternatives, then write the findings to notes.md"
+        assert get_domain_for_task(request_text).name == "research"
+        assert get_domain_for_task(request_text, mode="execution").name == "general"
+
+    def test_the_other_modes_and_no_mode_are_scored_as_before(self):
+        from agent_team.domains import get_domain_for_task
+
+        request_text = "What is a git worktree? Explain and compare it with a second clone"
+        assert get_domain_for_task(request_text, mode="thinking").name == "research"
+        assert get_domain_for_task(request_text).name == "research"
+        assert get_domain_for_task("fix the bug in the api server code", mode="thinking").name == "coding"
+
+
+class TestTheLanguageOfWhatTheUserReads:
+    @pytest.mark.asyncio
+    async def test_the_agents_that_write_for_the_user_are_told_to_use_their_language(self, calls):
+        team = AgentTeam(Client())
+        team.original_plan = "给 todo.py 加一个 rename 函数"
+
+        for agent in ("PLANNER", "EXECUTOR", "REVIEWER", "THINK_SOREN", "PLAN_ATLAS", "EXEC_KAI", "REV_QUINN"):
+            await team.run_agent(agent)
+            assert LANGUAGE_RULE in _system(calls, agent), agent
+
+    @pytest.mark.asyncio
+    async def test_the_agents_that_read_the_request_first_are_left_as_they_were(self, calls):
+        # Their brief and questions already come out in the user's language.
+        team = AgentTeam(Client())
+        team.original_plan = "给 todo.py 加一个 rename 函数"
+
+        for agent in ("ORCHESTRATOR", "ORCH_LUMUSI", "ORCH_IVOR"):
+            await team.run_agent(agent)
+            assert LANGUAGE_RULE not in _system(calls, agent), agent
+
+    def test_the_rule_keeps_code_and_fixed_labels_as_they_are(self):
+        assert "in the language the user wrote their\nrequest in" in LANGUAGE_RULE
+        assert "fixed labels of your output format exactly as they are" in LANGUAGE_RULE
+        assert "a\nrequest in Chinese gets a summary in Chinese" in CLOSING_FORMAT
+        assert "Keep the two labels in English" in CLOSING_FORMAT
+
+
+class TestATaskThatWaitsForAnAnswerHoldsNoRunSlot:
+    """Two tasks waiting for answers kept every other task "queued" for good."""
+
+    @staticmethod
+    async def _until(check, what: str):
+        for _ in range(300):
+            if check():
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError(f"never happened: {what}")
+
+    @pytest.mark.asyncio
+    async def test_other_tasks_run_while_one_waits_and_it_goes_on_after_the_reply(self, store):
+        async def pipeline(emitter, task):
+            if task.prompt == "asks":
+                await emitter.emit("waiting_for_user", {"question": "Which?"})
+                reply = await emitter.receive()
+                await emitter.emit("agent_text", {"agent": "PLANNER", "content": reply["content"]})
+
+        manager = TaskManager(store, pipeline, max_concurrent=1)
+        asking = manager.create("asks")
+        await self._until(lambda: manager.get(asking.id).status == TaskStatus.WAITING_FOR_USER, "the first task asks")
+
+        other = manager.create("plain")
+        assert (await _finish(manager, other.id)).status == TaskStatus.COMPLETED
+        assert manager.get(asking.id).status == TaskStatus.WAITING_FOR_USER
+
+        manager.reply(asking.id, "JSON")
+        done = await _finish(manager, asking.id)
+        assert done.status == TaskStatus.COMPLETED
+        assert any(e["type"] == "agent_text" and e["data"]["content"] == "JSON" for e in store.list_events(asking.id))
+        await manager.shutdown()
+
+    @pytest.mark.asyncio
+    async def test_after_the_reply_it_waits_for_a_free_slot_and_says_so(self, store):
+        release = asyncio.Event()
+
+        async def pipeline(emitter, task):
+            if task.prompt == "asks":
+                await emitter.emit("waiting_for_user", {"question": "Which?"})
+                await emitter.receive()
+            else:
+                await release.wait()
+
+        manager = TaskManager(store, pipeline, max_concurrent=1)
+        asking = manager.create("asks")
+        await self._until(lambda: manager.get(asking.id).status == TaskStatus.WAITING_FOR_USER, "the first task asks")
+        busy = manager.create("busy")
+        await self._until(lambda: manager.get(busy.id).status == TaskStatus.RUNNING, "the second task runs")
+
+        manager.reply(asking.id, "JSON")
+        await self._until(
+            lambda: any(e["type"] == "status" and e["data"].get("phase") == "queue" for e in store.list_events(asking.id)),
+            "the first task says it waits for a slot",
+        )
+        assert manager.get(asking.id).is_active
+
+        release.set()
+        assert (await _finish(manager, busy.id)).status == TaskStatus.COMPLETED
+        assert (await _finish(manager, asking.id)).status == TaskStatus.COMPLETED
+        await manager.shutdown()
+
+    @pytest.mark.asyncio
+    async def test_cancelling_a_waiting_task_does_not_hand_out_a_slot_twice(self, store):
+        async def pipeline(emitter, task):
+            if task.prompt == "asks":
+                await emitter.emit("waiting_for_user", {"question": "Which?"})
+                await emitter.receive()
+
+        manager = TaskManager(store, pipeline, max_concurrent=1)
+        asking = manager.create("asks")
+        await self._until(lambda: manager.get(asking.id).status == TaskStatus.WAITING_FOR_USER, "the task asks")
+        assert (await manager.cancel(asking.id)).status == TaskStatus.CANCELLED
+        assert manager._slots._value == 1
+        await manager.shutdown()

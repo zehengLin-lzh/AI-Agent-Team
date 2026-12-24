@@ -556,6 +556,18 @@ class TestApi:
             time.sleep(0.01)
         raise AssertionError("task did not finish")
 
+    def test_a_mode_that_does_not_exist_is_refused(self, client, repo):
+        refused = client.post("/tasks", json={"prompt": "Edit greeting", "mode": "dancing", "execution_path": str(repo)})
+        assert refused.status_code == 422
+        assert client.get("/tasks").json()["tasks"] == []
+
+    def test_a_misspelt_accept_does_not_fall_back_to_a_merge(self, client, repo):
+        task = self._finished(client, repo)
+        refused = client.post(f"/tasks/{task['id']}/accept", json={"action": "keep"})
+        assert refused.status_code == 422
+        assert client.get(f"/tasks/{task['id']}").json()["review"] == "pending"
+        assert client.post(f"/tasks/{task['id']}/accept", json={"mode": "keep"}).json()["review"] == "kept"
+
     def test_repo_status(self, client, repo, tmp_path):
         info = client.get("/repo-status", params={"path": str(repo)}).json()
         assert info["can_isolate"] and info["branch"] == "main" and info["dirty_files"] == 0

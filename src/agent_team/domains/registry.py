@@ -35,6 +35,27 @@ class DomainRegistry:
         scored.sort(key=lambda x: x[1], reverse=True)
         return scored[0][0]
 
+    def detect_for_mode(self, request: str, mode: object = "") -> DomainPlugin:
+        """The plugin for a request, given the mode the user picked.
+
+        The keyword scores know nothing about the mode, and their words are
+        English and broad: "add a search box" scores as research, whose
+        executor is told to write no files. A mode that is there to write
+        files therefore overrules them:
+
+        - coding: the coding plugin, unless the request is plainly data work.
+        - execution: never research; the general plugin writes files.
+        """
+        best, score = self.detect_with_scores(request)[0]
+        mode = str(getattr(mode, "value", mode) or "")
+        if mode == "coding" and best.name != "coding":
+            if best.name == "data" and score >= 0.9:
+                return best
+            return self.get_plugin("coding") or best
+        if mode == "execution" and best.name == "research":
+            return self.get_plugin("general") or best
+        return best
+
     def detect_with_scores(self, request: str) -> list[tuple[DomainPlugin, float]]:
         """Return all plugins with their detection scores, sorted descending."""
         scored = [(p, p.detect(request)) for p in self._plugins]
@@ -58,16 +79,17 @@ class DomainRegistry:
         self._plugins.insert(-1, plugin)
 
 
-def get_domain_for_task(request: str, forced_domain: str = "") -> DomainPlugin:
+def get_domain_for_task(request: str, forced_domain: str = "", mode: object = "") -> DomainPlugin:
     """Convenience function: detect or force a domain for a task.
 
     Args:
         request: The user's task/request text.
         forced_domain: If set, use this domain regardless of detection.
+        mode: The mode the user picked; see ``detect_for_mode``.
     """
     registry = DomainRegistry()
     if forced_domain:
         plugin = registry.get_plugin(forced_domain)
         if plugin:
             return plugin
-    return registry.detect(request)
+    return registry.detect_for_mode(request, mode)

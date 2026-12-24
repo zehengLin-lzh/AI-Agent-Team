@@ -6,6 +6,7 @@ task's log, and any number of subscribers (zero included) receive them live.
 """
 import asyncio
 from datetime import datetime
+from typing import Awaitable, Callable
 
 from agent_team.tasks.store import TaskStore
 from agent_team.tasks.types import TaskConflictError, TaskStatus
@@ -32,6 +33,11 @@ class TaskEmitter:
         self._partials: dict[str, list[str]] = {}
         self._replies: asyncio.Queue[dict] = asyncio.Queue()
         self.waiting = False
+        # Set by the task manager. A run that waits for the user's answer gives
+        # up its run slot (on_wait) and takes one again before it goes on
+        # (on_resume), so tasks that wait do not keep others queued.
+        self.on_wait: Callable[[], None] | None = None
+        self.on_resume: Callable[[], Awaitable[None]] | None = None
         # The last error an agent or the pipeline reported, and whether the
         # pipeline has reported the run complete since then.
         self.error: str | None = None
@@ -73,7 +79,13 @@ class TaskEmitter:
             self.set_status(TaskStatus.WAITING_FOR_USER, pending_question=data)
 
     async def receive(self) -> dict:
-        return await self._replies.get()
+        """The user's next reply. The run holds no run slot while it waits."""
+        if self.on_wait:
+            self.on_wait()
+        reply = await self._replies.get()
+        if self.on_resume:
+            await self.on_resume()
+        return reply
 
     # ── task-layer API ──────────────────────────────────────────────────
 

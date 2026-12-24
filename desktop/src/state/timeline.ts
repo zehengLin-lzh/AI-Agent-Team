@@ -85,6 +85,10 @@ export interface Timeline {
   /** When the first and the closing event of the run were recorded. */
   startedAt: string | null;
   endedAt: string | null;
+  /** When the question that is still open was asked; null when none is. */
+  askedAt: string | null;
+  /** Milliseconds the run stood still, waiting for the user's answers. */
+  waitedMs: number;
   /** agent id → index of its card that is still streaming. */
   open: Record<string, number>;
   /** agent id → index of its most recent card. */
@@ -92,10 +96,30 @@ export interface Timeline {
   counter: number;
 }
 
+/**
+ * The short route's four agents carry only their role as a name. They do the
+ * jobs of these four from the full team, so they are shown under their names.
+ */
+const SHORT_ROUTE_NAMES: Record<string, string> = {
+  ORCHESTRATOR: "Lumusi", PLANNER: "Atlas", EXECUTOR: "Kai", REVIEWER: "Quinn",
+};
+
+/** The name an agent is shown under. */
+export function agentName(agent: string, given?: unknown): string {
+  const name = typeof given === "string" ? given.trim() : "";
+  return name && name !== agent ? name : (SHORT_ROUTE_NAMES[agent] ?? agent);
+}
+
+function msBetween(from?: string | null, to?: string | null): number {
+  if (!from || !to) return 0;
+  const span = Date.parse(to) - Date.parse(from);
+  return Number.isFinite(span) && span > 0 ? span : 0;
+}
+
 export function emptyTimeline(): Timeline {
   return {
     items: [], lastSeq: 0, status: null, stages: [], totalTokens: null, outcome: null,
-    startedAt: null, endedAt: null, open: {}, latest: {}, counter: 0,
+    startedAt: null, endedAt: null, askedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
   };
 }
 
@@ -135,7 +159,7 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     if (tl.open[agent] !== undefined) return tl.open[agent];
     const index = push({
       kind: "agent", id: nextId(), agent,
-      name: data.display_name || agent, color: data.color || "", model: data.model || "",
+      name: agentName(agent, data.display_name), color: data.color || "", model: data.model || "",
       text: "", streaming: true, toolCalls: 0, startedAt: event.ts,
     });
     tl.open[agent] = index;
@@ -252,6 +276,7 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
 
     case "waiting_for_user": {
       const asked: unknown[] = Array.isArray(data.questions) ? data.questions : [];
+      tl.askedAt = event.ts ?? null;
       push({
         kind: "question", id: nextId(), agent,
         question: String(data.question ?? ""),
@@ -269,6 +294,8 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     }
 
     case "user_reply":
+      tl.waitedMs += msBetween(tl.askedAt, event.ts);
+      tl.askedAt = null;
       for (let i = tl.items.length - 1; i >= 0; i--) {
         const item = tl.items[i];
         if (item.kind === "question" && item.answer === undefined) {

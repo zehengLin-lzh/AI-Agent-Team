@@ -305,6 +305,17 @@
 
 ### Fixed
 
+- **Ten things two full regression rounds found, fixed together** (24 December):
+  - *Tasks that wait for answers kept every other task queued.* A task waiting for the user's answers held its run slot, so two of them (the default limit) left every new task "queued" until someone answered. A waiting task now gives its slot up and takes one again after the reply; if none is free then, its timeline says it is waiting for another task to finish.
+  - *A coding task that writes no files.* A request with a word like "search", "find" or "compare" in it ("add a search box") was scored as research, and the research executor is told to write no files. The mode the user picked now decides: coding mode gets the coding plugin unless the request is plainly data work, and execution mode never gets the research plugin.
+  - *Summaries and reviews in English for a request in another language.* The agents that analyse, plan, build and review are now told to write in the language of the request and to leave code, paths and the fixed labels of their format alone; the closing summary says so with an example. The agents that read the request first are left as they were: their brief and questions already come out in the user's language.
+  - *The task API took anything.* A mode that does not exist is refused (422) instead of running, and a misspelt field in an accept request is refused instead of falling back to a merge into the user's branch.
+  - *"Took" counted the time a task waited for the user's answers.* It now counts only the time the run worked.
+  - *Backticks shown as they were typed* in the one-line summary and in "You want"; they are drawn as code.
+  - *The short route's agents were shown as PLANNER, REVIEWER…* They are shown under the names of the team members who do their jobs (Atlas, Quinn…).
+  - *A plan's steps ran together into one paragraph.* Each step is a list item with its details under it.
+  - *A stage that was cut short said "Done".* It says "Stopped" when the run was cancelled or interrupted mid-turn.
+
 - **The desktop page could fall minutes behind a running task.** Seen in
   a real run with the app's window in the background: the page still
   showed "running" a minute and a half after the task had finished.

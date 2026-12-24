@@ -17,6 +17,23 @@ export { readableText };
 
 type Stage = Extract<Section, { kind: "stage" }>;
 
+/**
+ * A plan's steps come as indented "Step 2: ..." lines with their details
+ * indented under them. Markdown reads that as one long paragraph, so each
+ * step becomes a list item and its details the list under it. Lines inside a
+ * code fence are left alone.
+ */
+export function tidy(text: string): string {
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      return fenced ? line : line.replace(/^(\s*)Step (\d+)[:：]\s*/, "$1- **Step $2:** ");
+    })
+    .join("\n");
+}
+
 function Prose({ text }: { text: string }) {
   return (
     <div className="prose-agent">
@@ -26,7 +43,7 @@ function Prose({ text }: { text: string }) {
           a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
         }}
       >
-        {text}
+        {tidy(text)}
       </Markdown>
     </div>
   );
@@ -213,6 +230,8 @@ function StageState({ turns }: { turns: AgentItem[] }) {
     );
   }
   if (turns.some((turn) => turn.error)) return <span className="text-fail">{t("section.failed")}</span>;
+  // A turn that neither finished nor failed was cut short: the run was cancelled or interrupted.
+  if (turns.some((turn) => !turn.endedAt)) return <span className="text-ink-soft">{t("section.stopped")}</span>;
   const seconds = stageSeconds(turns);
   return (
     <span className="text-ink-soft">
@@ -305,7 +324,7 @@ function BriefBar({
         >
           <Chevron size={14} aria-hidden className="shrink-0 text-ink-faint" />
           <span className="shrink-0 text-small text-ink-soft">{t(brief ? "brief.want" : "brief.request")}</span>
-          <span className={open ? "sr-only" : "min-w-0 flex-1 truncate"}>{brief?.understanding ?? request}</span>
+          <span className={open ? "sr-only" : "min-w-0 flex-1 truncate"}><Inline text={brief?.understanding ?? request} /></span>
         </button>
         {pending.length > 0 ? (
           <button
@@ -565,7 +584,9 @@ function ResultPanel({
           </p>
         ) : status === "completed" ? (
           <h3 className="max-w-[78ch] text-[0.9375rem] font-semibold leading-snug">
-            {outcome?.summary || (files.length ? t("result.wrote", { count: files.length }) : nothingWritten)}
+            {outcome?.summary
+              ? <Inline text={outcome.summary} />
+              : (files.length ? t("result.wrote", { count: files.length }) : nothingWritten)}
           </h3>
         ) : (
           <>

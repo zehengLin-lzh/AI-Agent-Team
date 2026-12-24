@@ -250,6 +250,12 @@ export function tabsOf(steps: Step[]): Step[] {
   return steps.filter((step) => step.key !== "understand" && step.key !== "ask");
 }
 
+/** How long the run worked: first event to last, without the time it waited for answers. */
+export function workedSeconds(timeline: Timeline): number | null {
+  const whole = secondsBetween(timeline.startedAt, timeline.endedAt);
+  return whole == null ? null : Math.max(0, whole - Math.round(timeline.waitedMs / 1000));
+}
+
 /** Whole seconds from one backend stamp to another; null when either is missing. */
 export function secondsBetween(from?: string | null, to?: string | null): number | null {
   if (!from || !to) return null;
@@ -358,7 +364,7 @@ export function resultOf(timeline: Timeline, changes?: ChangedFile[]): Result {
     ),
     stumbled,
     models: [...new Set(agents.map((agent) => agent.model).filter(Boolean))],
-    seconds: secondsBetween(timeline.startedAt, timeline.endedAt),
+    seconds: workedSeconds(timeline),
     reviewed: agents.some((agent) => stageOf(agent.agent) === "review"),
   };
 }

@@ -8,6 +8,13 @@ from __future__ import annotations
 
 import re
 
+LANGUAGE_RULE = """\
+LANGUAGE
+Whatever a person will read, write it in the language the user wrote their
+request in. Keep code, file paths, commands, names from the project and the
+fixed labels of your output format exactly as they are. This changes only the
+language, not what you do or how much you write."""
+
 CLOSING_FORMAT = """\
 CLOSING LINES
 End your review with these two lines, each on a line of its own (before the
@@ -17,7 +24,9 @@ Summary: <one or two plain sentences for the person who asked: what was made or 
 Verdict: APPROVED
 
 Write "Verdict: NEEDS WORK" instead when something asked for is missing or
-wrong. Write the summary in the user's language; keep the two labels in English.
+wrong. Write the summary in the language the user wrote their request in: a
+request in Chinese gets a summary in Chinese, even when the code and the rest
+of this conversation are in English. Keep the two labels in English.
 
 The files the executor wrote out are saved into the project by the system once
 this review is over. Judge their content; do not report them as missing from

@@ -276,6 +276,7 @@
     "progress": "任务进度",
     "done": "完成",
     "failed": "出错",
+    "stopped": "已停止",
     "runningBy": "{{agent}} 正在输出…",
     "rounds": "查看过程（{{count}} 轮）",
     "rounds_other": "查看过程（{{count}} 轮）",

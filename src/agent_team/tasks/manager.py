@@ -167,10 +167,35 @@ class TaskManager:
 
     async def _run(self, task: Task, emitter: TaskEmitter) -> None:
         final, error = TaskStatus.COMPLETED, None
+        held = False
+
+        async def take_slot() -> None:
+            nonlocal held
+            if held:
+                return
+            if self._slots.locked() and emitter.on_resume is not None:
+                # Only said after a reply: a new task shows as "queued" instead.
+                emitter.record("status", {
+                    "phase": "queue", "message": "Waiting for another task to finish before going on.",
+                })
+            await self._slots.acquire()
+            held = True
+
+        def give_slot() -> None:
+            nonlocal held
+            if held:
+                held = False
+                self._slots.release()
+
         try:
-            async with self._slots:
+            try:
+                await take_slot()
+                emitter.on_wait, emitter.on_resume = give_slot, take_slot
                 emitter.set_status(TaskStatus.RUNNING)
                 await self._pipeline(emitter, await self._isolate(task, emitter))
+            finally:
+                emitter.on_wait = emitter.on_resume = None
+                give_slot()
             # The pipeline reports its own failures as an "error" event and
             # then returns normally. One agent failing is not the run failing:
             # a run the pipeline went on to report complete has its result,
