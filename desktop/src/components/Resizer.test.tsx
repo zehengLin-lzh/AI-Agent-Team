@@ -81,4 +81,20 @@ describe("Resizer", () => {
     key("ArrowLeft");
     expect(onChange).toHaveBeenLastCalledWith(260);
   });
+
+  it("keeps the page's text from being selected while the line is dragged", () => {
+    act(() => root.render(<Resizer label="Resize" value={460} limits={[320, 760]} grows="left" onChange={vi.fn()} />));
+    const down = new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 700 });
+    Object.defineProperty(down, "pointerId", { value: 1 });
+    act(() => {
+      line().dispatchEvent(down);
+    });
+    // Cancelling the press is what stops the browser's own selection drag.
+    expect(down.defaultPrevented).toBe(true);
+    expect(document.documentElement.classList.contains("dragging-divider")).toBe(true);
+    // Cancelling it also cancels the focus it would have given, which the arrow keys need.
+    expect(document.activeElement).toBe(line());
+    pointer("pointerup", 660);
+    expect(document.documentElement.classList.contains("dragging-divider")).toBe(false);
+  });
 });

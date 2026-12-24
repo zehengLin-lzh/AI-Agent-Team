@@ -256,4 +256,6 @@ async def repo_status(path: str = ""):
     """What a task would find in a folder: is it a git repository a task can
     be isolated in, which branch, and how many uncommitted files (which a
     task will not see)."""
+    if not path.strip():
+        raise HTTPException(status_code=422, detail="path is required")
     return (await asyncio.to_thread(worktree.inspect, path.strip())).to_dict()

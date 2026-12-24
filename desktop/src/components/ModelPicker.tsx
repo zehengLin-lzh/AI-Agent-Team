@@ -6,13 +6,14 @@ import { errorMessage } from "./ui";
 
 // Sits in the status bar: quiet until pointed at.
 const selectClass =
-  "h-5 max-w-[13rem] cursor-pointer truncate rounded bg-transparent bg-[image:var(--chevron)] bg-[length:0.8rem] bg-[right_0.15rem_center] bg-no-repeat pl-1.5 pr-5 text-small text-ink-soft hover:bg-hover hover:text-ink";
+  "h-5 min-w-0 max-w-[13rem] cursor-pointer truncate rounded bg-transparent bg-[image:var(--chevron)] bg-[length:0.8rem] bg-[right_0.15rem_center] bg-no-repeat pl-1.5 pr-5 text-small text-ink-soft hover:bg-hover hover:text-ink";
 
 export function ModelPicker() {
   const { t } = useTranslation();
   const api = useStore((s) => s.api);
   const model = useStore((s) => s.model);
   const refreshModel = useStore((s) => s.refreshModel);
+  const refreshSetup = useStore((s) => s.refreshSetup);
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -31,6 +32,8 @@ export function ModelPicker() {
     try {
       await action();
       await refreshModel();
+      // The new source may not be able to answer: the notice above the page says so.
+      void refreshSetup();
     } catch (e) {
       setError(t("model.switchFailed", { reason: errorMessage(e) }));
     } finally {
@@ -42,7 +45,12 @@ export function ModelPicker() {
   // goes by the label the backend gives it, or its name.
   const labelOf = (name: string, label?: string) => (name === "auto" ? t("model.auto") : label || name);
   const options: { name: string; label: string; note?: string }[] = providers?.length
-    ? providers.map((p) => ({ name: p.name, label: labelOf(p.name, p.label), note: p.note }))
+    ? providers.map((p) => ({
+        name: p.name,
+        // A source with no key, or one that is not running, says so before it is picked.
+        label: p.status === "ok" ? labelOf(p.name, p.label) : t("model.notReady", { name: labelOf(p.name, p.label) }),
+        note: p.note,
+      }))
     : [{ name: model.provider, label: labelOf(model.provider, model.provider_label) }];
   const active = options.find((o) => o.name === model.provider);
   // With "auto" the model is whichever the answering source uses.
@@ -84,7 +92,7 @@ export function ModelPicker() {
         </select>
       )}
       {error && (
-        <span role="alert" className="truncate text-fail" title={error}>
+        <span role="alert" className="min-w-0 shrink-[100] truncate text-fail" title={error}>
           {error}
         </span>
       )}

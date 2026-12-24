@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeTask } from "../testing";
-import { currentStatus, groupTasks, isCatchingUp, matchesQuery, projectName, taskLine } from "./tasks";
+import { currentStatus, groupSignal, groupTasks, isCatchingUp, matchesQuery, projectName, taskLine } from "./tasks";
 import { activeAgent, applyEvents, emptyTimeline } from "./timeline";
 
 describe("groupTasks", () => {
@@ -22,6 +22,21 @@ describe("groupTasks", () => {
   it("names a project by its last folder", () => {
     expect(projectName("/work/shop/")).toBe("shop");
     expect(projectName("C:\\work\\shop")).toBe("shop");
+  });
+});
+
+describe("groupSignal", () => {
+  it("says the most pressing thing a folded project hides", () => {
+    const done = makeTask({ id: "a", status: "completed", review: "merged" });
+    const running = makeTask({ id: "b", status: "running" });
+    const toReview = makeTask({ id: "c", status: "completed", review: "pending", review_files: 2 });
+    const waiting = makeTask({ id: "d", status: "waiting_for_user" });
+    expect(groupSignal([done])).toBeNull();
+    expect(groupSignal([])).toBeNull();
+    expect(groupSignal([done, running])).toBe("running");
+    expect(groupSignal([done, makeTask({ id: "q", status: "queued" })])).toBe("running");
+    expect(groupSignal([running, toReview])).toBe("review");
+    expect(groupSignal([running, toReview, waiting])).toBe("waiting");
   });
 });
 

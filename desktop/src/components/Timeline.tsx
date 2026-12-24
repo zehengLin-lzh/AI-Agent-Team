@@ -8,7 +8,7 @@ import {
   buildSections, parseBrief, readableText, resultOf, stageSeconds, tabsOf,
   type AgentItem, type QuestionItem, type Result, type ResultFile, type Section, type Step, type StepKey,
 } from "../state/sections";
-import type { Timeline as TimelineState } from "../state/timeline";
+import { shortCount, usedTokens, type Timeline as TimelineState } from "../state/timeline";
 import type { AskedQuestion, ChangedFile, ReplyAnswer } from "../types";
 import { isActive } from "../types";
 import { QuestionForm } from "./QuestionForm";
@@ -532,7 +532,7 @@ function Figure({ label, children, tone = "" }: { label: string; children: React
   );
 }
 
-const tokens = (count: number) => (count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count));
+const tokens = shortCount;
 
 /**
  * How the run ended: what was done in a sentence, whether the review
@@ -565,6 +565,7 @@ function ResultPanel({
   const outcome = timeline.outcome;
   const status = end?.status;
   const verdict = outcome?.verdict || "";
+  const used = usedTokens(timeline);
   // Shown in full: it is what the run was for.
   const answer = status === "completed" && !files.length && said ? conclusionOf(said.turns).text : "";
   const isAnswer = Boolean(answer) && said?.stage === "plan" && Boolean(asAnswer);
@@ -621,7 +622,7 @@ function ResultPanel({
               <span title={models.join("\n")}>{models.map((model) => model.split("/").pop()).join(t("section.and"))}</span>
             </Figure>
           )}
-          {timeline.totalTokens != null && <Figure label={t("result.tokens")}>{tokens(timeline.totalTokens)}</Figure>}
+          {used != null && <Figure label={t("result.tokens")}>{tokens(used)}</Figure>}
         </dl>
       )}
 

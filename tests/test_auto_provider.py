@@ -573,6 +573,44 @@ class TestEndpoints:
         client.post("/providers/switch", json={"provider": "openrouter"})
         assert openrouter.chosen == config.PROVIDER_MODELS["openrouter"]["fast"]
 
+    def test_switching_to_a_source_that_does_not_exist_is_an_error_not_a_success(self, client, sources):
+        sources(Source("mine"))
+
+        refused = client.post("/providers/switch", json={"provider": "nosuch"})
+        assert refused.status_code == 404
+        # Both clients can read it: the CLI looks for "error", the app for "detail".
+        assert "nosuch" in refused.json()["error"] and refused.json()["detail"] == refused.json()["error"]
+        assert registry.get_active_provider_name() == "auto"
+
+        for body in ({}, {"provider": ""}, {"provider": None}):
+            assert client.post("/providers/switch", json=body).status_code == 422
+
+    def test_switching_to_a_model_the_source_does_not_have_is_an_error(self, client, sources):
+        mine = Source("mine")
+
+        async def models():
+            return ["small", "large"]
+
+        mine.list_models = models
+        mine.set_active_model = lambda model: setattr(mine, "chosen", model)
+        sources(mine)
+        client.post("/providers/switch", json={"provider": "mine"})
+
+        refused = client.post("/models/switch", json={"model": "huge"})
+        assert refused.status_code == 404 and refused.json()["available"] == ["small", "large"]
+        assert client.post("/models/switch", json={}).status_code == 422
+        assert client.post("/models/switch", json={"model": "large"}).json()["status"] == "ok"
+        assert mine.chosen == "large"
+
+    def test_setup_says_whether_the_active_source_takes_a_key(self, client, sources):
+        keyed = Source("keyed")
+        keyed.key_provider = "openrouter"
+        sources(Source("up"), keyed)
+
+        assert client.get("/setup-status").json()["needs_key"] is False
+        client.post("/providers/switch", json={"provider": "keyed"})
+        assert client.get("/setup-status").json()["needs_key"] is True
+
     def test_setup_is_ready_under_auto_when_one_source_is_usable(self, client, sources):
         sources(Source("down", healthy=False), Source("up"))
         assert client.get("/setup-status").json()["ready"] is True

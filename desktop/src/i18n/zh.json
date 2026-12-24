@@ -28,6 +28,13 @@
   "list": {
     "empty": "还没有任务。描述一个任务，让团队开始工作。",
     "noFolder": "没有项目文件夹",
+    "collapse": "点击收起这个项目",
+    "expand": "点击展开这个项目",
+    "inside": {
+      "waiting": "里面有任务在等你回答",
+      "review": "里面有改动待审",
+      "running": "里面有任务在运行"
+    },
     "agentRunning": "{{agent}} 运行中",
     "toReview": "待审 {{count}} 个文件",
     "toReview_other": "待审 {{count}} 个文件"
@@ -86,7 +93,8 @@
     "provider": "服务商",
     "model": "模型",
     "loading": "加载中…",
-    "switchFailed": "切换失败：{{reason}}"
+    "switchFailed": "切换失败：{{reason}}",
+    "notReady": "{{name}}（未就绪）"
   },
   "conn": {
     "connecting": "正在连接后端…",
@@ -221,6 +229,7 @@
     "ollamaDownNoKey": "还不能运行任务：没有找到正在运行的 Ollama，也没有 API key。在设置里添加一个 API key，然后在底部状态栏选择对应的服务商；或者安装并启动 Ollama。",
     "ollamaDownHaveKey": "当前选的是 Ollama，但它没有在运行。启动 Ollama，或在底部状态栏换成你有 key 的服务商。",
     "keyMissing": "当前选的服务商 {{provider}} 还没有 API key。在设置里添加，或在底部状态栏换一个服务商。",
+    "sourceDown": "当前选的来源「{{provider}}」现在用不了，任务会失败。在底部状态栏换一个来源，或点「重新检查」。",
     "recheck": "重新检查"
   },
   "notify": {

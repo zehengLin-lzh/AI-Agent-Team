@@ -1,6 +1,6 @@
 import { isActive } from "../types";
 import type { ChangedFile } from "../types";
-import type { Timeline, TimelineItem } from "./timeline";
+import { agentName, type Timeline, type TimelineItem } from "./timeline";
 
 /**
  * The conversation as the reader should see it: one section per stage of
@@ -179,6 +179,78 @@ const QUESTIONS = /-{3}\s*QUESTIONS\s*-{3}[\s\S]*?(-{3}\s*END_QUESTIONS\s*-{3}|$
 const WAITING = /^WAITING_FOR_USER:[\s\S]*?(\n\n|$)/gm;
 const ROUTING = /^\s*(->|→)\s*Routing to:.*$/gm;
 const OWN_NAME = /^\s*\[[^\]\n]{1,40}\]\s*\n?/;
+// The review's closing lines (a Summary line, then the Verdict) are read by
+// the app and shown on the result page, so the review itself ends before them.
+const CLOSING = /(?:^[ \t]*\**[ \t]*Summary[ \t]*\**[ \t]*[:：].*\n(?:[ \t]*\n)*)?^[ \t]*\**[ \t]*(?:Verdict|Overall)[ \t]*\**[ \t]*[:：][ \t]*\**[ \t]*(?:APPROVED|NEEDS[ _]WORK)\b.*\n?/gim;
+const RULE_AT_END = /\n[ \t]*={6,}[ \t]*\s*$/;
+// "-> Executor: EXECUTOR" at the end of a plan step tells the pipeline who runs it.
+const ASSIGNED_TO = /[ \t]*(?:->|→)[ \t]*Executor[ \t]*[:：][ \t]*[A-Z][A-Z_]*\b/g;
+const AGENT_ID = /\b(?:ORCHESTRATOR|PLANNER|EXECUTOR|REVIEWER|(?:ORCH|THINK|PLAN|EXEC|REV)_[A-Z]+)\b/g;
+
+/** Runs a change over the text outside code fences and inline code only. */
+function outsideCode(text: string, change: (prose: string) => string): string {
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) {
+        fenced = !fenced;
+        return line;
+      }
+      if (fenced) return line;
+      return line.split(/(`[^`\n]*`)/).map((part, i) => (i % 2 ? part : change(part))).join("");
+    })
+    .join("\n");
+}
+
+/** "EXEC_KAI" and "EXECUTOR" are how the pipeline names an agent; a reader knows it as "Kai". */
+function namedAgents(text: string): string {
+  return outsideCode(text, (prose) =>
+    prose.replace(ASSIGNED_TO, "").replace(AGENT_ID, (id) => {
+      const name = agentName(id);
+      if (name !== id) return name;
+      const given = id.split("_")[1];
+      return given ? given[0] + given.slice(1).toLowerCase() : id;
+    }),
+  );
+}
+
+/** The text without the closing Summary and Verdict lines, and without the rule drawn above them. */
+function withoutClosing(text: string): string {
+  const cut = text.replace(CLOSING, "");
+  return cut === text ? text : cut.replace(RULE_AT_END, "");
+}
+
+// A title an agent boxed between two rules of "=" signs, then its "Label: value" lines.
+const BANNER = /^[ \t]*[=═]{6,}[ \t]*\n[ \t]*(\S[^\n]*?)[ \t]*\n[ \t]*[=═]{6,}[ \t]*(?:\n|$)((?:[ \t]*[A-Z][A-Za-z ]{1,24}[:：][ \t]*\S.*(?:\n|$))*)/gm;
+const FIELD = /^[ \t]*([A-Z][A-Za-z ]{1,24})[:：][ \t]*(\S.*)$/gm;
+const LONE_RULE = /^[ \t]*[=═]{6,}[ \t]*$/gm;
+
+/** Runs a change over the stretches of text between code fences. */
+function betweenFences(text: string, change: (prose: string) => string): string {
+  return text
+    .split(/(^[ \t]*(?:```|~~~)[^\n]*\n[\s\S]*?^[ \t]*(?:```|~~~)[ \t]*$)/m)
+    .map((part, i) => (i % 2 ? part : change(part)))
+    .join("");
+}
+
+/**
+ * A report an agent drew as a box of "=" rules, as a heading over a short
+ * list. Left alone, a rule under a line of text reads as Markdown for "this
+ * line is a top heading", and the lines of the report run into one paragraph.
+ */
+function reportsAsLists(text: string): string {
+  return betweenFences(text, (prose) =>
+    prose
+      .replace(BANNER, (_box, title: string, fields: string) => {
+        const heading = /[a-z]/.test(title) ? title : title[0] + title.slice(1).toLowerCase();
+        const list = fields.replace(FIELD, "- **$1:** $2").trim();
+        return `\n#### ${heading}\n\n${list}\n\n`;
+      })
+      .replace(LONE_RULE, ""),
+  );
+}
+
 const LONE_LABEL = /^([A-Z][A-Za-z][A-Za-z ()/-]{1,48}):[ \t]*$/gm;
 
 const FILE_BLOCK = /-{3}\s*FILE:\s*(.+?)\s*-{3}\n([\s\S]*?)(?:-{3}\s*END\s*FILE\s*-{3}|$)/g;
@@ -208,13 +280,13 @@ export function readableText(text: string): string {
     files.push(fileAsCode(path, content));
     return `\n\n\u0000${files.length - 1}\u0000\n\n`;
   });
-  return prose
+  return namedAgents(reportsAsLists(withoutClosing(prose
     .replace(HANDOFF, "")
     .replace(QUESTIONS, "")
     .replace(WAITING, "")
     .replace(ROUTING, "")
     .replace(OWN_NAME, "")
-    .replace(LONE_LABEL, "#### $1")
+    .replace(LONE_LABEL, "#### $1"))))
     .replace(/\n{3,}/g, "\n\n")
     .replace(/\u0000(\d+)\u0000/g, (_mark, index: string) => files[Number(index)])
     .trim();

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
+import { shortCount, usedTokens } from "../state/timeline";
 import { isActive } from "../types";
 import { ModelPicker } from "./ModelPicker";
 
@@ -16,7 +17,7 @@ export function StatusBar() {
   const { t } = useTranslation();
   const connection = useStore((s) => s.connection);
   const running = useStore((s) => s.tasks.filter((task) => isActive(task.status)).length);
-  const tokens = useStore((s) => (s.selected ? s.timelines[s.selected]?.totalTokens : null));
+  const tokens = useStore((s) => (s.selected ? usedTokens(s.timelines[s.selected]) : null));
 
   return (
     <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden border-t border-line bg-surface px-3 text-small text-ink-soft">
@@ -27,13 +28,16 @@ export function StatusBar() {
             connection === "connecting" ? "breathe" : ""
           }`}
         />
-        {t(`bar.${connection}`)}
+        {/* A narrow window keeps the dot and gives the words' room to the rest. */}
+        <span className="max-[32rem]:sr-only">{t(`bar.${connection}`)}</span>
       </span>
       <ModelPicker />
-      {running > 0 && <span className="shrink-0">{t("bar.running", { count: running })}</span>}
+      {running > 0 && <span className="min-w-0 truncate">{t("bar.running", { count: running })}</span>}
       {tokens != null && (
-        <span className="ml-auto shrink-0 font-mono">
-          {t("bar.tokens", { count: tokens, formatParams: { count: {} } })}
+        <span className="ml-auto shrink-0 font-mono" title={t("bar.tokens", { count: tokens, formatParams: { count: {} } })}>
+          {/* The sentence on a window with room for it, the bare figure on a narrow one. */}
+          <span className="max-[32rem]:hidden">{t("bar.tokens", { count: tokens, formatParams: { count: {} } })}</span>
+          <span className="hidden max-[32rem]:inline">{shortCount(tokens)}</span>
         </span>
       )}
     </footer>

@@ -17,6 +17,7 @@ const POLL_MS = 2000;
 const RECENT_KEY = "matAgent.recentFolders";
 const TABS_KEY = "matAgent.tabs";
 const LAYOUT_KEY = "matAgent.layout";
+const COLLAPSED_KEY = "matAgent.collapsedProjects";
 
 export interface Layout {
   /** Width of the task list, in pixels. */
@@ -40,6 +41,12 @@ function loadJson(key: string): unknown {
   } catch {
     return null;
   }
+}
+
+/** The projects folded shut in the task list, by folder path ("" is the group with no folder). */
+function loadCollapsed(): string[] {
+  const saved = loadJson(COLLAPSED_KEY);
+  return Array.isArray(saved) ? saved.filter((path): path is string => typeof path === "string") : [];
 }
 
 function loadLayout(): Layout {
@@ -75,6 +82,9 @@ interface State {
   /** Tasks open as tabs, in tab order. */
   tabs: string[];
   layout: Layout;
+  /** Projects whose tasks are hidden in the list, by folder path. */
+  collapsedProjects: string[];
+  toggleProject: (path: string) => void;
   /** Changed files per isolated task, as last fetched. */
   changes: Record<string, ChangedFile[]>;
   /** A changed file the task page asked the changes panel to show. */
@@ -247,6 +257,13 @@ export const useStore = create<State>((set, get) => {
     composeFolder: loadRecent()[0] ?? "",
     tabs: loadTabs(),
     layout: loadLayout(),
+    collapsedProjects: loadCollapsed(),
+    toggleProject: (path) => {
+      const now = get().collapsedProjects;
+      const collapsedProjects = now.includes(path) ? now.filter((p) => p !== path) : [...now, path];
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsedProjects));
+      set({ collapsedProjects });
+    },
     changes: {},
     pickedFile: null,
 

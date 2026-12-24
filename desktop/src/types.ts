@@ -153,4 +153,6 @@ export interface SetupStatus {
   active_provider: string;
   ollama_running: boolean;
   has_any_key: boolean;
+  /** Whether the active source is one that takes an API key. Absent on an older backend. */
+  needs_key?: boolean;
 }

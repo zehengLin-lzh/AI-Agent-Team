@@ -81,10 +81,14 @@ export interface Timeline {
   /** The pipeline stages this run goes through, in order, when the backend said. */
   stages: string[];
   totalTokens: number | null;
+  /** Tokens of the rounds that have finished so far; stands in while no total has come. */
+  spentTokens: number;
   outcome: Outcome | null;
   /** When the first and the closing event of the run were recorded. */
   startedAt: string | null;
   endedAt: string | null;
+  /** When the latest event of any kind was recorded. */
+  lastAt: string | null;
   /** When the question that is still open was asked; null when none is. */
   askedAt: string | null;
   /** Milliseconds the run stood still, waiting for the user's answers. */
@@ -116,10 +120,22 @@ function msBetween(from?: string | null, to?: string | null): number {
   return Number.isFinite(span) && span > 0 ? span : 0;
 }
 
+/**
+ * What the run has used: the total it reported when it finished, or, for a
+ * run that was cancelled or cut off before it could, its finished rounds.
+ */
+export function usedTokens(timeline: Timeline | undefined): number | null {
+  if (!timeline) return null;
+  return timeline.totalTokens ?? (timeline.spentTokens > 0 ? timeline.spentTokens : null);
+}
+
+/** "18.5k" for 18452: a count short enough for a tile or a narrow bar. */
+export const shortCount = (count: number) => (count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count));
+
 export function emptyTimeline(): Timeline {
   return {
-    items: [], lastSeq: 0, status: null, stages: [], totalTokens: null, outcome: null,
-    startedAt: null, endedAt: null, askedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
+    items: [], lastSeq: 0, status: null, stages: [], totalTokens: null, spentTokens: 0, outcome: null,
+    startedAt: null, endedAt: null, lastAt: null, askedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
   };
 }
 
@@ -143,6 +159,7 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     latest: { ...prev.latest },
     lastSeq: event.seq ?? prev.lastSeq,
     startedAt: prev.startedAt ?? (event.seq != null && event.ts ? event.ts : null),
+    lastAt: event.ts ?? prev.lastAt,
   };
   const data = event.data ?? {};
   const agent: string = data.agent ?? "";
@@ -227,6 +244,8 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
       const index = tl.open[agent];
       if (index !== undefined) patchAgent(index, { streaming: false, endedAt: event.ts });
       delete tl.open[agent];
+      // A run that is cancelled or cut off never sends its total: the rounds add up to it.
+      if (typeof data.token_stats?.total_tokens === "number") tl.spentTokens += data.token_stats.total_tokens;
       break;
     }
 
@@ -361,7 +380,14 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
         // Nothing can still be streaming once the task is over.
         for (const index of Object.values(tl.open)) patchAgent(index, { streaming: false });
         tl.open = {};
-        tl.endedAt = event.ts ?? null;
+        // "interrupted" is written when the backend comes back, which can be
+        // long after the run stopped: the run ended at its last sign of life.
+        tl.endedAt = (status === "interrupted" ? prev.lastAt : null) ?? event.ts ?? null;
+        // Still waiting for an answer when it ended: that wait was not work either.
+        if (tl.askedAt) {
+          tl.waitedMs += msBetween(tl.askedAt, tl.endedAt);
+          tl.askedAt = null;
+        }
         push({ kind: "end", id: nextId(), status, error: data.error });
       }
       break;

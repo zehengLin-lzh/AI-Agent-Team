@@ -6,6 +6,15 @@
 
 ### Added
 
+- **Projects in the task list fold away** (24 December). Clicking a
+  project's name in the task list hides its tasks; clicking it again
+  brings them back. The list stays short with many projects. A folded
+  project keeps its task count and shows a dot when something inside
+  needs attention: a task waiting for an answer, changes to review, or a
+  task at work, the most pressing of the three. Which projects are
+  folded is remembered between launches. Opening a task from the search
+  or a tab leaves the folding as it is.
+
 - **Questions are now choices, asked once.** An agent that needs a
   decision ends its answer with a `---QUESTIONS---` block: up to four
   questions, each single choice, multiple choice or a typed answer. The
@@ -305,6 +314,15 @@
 
 ### Fixed
 
+- **Eleven things one more full regression round found, fixed together** (24 December):
+  - *No warning after choosing a model source that cannot run.* Switching the source in the status bar did not recheck whether tasks can run, so picking one that is not installed or has no key showed nothing until a task failed. The page now rechecks after every switch and says so at once; a source that works but takes no key gets its own wording ("the source you chose cannot run right now") instead of the missing-key text. `/setup-status` adds `needs_key`. Sources that are not ready are labelled "(not set up)" in the list.
+  - *Dragging a divider selected the page's text.* Pressing on a divider no longer starts a text selection, and nothing on the page can be selected until the drag ends.
+  - *Plans still showed wording meant for the pipeline.* "-> Executor: EXECUTOR" at the end of a plan step is no longer shown, and agents are called by their names (Kai, Atlas, Quinn) wherever a plan or review mentions them by their internal id. Text inside code is left alone.
+  - *Reviews ended with the lines the app reads for itself.* The closing "Summary: ..." and "Verdict: ..." lines are no longer shown on the Review tab; the Result tab already shows both. A report the reviewer boxes between rules of "=" signs ("DELIVERY REPORT") is now a heading over a short list; before, the rule turned the line above it into a top-level heading and the report ran together as one paragraph.
+  - *A cancelled or interrupted task showed no usage.* The tokens its finished agent rounds used are now shown on the Result tab and in the status bar.
+  - *"Took" counted time nobody was working.* A task cancelled while its question was still open no longer counts the wait, and a task interrupted by the backend stopping counts up to its last event, not up to the restart.
+  - *The status bar overflowed in a narrow window.* Under about 510 px it keeps the connection dot without its words and shows usage as a short figure ("18.5k"); a long switch error gives way before the pickers do.
+  - *Three requests answered "OK" to something they refused.* `GET /repo-status` without a path now answers 422. `POST /providers/switch` and `POST /models/switch` answer 404 for a name that does not exist and 422 for none; the body keeps `error` (read by the command line) and adds `detail` (read by the app).
 - **A wide changes panel no longer squeezes the task page to a sliver** (24 December). The changes panel can be dragged up to 760 px wide, and nothing kept room for the task page beside it: in the default 1180 px window a panel at its widest left the page about 130 px, with the stage tabs cut to one character each. The task page now keeps a width it can be read at (22rem). When the task list and the changes panel ask for more than the window has, they give way instead, the panel first and then the list, each down to its own minimum; widening the window gives them their saved widths back. A divider drags from the width that is drawn, so it follows the pointer at once when the window is showing a pane narrower than its saved width, and a drag ends by saving the width on screen.
 - **Ten things two full regression rounds found, fixed together** (24 December):
   - *Tasks that wait for answers kept every other task queued.* A task waiting for the user's answers held its run slot, so two of them (the default limit) left every new task "queued" until someone answered. A waiting task now gives its slot up and takes one again after the reply; if none is free then, its timeline says it is waiting for another task to finish.

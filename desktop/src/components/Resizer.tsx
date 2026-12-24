@@ -35,6 +35,7 @@ export function Resizer({
   const settle = () => {
     if (!start.current) return;
     start.current = null;
+    document.documentElement.classList.remove("dragging-divider");
     const width = shown?.();
     if (width && width > 0 && Math.round(width) !== value) onChange(Math.round(width));
   };
@@ -48,6 +49,12 @@ export function Resizer({
       aria-valuemax={limits[1]}
       tabIndex={0}
       onPointerDown={(e) => {
+        // Without this the browser starts selecting the text the pointer
+        // passes over. Focus is part of what it would have done, so it is
+        // given back: the arrow keys still work after a click.
+        e.preventDefault();
+        e.currentTarget.focus();
+        document.documentElement.classList.add("dragging-divider");
         e.currentTarget.setPointerCapture(e.pointerId);
         start.current = { x: e.clientX, value: drawn() };
       }}
