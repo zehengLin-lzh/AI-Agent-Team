@@ -36,6 +36,23 @@ class TestDomainDetection:
         plugin = get_domain_for_task("query the patients table and aggregate by department with count and average")
         assert plugin.name == "data"
 
+    def test_a_function_named_count_is_not_data_work(self):
+        # Seen in a real run: the reviewer was told to check SQL and JOINs for
+        # a question about two Python functions.
+        for request in (
+            "todo.py 里的 count() 和 all_items() 有什么区别？",
+            "给 todo.py 加一个 count() 函数，返回条目数量，并补一个测试",
+            "add a count() function to todo.py and a test for it",
+            "update the README and delete the unused helper",
+            "rename the sum variable in utils.py",
+        ):
+            assert get_domain_for_task(request).name != "data", request
+
+    def test_ambiguous_words_still_count_next_to_clear_ones(self):
+        assert get_domain_for_task("count the rows in the orders table").name == "data"
+        assert get_domain_for_task("SELECT name FROM users WHERE id = 3").name == "data"
+        assert get_domain_for_task("join, count and sum the records per month").name == "data"
+
     def test_general_fallback_for_vague(self):
         plugin = get_domain_for_task("good morning, how are you today")
         assert plugin.name == "general"

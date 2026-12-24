@@ -6,13 +6,29 @@ from agent_team.domains.base import DomainPlugin
 from agent_team.artifacts.types import Artifact, ArtifactType
 
 
+# Words that only make sense for data work.
 _DATA_KW = re.compile(
-    r"\b(query|select|insert|update|delete|table|column|row|csv|excel|"
-    r"spreadsheet|dashboard|chart|graph|visualization|statistics|"
-    r"aggregate|average|count|sum|join|group by|order by|"
-    r"patient|record|transaction|inventory|sales|revenue|"
-    r"sql|database|db|report data|data analysis)\b",
+    r"\b(query|table|csv|excel|spreadsheet|dashboard|chart|visualization|"
+    r"statistics|aggregate|group by|order by|"
+    r"patient|transaction|inventory|sales|revenue|"
+    r"sql|database|report data|data analysis)\b",
     re.IGNORECASE,
+)
+
+# Words that data work uses but ordinary programming uses too: "add a count()
+# function", "update the README", "delete this file". On their own they say
+# nothing, so they only count next to a word from the list above, or when
+# several of them appear together.
+_AMBIGUOUS_KW = re.compile(
+    r"(?<![\w.])(select|insert|update|delete|column|row|graph|average|count|"
+    r"sum|join|record|db)\b(?!\s*\()",
+    re.IGNORECASE,
+)
+
+# A statement written out in the request is data work whatever words it uses.
+_SQL_SHAPE = re.compile(
+    r"\bselect\b.+\bfrom\b|\binsert\s+into\b|\bupdate\b.+\bset\b|\bdelete\s+from\b",
+    re.IGNORECASE | re.DOTALL,
 )
 
 _SQL_BLOCK = re.compile(
@@ -27,10 +43,11 @@ class DataPlugin(DomainPlugin):
     triggers = ["query", "sql", "table", "database", "data", "csv", "chart"]
 
     def detect(self, request: str) -> float:
-        hits = len(_DATA_KW.findall(request))
-        if hits >= 3:
+        clear = len(_DATA_KW.findall(request)) + (1 if _SQL_SHAPE.search(request) else 0)
+        ambiguous = len(_AMBIGUOUS_KW.findall(request))
+        if clear and clear + ambiguous >= 3:
             return 0.9
-        if hits >= 1:
+        if clear or ambiguous >= 3:
             return 0.45
         return 0.05
 

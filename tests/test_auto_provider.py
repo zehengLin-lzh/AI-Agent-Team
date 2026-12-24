@@ -259,6 +259,107 @@ class TestAutoStream:
         assert [t for t, _ in run.events].count("status") == 2
 
 
+class Flaky(Source):
+    """Fails the first `failures` times with `message`, then answers."""
+
+    def __init__(self, name, failures, message, **kw):
+        super().__init__(name, **kw)
+        self.failures, self.message = failures, message
+
+    async def stream(self, system_prompt, messages, emitter, agent_name, **kw):
+        self.asked_for.append(kw.get("model_override"))
+        await emitter.emit("agent_start", {"agent": agent_name, "provider": self.name})
+        if len(self.asked_for) <= self.failures:
+            await emitter.emit("error", {"agent": agent_name, "content": self.message})
+            return ""
+        await emitter.emit("token", {"agent": agent_name, "content": f"from {self.name}"})
+        await emitter.emit("agent_done", {"agent": agent_name, "token_stats": {}})
+        return f"from {self.name}"
+
+    async def call(self, system_prompt, messages, temperature=0.3, model_override=None):
+        self.asked_for.append(model_override)
+        if len(self.asked_for) <= self.failures:
+            raise RuntimeError(self.message)
+        return f"from {self.name}"
+
+
+OVERLOADED = "The source stopped without an answer (exit 1): API Error: 529 overloaded"
+
+
+class TestAskingAgain:
+    """Seen in a real run: one overloaded reply from the only source failed the task."""
+
+    @pytest.fixture(autouse=True)
+    def no_waiting(self, monkeypatch):
+        monkeypatch.setattr(auto_provider, "RETRY_WAITS_S", (0.0, 0.0))
+
+    @pytest.mark.asyncio
+    async def test_the_only_source_is_asked_again_after_a_passing_failure(self, sources):
+        only = Flaky("only", 1, OVERLOADED, label="Only")
+        text, events = await _stream(sources(only))
+
+        assert text == "from only"
+        assert len(only.asked_for) == 2
+        # One line says what happened; the failed try leaves nothing else.
+        assert _types(events) == ["status", "agent_start", "token", "agent_done"]
+        assert "Only" in events[0][1]["message"] and "again" in events[0][1]["message"]
+        assert "only" not in sources.auto._resting
+
+    @pytest.mark.asyncio
+    async def test_it_is_asked_again_before_a_slower_source_takes_over(self, sources):
+        first, backup = Flaky("first", 2, OVERLOADED), Source("backup")
+        text, _ = await _stream(sources(first, backup))
+        assert text == "from first"
+        assert backup.asked_for == []
+
+    @pytest.mark.asyncio
+    async def test_it_gives_up_on_a_source_after_the_waits_are_used(self, sources):
+        first, backup = Flaky("first", 9, OVERLOADED), Source("backup")
+        text, events = await _stream(sources(first, backup))
+        assert text == "from backup"
+        assert len(first.asked_for) == 3
+        assert "error" not in _types(events)
+
+    @pytest.mark.asyncio
+    async def test_a_single_source_that_keeps_failing_still_reports_its_error(self, sources):
+        text, events = await _stream(sources(Flaky("only", 9, OVERLOADED)))
+        assert text == ""
+        assert _types(events)[-1] == "error" and "529" in events[-1][1]["content"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("message", [
+        "You've hit your usage limit",
+        "limited API error (429): slow down",
+        "Not logged in",
+        "503 quota exceeded for this billing period",
+    ])
+    async def test_a_lasting_failure_is_not_asked_again(self, sources, message):
+        first, backup = Flaky("first", 9, message), Source("backup")
+        text, _ = await _stream(sources(first, backup))
+        assert text == "from backup"
+        assert len(first.asked_for) == 1
+
+    @pytest.mark.asyncio
+    async def test_an_answer_cut_off_partway_is_not_started_over_on_the_same_source(self, sources):
+        cut = Source("cut", "partial")
+        await _stream(sources(cut, Source("backup")))
+        assert len(cut.asked_for) == 1
+
+    @pytest.mark.asyncio
+    async def test_call_asks_again_too(self, sources):
+        only = Flaky("only", 1, "ReadTimeout: timed out")
+        assert await sources(only).call("system", [{"role": "user", "content": "hi"}]) == "from only"
+        assert len(only.asked_for) == 2
+
+    def test_what_counts_as_passing(self):
+        assert auto_provider.is_passing("API Error: 529 overloaded")
+        assert auto_provider.is_passing("Connection reset by peer")
+        assert auto_provider.is_passing("upstream request timed out")
+        assert not auto_provider.is_passing("socket closed")
+        assert not auto_provider.is_passing("it returned nothing")
+        assert not auto_provider.is_passing("429 Too Many Requests, try again later")
+
+
 class TestAutoModels:
     @pytest.mark.asyncio
     async def test_a_tier_becomes_each_source_s_own_model(self, sources):

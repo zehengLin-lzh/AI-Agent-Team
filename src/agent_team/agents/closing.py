@@ -43,6 +43,35 @@ user will read: judge whether it answers their request, correctly and in
 their language. In the Summary line say what the answer covers, as you would
 tell the user; do not name stages or agents there."""
 
+# One more pass by the answer's writer when the review asks for changes.
+ANSWER_FIX_INSTRUCTION = """\
+The review of your answer asked for changes. It is below.
+
+Write the answer again, complete, with every problem the review names fixed.
+The user will read only this new version, so it has to stand on its own: do
+not mention the review or the earlier version, and add nothing the review did
+not ask for. Keep to every limit the request set (length, number of sentences
+or items, language): anything you add around the answer, such as an
+assumption or a closing note, counts toward those limits.
+
+The review:
+{review}"""
+
+ANSWER_RECHECK_INSTRUCTION = """\
+The answer was written again after the review below. The new answer follows
+the review and replaces the first one in full: the user reads only the new one.
+
+Check only whether the problems the review named are fixed in the new answer.
+Say briefly which are and which are not, then end with the closing lines. The
+Summary line says what the new answer gives the user, in the language of
+their request.
+
+The review:
+{review}
+
+The new answer:
+{revision}"""
+
 # One more pass by the executor when the review asks for changes.
 REVIEW_FIX_ROUNDS = 1
 
@@ -65,7 +94,8 @@ the review; the files it did not output again are unchanged.
 Check only whether the problems the review named are now fixed. Say briefly
 which are and which are not, then end with the closing lines. The person who
 asked has not read the first review: the Summary line says what the whole
-run produced for them, not only what was revised.
+run produced for them, not only what was revised, in the language of their
+request.
 
 The review:
 {review}

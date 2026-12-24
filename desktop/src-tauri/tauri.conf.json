@@ -17,6 +17,7 @@
         "height": 800,
         "minWidth": 420,
         "minHeight": 560,
+        "backgroundThrottling": "disabled",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": {

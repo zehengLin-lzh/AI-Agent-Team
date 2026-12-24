@@ -305,6 +305,41 @@
 
 ### Fixed
 
+- **The desktop page could fall minutes behind a running task.** Seen in
+  a real run with the app's window in the background: the page still
+  showed "running" a minute and a half after the task had finished.
+  Every small piece of streamed text redrew the page, and that cost grew
+  with the answer. Streamed text is now applied in groups (every 50 ms,
+  every 500 ms while the page is hidden); anything that is not text,
+  such as a status change or the end of the run, is applied at once
+  together with the text before it. In a real run the page redrew about
+  520 times in 78 seconds, where before it redrew once per piece of
+  text. The app's window also sets `backgroundThrottling: "disabled"`,
+  so macOS does not slow its timers when it is not in front.
+- **A request with the word "count" in it was treated as data work.**
+  A question about a Python function named `count()` had its reviewer
+  check SQL, JOINs and injection, and the result page said "No SQL
+  exists in this project". Words that ordinary programming uses too
+  (`count`, `sum`, `update`, `delete`, `select`, `row`, `join` and so
+  on) no longer mark a request as data work on their own: they count
+  next to an unambiguous word (`sql`, `table`, `csv`, ...), when a
+  statement is written out (`SELECT ... FROM`), or when three of them
+  appear together, and never as a function call or attribute.
+- **An answer the review sent back was handed over as it was.** For a
+  question or a brainstorm the planning stage writes what the user
+  reads; when its review ended in NEEDS WORK the run simply ended
+  there. The writer now writes the answer again, once, with the
+  review's objections in front of it, and the lead reviewer checks the
+  new answer; the result page shows the new one. Code and documents
+  already had this round.
+- **One overloaded reply could fail a task.** A model source that
+  failed with an error that usually passes in seconds (overloaded, 500,
+  502, 503, 504, 529, a timeout, a dropped connection) was given up on
+  at once: with a single source the task failed, with several it moved
+  to a slower one. The same source is now asked again after 2 and then
+  6 seconds, with one line in the task saying so, before the next
+  source is tried. A used-up quota, a rate limit or a missing sign-in
+  is not asked again.
 - **A folder that is not there was swapped for its parent without a
   word.** A task given a path that did not exist read, and would have
   written into, the folder above it: one that nobody chose. Creating a

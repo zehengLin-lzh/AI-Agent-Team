@@ -147,6 +147,88 @@ class TestAReviewThatAsksForChanges:
         assert calls == []
 
 
+ANSWER = "假设：你想独立发布。\n\n1. 先确认收益。\n2. 再拆模块。\n\n说明：这是通用做法。"
+SHORTER = "1. 先确认收益。\n2. 再拆模块。"
+TOO_LONG = "加上开头的假设和结尾的说明，超过了两句。\n\nSummary: 给出了分阶段建议，但超过了两句话。\nVerdict: NEEDS WORK"
+NOW_FINE = "现在正好两句。\n\nSummary: 用两句话给出了分阶段建议。\nVerdict: APPROVED"
+ANSWER_GRAPH = (("PLAN_ATLAS", "planner", False), ("REV_LENA", "reviewer", False),
+                ("REV_QUINN", "reviewer", True))
+
+
+def answered_team(review: str) -> tuple[AgentTeam, Client]:
+    client = Client()
+    team = AgentTeam(client)
+    team.original_plan = "用两句话说怎么拆微服务"
+    team.phase_outputs["STAGE_PLANNER"] = ANSWER
+    team.phase_outputs["STAGE_REVIEWER"] = review
+    return team, client
+
+
+class TestAnAnswerTheReviewSendsBack:
+    """Seen in two real runs: a question ended on "needs work" with nobody acting on it."""
+
+    @pytest.mark.asyncio
+    async def test_the_answer_is_written_again_and_checked_again(self, scripted):
+        answers, calls = scripted
+        answers += [SHORTER, NOW_FINE]
+        team, client = answered_team(TOO_LONG)
+
+        final = await team.revise_answer_after_review(graph_of(*ANSWER_GRAPH), ANSWER)
+
+        assert final == SHORTER                      # the new answer replaces the first
+        assert [c["agent"] for c in calls] == ["PLAN_ATLAS", "REV_QUINN"]
+        # Its writer saw its own answer, then the objection, and is told the new one stands alone.
+        assert calls[0]["messages"][-2] == {"role": "assistant", "content": ANSWER}
+        told = calls[0]["messages"][-1]["content"]
+        assert "超过了两句" in told and "stand on its own" in told
+        # The reviewer checks the new answer against its own objection.
+        recheck = calls[1]["messages"][-1]["content"]
+        assert recheck.index("超过了两句") < recheck.index(SHORTER)
+        assert team.phase_outputs["STAGE_PLANNER"] == team.phase_outputs["PLANNER"] == SHORTER
+        assert runner_module.parse_closing(team.phase_outputs["STAGE_REVIEWER"]) == {
+            "summary": "用两句话给出了分阶段建议。", "verdict": "approved",
+        }
+        assert [(s["phase"], s["message"]) for s in client.of("status")] == [
+            ("fix", "The review asked for changes. Writing the answer again (one round)."),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_one_round_only(self, scripted):
+        answers, calls = scripted
+        answers += [SHORTER, TOO_LONG, "never asked for"]
+        team, _ = answered_team(TOO_LONG)
+        graph = graph_of(*ANSWER_GRAPH)
+
+        again = await team.revise_answer_after_review(graph, ANSWER)
+        assert await team.revise_answer_after_review(graph, again) == SHORTER
+        assert len(calls) == 2
+        assert runner_module.parse_closing(team.phase_outputs["STAGE_REVIEWER"])["verdict"] == "needs_work"
+
+    @pytest.mark.asyncio
+    async def test_an_approved_answer_is_left_alone(self, scripted):
+        _, calls = scripted
+        team, client = answered_team(NOW_FINE)
+        assert await team.revise_answer_after_review(graph_of(*ANSWER_GRAPH), ANSWER) == ANSWER
+        assert calls == [] and client.of("status") == []
+
+    @pytest.mark.asyncio
+    async def test_a_writer_that_answers_nothing_keeps_the_first_answer(self, scripted):
+        answers, calls = scripted
+        answers += ["  "]
+        team, _ = answered_team(TOO_LONG)
+        assert await team.revise_answer_after_review(graph_of(*ANSWER_GRAPH), ANSWER) == ANSWER
+        assert len(calls) == 1
+        assert team.phase_outputs["STAGE_REVIEWER"] == TOO_LONG
+
+    @pytest.mark.asyncio
+    async def test_a_run_with_no_reviewer_is_left_alone(self, scripted):
+        _, calls = scripted
+        team, _ = answered_team(TOO_LONG)
+        graph = graph_of(("PLAN_ATLAS", "planner", False))
+        assert await team.revise_answer_after_review(graph, ANSWER) == ANSWER
+        assert calls == []
+
+
 class TestOneArtifactPerFile:
     def test_the_last_version_of_a_file_is_the_one_kept(self):
         kept = latest_of_each_file(file_artifacts(f"{PACKING}\n\n{SCHEDULE}\n\n{REVISED}"))

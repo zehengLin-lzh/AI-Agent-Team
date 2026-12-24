@@ -3,11 +3,12 @@ import { ApiClient, ApiError, OfflineError, type NewTask } from "../api/client";
 import { TaskStream, type StreamState } from "../api/stream";
 import { backendProgress, isDesktopApp, resolveBackend, restartBackend, saveBackend } from "../platform";
 import { announce } from "./announce";
+import { batch, type Batch } from "./batch";
 import type {
-  Backend, ChangedFile, Meta, ModelInfo, ReplyAnswer, SetupStatus, StartupProgress, Task,
+  Backend, ChangedFile, Meta, ModelInfo, ReplyAnswer, SetupStatus, StartupProgress, Task, TaskEvent,
 } from "../types";
 import { isActive } from "../types";
-import { applyEvent, applyEvents, emptyTimeline, type Timeline } from "./timeline";
+import { applyEvents, emptyTimeline, type Timeline } from "./timeline";
 
 /** "failed": the desktop shell could not start the backend at all. */
 export type Connection = "connecting" | "ok" | "offline" | "unauthorized" | "failed";
@@ -108,6 +109,7 @@ interface State {
 
 // Streams live outside the store: they are connections, not state to render.
 const streams = new Map<string, TaskStream>();
+const batches = new Map<string, Batch<TaskEvent>>();
 let poller: ReturnType<typeof setInterval> | null = null;
 
 function loadRecent(): string[] {
@@ -125,19 +127,27 @@ export const useStore = create<State>((set, get) => {
     if (!backend) return;
     const timeline = timelines[id] ?? emptyTimeline();
     if (!timelines[id]) set((s) => ({ timelines: { ...s.timelines, [id]: timeline } }));
+    // Text is applied a few times a second, everything else at once.
+    const incoming = batch<TaskEvent>(
+      (events) =>
+        set((s) => ({
+          timelines: { ...s.timelines, [id]: applyEvents(s.timelines[id] ?? emptyTimeline(), events) },
+        })),
+      (event) => event.type === "token",
+    );
+    batches.set(id, incoming);
     const stream = new TaskStream({
       backend,
       taskId: id,
       after: timeline.lastSeq,
       finished: timeline.status !== null && !isActive(timeline.status),
-      onEvent: (event) =>
-        set((s) => ({
-          timelines: { ...s.timelines, [id]: applyEvent(s.timelines[id] ?? emptyTimeline(), event) },
-        })),
+      onEvent: (event) => incoming.push(event),
       onState: (state) => {
+        incoming.flush();
         set((s) => ({ streamStates: { ...s.streamStates, [id]: state } }));
         if (state === "ended") {
           streams.delete(id);
+          batches.delete(id);
           void get().refresh();
         }
         if (state === "unauthorized") set({ connection: "unauthorized" });
@@ -172,6 +182,8 @@ export const useStore = create<State>((set, get) => {
   const connect = async (backend: Backend) => {
     for (const stream of streams.values()) stream.close();
     streams.clear();
+    for (const waiting of batches.values()) waiting.cancel();
+    batches.clear();
     listed = false;
     set({
       backend, api: new ApiClient(backend), connection: "connecting",

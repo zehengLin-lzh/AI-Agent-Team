@@ -31,8 +31,8 @@ from agent_team.agents.context import build_context_for_agent, build_pattern_con
 from agent_team.agents.complexity import TaskComplexity, classify_complexity
 from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model, set_active_model
 from agent_team.agents.closing import (
-    ANSWER_INSTRUCTION, ANSWER_REVIEW_NOTE, CLOSING_FORMAT, FIX_INSTRUCTION, RECHECK_INSTRUCTION,
-    REVIEW_FIX_ROUNDS, parse_closing,
+    ANSWER_FIX_INSTRUCTION, ANSWER_INSTRUCTION, ANSWER_RECHECK_INSTRUCTION, ANSWER_REVIEW_NOTE,
+    CLOSING_FORMAT, FIX_INSTRUCTION, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing,
 )
 from agent_team.agents.questions import (
     MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
@@ -1061,6 +1061,48 @@ class AgentTeam:
             self.phase_outputs["STAGE_REVIEWER"] = recheck
         return fixed
 
+    async def revise_answer_after_review(self, graph, answer: str) -> str:
+        """Have the answer written again when its review asked for changes.
+
+        For a run with no executor (a question, a brainstorm): the planning
+        stage wrote what the user reads. Without this the run ends on
+        "needs work" with nobody acting on it. One round only; the new answer
+        replaces the first. Returns the answer the run ends with.
+        """
+        review = self.phase_outputs.get("STAGE_REVIEWER") or ""
+        if (
+            not answer or not review
+            or self.fix_loop_count >= REVIEW_FIX_ROUNDS
+            or parse_closing(review)["verdict"] != "needs_work"
+        ):
+            return answer
+        nodes = list(graph.nodes.values())
+        planners = [n for n in nodes if n.config.stage == "planner"]
+        writer = next((n.config.agent_id for n in planners if n.config.is_synthesis), None) \
+            or next((n.config.agent_id for n in reversed(planners)), None)
+        reviewer = next((n.config.agent_id for n in reversed(nodes)
+                         if n.config.stage == "reviewer"), None)
+        if not writer or not reviewer:
+            return answer
+
+        self.fix_loop_count += 1
+        await self.send_status("The review asked for changes. Writing the answer again (one round).", "fix")
+        revision = (await self.run_agent(
+            writer, carry_on=(answer, ANSWER_FIX_INSTRUCTION.format(review=review)),
+        )).strip()
+        if not revision:
+            self.phase_outputs[writer] = answer
+            return answer
+        self.phase_outputs["STAGE_PLANNER"] = self.phase_outputs["PLANNER"] = revision
+
+        recheck = await self.run_agent(
+            reviewer,
+            extra_instruction=ANSWER_RECHECK_INSTRUCTION.format(review=review, revision=revision),
+        )
+        if recheck.strip():
+            self.phase_outputs["STAGE_REVIEWER"] = recheck
+        return revision
+
     def _parse_subagent_requests(self, output: str) -> list[dict]:
         """Parse ---SUBAGENT_REQUEST--- blocks from agent output."""
         requests = []
@@ -1858,6 +1900,9 @@ class AgentTeam:
 
                 # Post-stage processing: planner output
                 plan_out = graph.stage_output("planner")
+                if plan_out and not any(n.config.stage == "executor" for n in graph.nodes.values()):
+                    # Nobody builds after the plan: it is the answer the user reads.
+                    plan_out = await self.revise_answer_after_review(graph, plan_out)
                 if plan_out:
                     self.phase_outputs["PLANNER"] = plan_out
                     if not self.plan_only:
