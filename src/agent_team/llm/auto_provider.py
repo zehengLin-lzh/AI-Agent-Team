@@ -4,7 +4,9 @@ cannot answer.
 It never talks to a model itself. For each request it hands the work to the
 first source that is usable; when that one fails (rate limit, quota used up,
 not running, not signed in, or an answer cut off partway) it leaves a line
-in the task's timeline and tries the next. A source that failed before
+in the task's timeline and tries the next. A failure that usually passes in
+seconds (overloaded, a dropped connection) gets the same source asked again
+first. A source that failed before
 producing any text is left alone for a while, so a task does not keep paying
 the same failure.
 
@@ -14,8 +16,10 @@ agent_team.config.json replaces it.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import re
 import time
 from typing import TYPE_CHECKING
 
@@ -28,6 +32,28 @@ logger = logging.getLogger(__name__)
 
 COOLDOWN_S = 600.0          # how long a source that failed is skipped
 HEALTH_CACHE_S = 30.0       # how long a source's "usable" answer is reused
+RETRY_WAITS_S = (2.0, 6.0)  # waits before asking the same source again after a passing failure
+
+# A failure that usually clears by itself within seconds: the service is
+# overloaded or restarting, or the connection dropped. Asking the same source
+# again is quicker than moving to a slower one, and with a single source it is
+# the difference between an answer and a failed task.
+_PASSING = re.compile(
+    r"overload|\b(?:500|502|503|504|529)\b|timed?[ -]?out|temporar|try again|"
+    r"connection (?:reset|refused|error|closed|aborted)|server disconnected",
+    re.IGNORECASE,
+)
+# Waiting a few seconds does not help these, whatever else the message says.
+_LASTING = re.compile(
+    r"usage limit|quota|rate.?limit|\b(?:401|403|429)\b|not (?:logged|signed) in|"
+    r"api key|credit|billing",
+    re.IGNORECASE,
+)
+
+
+def is_passing(error: str) -> bool:
+    """Whether a failure is worth one more try at the same source."""
+    return bool(_PASSING.search(error)) and not _LASTING.search(error)
 BUILT_IN_ORDER = ("openrouter", "ollama")
 
 
@@ -210,21 +236,35 @@ class AutoProvider(LLMProvider):
         sources = await self.candidates()
         last_error, partial = "no model source is available", ""
         for index, source in enumerate(sources):
-            attempt = _Attempt(emitter)
-            try:
-                text = await source.stream(
-                    system_prompt=system_prompt,
-                    messages=messages,
-                    emitter=attempt,
-                    agent_name=agent_name,
-                    agent_color=agent_color,
-                    temperature=temperature,
-                    token_tracker=token_tracker,
-                    display_name=display_name,
-                    model_override=self._model_for(source, model_override),
-                )
-            except Exception as exc:  # a source should report, not raise; some do
-                text, attempt.error = "", attempt.error or f"{type(exc).__name__}: {exc}"
+            for wait in (*RETRY_WAITS_S, None):
+                attempt = _Attempt(emitter)
+                try:
+                    text = await source.stream(
+                        system_prompt=system_prompt,
+                        messages=messages,
+                        emitter=attempt,
+                        agent_name=agent_name,
+                        agent_color=agent_color,
+                        temperature=temperature,
+                        token_tracker=token_tracker,
+                        display_name=display_name,
+                        model_override=self._model_for(source, model_override),
+                    )
+                except Exception as exc:  # a source should report, not raise; some do
+                    text, attempt.error = "", attempt.error or f"{type(exc).__name__}: {exc}"
+
+                failed_before_text = bool(attempt.error) and not attempt.streamed
+                if wait is None or not (failed_before_text and is_passing(attempt.error or "")):
+                    break
+                logger.info("auto: %s failed (%s); asking it again", source.name, attempt.error)
+                await emitter.emit("status", {
+                    "phase": "provider",
+                    "message": (
+                        f"{label_of(source)} could not answer ({_brief(attempt.error or '')}). "
+                        f"Trying it again in {wait:g} s."
+                    ),
+                })
+                await asyncio.sleep(wait)
 
             if text and not attempt.error:
                 self._answered(source.name)
@@ -273,16 +313,21 @@ class AutoProvider(LLMProvider):
     ) -> str:
         last: Exception | None = None
         for source in await self.candidates():
-            try:
-                text = await source.call(
-                    system_prompt=system_prompt,
-                    messages=messages,
-                    temperature=temperature,
-                    model_override=self._model_for(source, model_override),
-                )
-            except Exception as exc:
-                last = exc
-                text = ""
+            for wait in (*RETRY_WAITS_S, None):
+                try:
+                    text = await source.call(
+                        system_prompt=system_prompt,
+                        messages=messages,
+                        temperature=temperature,
+                        model_override=self._model_for(source, model_override),
+                    )
+                    break
+                except Exception as exc:
+                    last = exc
+                    text = ""
+                    if wait is None or not is_passing(f"{type(exc).__name__}: {exc}"):
+                        break
+                    await asyncio.sleep(wait)
             if text:
                 self._answered(source.name)
                 return text

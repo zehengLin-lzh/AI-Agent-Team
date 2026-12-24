@@ -12,7 +12,7 @@ from typing import Literal
 from fastapi import (
     APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from agent_team.security.validator import ValidationError, validate_plan_input
 from agent_team.server.auth import (  # noqa: F401 — API_TOKEN_ENV re-exported
@@ -32,7 +32,7 @@ def get_manager(request: Request) -> TaskManager:
 
 class CreateTaskRequest(BaseModel):
     prompt: str
-    mode: str = "coding"
+    mode: Literal["thinking", "coding", "brainstorming", "architecture", "execution"] = "coding"
     execution_path: str | None = None
     plan_only: bool = False
 
@@ -57,6 +57,9 @@ def _clean_answers(raw: list) -> list[dict]:
 
 
 class AcceptRequest(BaseModel):
+    # A misspelt field must not fall back to a merge into the user's branch.
+    model_config = ConfigDict(extra="forbid")
+
     mode: Literal["merge", "keep"] = "merge"
 
 

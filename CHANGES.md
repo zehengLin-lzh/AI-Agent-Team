@@ -305,6 +305,52 @@
 
 ### Fixed
 
+- **Ten things two full regression rounds found, fixed together** (24 December):
+  - *Tasks that wait for answers kept every other task queued.* A task waiting for the user's answers held its run slot, so two of them (the default limit) left every new task "queued" until someone answered. A waiting task now gives its slot up and takes one again after the reply; if none is free then, its timeline says it is waiting for another task to finish.
+  - *A coding task that writes no files.* A request with a word like "search", "find" or "compare" in it ("add a search box") was scored as research, and the research executor is told to write no files. The mode the user picked now decides: coding mode gets the coding plugin unless the request is plainly data work, and execution mode never gets the research plugin.
+  - *Summaries and reviews in English for a request in another language.* The agents that analyse, plan, build and review are now told to write in the language of the request and to leave code, paths and the fixed labels of their format alone; the closing summary says so with an example. The agents that read the request first are left as they were: their brief and questions already come out in the user's language.
+  - *The task API took anything.* A mode that does not exist is refused (422) instead of running, and a misspelt field in an accept request is refused instead of falling back to a merge into the user's branch.
+  - *"Took" counted the time a task waited for the user's answers.* It now counts only the time the run worked.
+  - *Backticks shown as they were typed* in the one-line summary and in "You want"; they are drawn as code.
+  - *The short route's agents were shown as PLANNER, REVIEWER…* They are shown under the names of the team members who do their jobs (Atlas, Quinn…).
+  - *A plan's steps ran together into one paragraph.* Each step is a list item with its details under it.
+  - *A stage that was cut short said "Done".* It says "Stopped" when the run was cancelled or interrupted mid-turn.
+
+- **The desktop page could fall minutes behind a running task.** Seen in
+  a real run with the app's window in the background: the page still
+  showed "running" a minute and a half after the task had finished.
+  Every small piece of streamed text redrew the page, and that cost grew
+  with the answer. Streamed text is now applied in groups (every 50 ms,
+  every 500 ms while the page is hidden); anything that is not text,
+  such as a status change or the end of the run, is applied at once
+  together with the text before it. In a real run the page redrew about
+  520 times in 78 seconds, where before it redrew once per piece of
+  text. The app's window also sets `backgroundThrottling: "disabled"`,
+  so macOS does not slow its timers when it is not in front.
+- **A request with the word "count" in it was treated as data work.**
+  A question about a Python function named `count()` had its reviewer
+  check SQL, JOINs and injection, and the result page said "No SQL
+  exists in this project". Words that ordinary programming uses too
+  (`count`, `sum`, `update`, `delete`, `select`, `row`, `join` and so
+  on) no longer mark a request as data work on their own: they count
+  next to an unambiguous word (`sql`, `table`, `csv`, ...), when a
+  statement is written out (`SELECT ... FROM`), or when three of them
+  appear together, and never as a function call or attribute.
+- **An answer the review sent back was handed over as it was.** For a
+  question or a brainstorm the planning stage writes what the user
+  reads; when its review ended in NEEDS WORK the run simply ended
+  there. The writer now writes the answer again, once, with the
+  review's objections in front of it, and the lead reviewer checks the
+  new answer; the result page shows the new one. Code and documents
+  already had this round.
+- **One overloaded reply could fail a task.** A model source that
+  failed with an error that usually passes in seconds (overloaded, 500,
+  502, 503, 504, 529, a timeout, a dropped connection) was given up on
+  at once: with a single source the task failed, with several it moved
+  to a slower one. The same source is now asked again after 2 and then
+  6 seconds, with one line in the task saying so, before the next
+  source is tried. A used-up quota, a rate limit or a missing sign-in
+  is not asked again.
 - **A folder that is not there was swapped for its parent without a
   word.** A task given a path that did not exist read, and would have
   written into, the folder above it: one that nobody chose. Creating a

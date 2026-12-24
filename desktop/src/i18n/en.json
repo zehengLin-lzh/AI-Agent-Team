@@ -277,6 +277,7 @@
     "progress": "Task progress",
     "done": "Done",
     "failed": "Failed",
+    "stopped": "Stopped",
     "runningBy": "{{agent}} is writing…",
     "rounds": "Show how it got here ({{count}} turn)",
     "rounds_other": "Show how it got here ({{count}} turns)",

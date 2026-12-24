@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "../types";
-import { buildSections, parseBrief, readableText, resultOf, secondsBetween, stageOf, tabsOf } from "./sections";
-import { applyEvents, emptyTimeline } from "./timeline";
+import { buildSections, parseBrief, readableText, resultOf, secondsBetween, stageOf, tabsOf, workedSeconds } from "./sections";
+import { agentName, applyEvents, emptyTimeline } from "./timeline";
 
 describe("stageOf", () => {
   it("places named and legacy agents in their stage", () => {
@@ -273,5 +273,44 @@ describe("a run the review sent back for one round", () => {
 
   it("ends with every step done", () => {
     expect(buildSections(timeline).steps.every((s) => s.state === "done")).toBe(true);
+  });
+});
+
+describe("what the regression of 24 December found", () => {
+  const at = (seq: number, second: number, type: string, data: Record<string, unknown>): TaskEvent => ({
+    seq, type, ts: `2026-01-01T00:${String(Math.floor(second / 60)).padStart(2, "0")}:${String(second % 60).padStart(2, "0")}Z`, data,
+  });
+
+  it("leaves the time spent waiting for answers out of the time a run took", () => {
+    const timeline = applyEvents(emptyTimeline(), [
+      at(1, 0, "task_status", { status: "running" }),
+      at(2, 10, "waiting_for_user", { agent: "ORCH_IVOR", question: "Which?", questions: [] }),
+      at(3, 310, "user_reply", { content: "JSON" }),
+      at(4, 320, "waiting_for_user", { agent: "ORCH_IVOR", question: "Sure?", questions: [] }),
+      at(5, 350, "user_reply", { content: "Yes" }),
+      at(6, 400, "task_status", { status: "completed" }),
+    ]);
+    expect(timeline.waitedMs).toBe(330_000);
+    expect(workedSeconds(timeline)).toBe(70);
+    expect(resultOf(timeline).seconds).toBe(70);
+  });
+
+  it("counts no waiting for a question that was never answered", () => {
+    const timeline = applyEvents(emptyTimeline(), [
+      at(1, 0, "task_status", { status: "running" }),
+      at(2, 10, "waiting_for_user", { agent: "ORCH_IVOR", question: "Which?", questions: [] }),
+      at(3, 40, "task_status", { status: "cancelled" }),
+    ]);
+    expect(workedSeconds(timeline)).toBe(40);
+  });
+
+  it("shows the short route's agents under the names of the team members who do their jobs", () => {
+    expect(["ORCHESTRATOR", "PLANNER", "EXECUTOR", "REVIEWER"].map((agent) => agentName(agent, agent)))
+      .toEqual(["Lumusi", "Atlas", "Kai", "Quinn"]);
+    expect(agentName("PLANNER", "")).toBe("Atlas");
+    expect(agentName("PLAN_ATLAS", "Atlas")).toBe("Atlas");
+    expect(agentName("MEMORY", undefined)).toBe("MEMORY");
+    const timeline = applyEvents(emptyTimeline(), [at(1, 0, "agent_start", { agent: "PLANNER", display_name: "PLANNER" })]);
+    expect(timeline.items[0]).toMatchObject({ kind: "agent", name: "Atlas" });
   });
 });
