@@ -150,7 +150,7 @@ The app lands in `desktop/src-tauri/target/release/bundle/macos/`. It starts the
 npm --prefix desktop run bundle
 ```
 
-This makes `desktop/src-tauri/target/release/bundle/dmg/Mat Agent Team_<version>_aarch64.dmg` (about 22 MB). That app carries the backend and its own `uv`, so the other person needs neither this repository nor Python. The first time it opens it downloads Python and the libraries (a minute or two, needs the internet); after that it opens in a second or two. Everything it writes (API keys, `mcp.json`, databases, the Python environment) goes to `~/Library/Application Support/dev.matagent.desktop/`, never into the app. They still need an API key or a running Ollama; the app says so until one is there. The app is not signed by Apple, so macOS asks before the first open: see [docs/INSTALL.md](docs/INSTALL.md) ([中文](docs/INSTALL.zh.md)). Updating means installing a newer dmg over the old app; the data stays.
+This makes `desktop/src-tauri/target/release/bundle/dmg/Mat Agent Team_<version>_aarch64.dmg` (about 22 MB). That app carries the backend and its own `uv`, so the other person needs neither this repository nor Python. The program is built without the paths of the machine that made it, so your home folder and user name do not travel with it. The first time it opens it downloads Python and the libraries (a minute or two, needs the internet); after that it opens in a second or two. Everything it writes (API keys, `mcp.json`, databases, the Python environment) goes to `~/Library/Application Support/dev.matagent.desktop/`, never into the app. They still need an API key or a running Ollama; the app says so until one is there. The app is not signed by Apple, so macOS asks before the first open: see [docs/INSTALL.md](docs/INSTALL.md) ([中文](docs/INSTALL.zh.md)). Updating means installing a newer dmg over the old app; the data stays.
 
 A bundled app opened from `bin/mat-agent-desktop` still runs this checkout with your own keys and data, because the script sets `AGENT_TEAM_HOME`.
 
@@ -417,7 +417,7 @@ Agents can write only inside the task's folder: a path that climbs out of it is 
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/tasks` | Create a task: `{prompt, mode, execution_path, plan_only}` |
+| POST | `/tasks` | Create a task: `{prompt, mode, execution_path, plan_only}`. A task needs a folder (`execution_path`) unless it only plans (`plan_only`); without either the answer is 422 |
 | GET | `/tasks` | List tasks with status and any pending question |
 | GET | `/tasks/{id}` | One task |
 | GET | `/tasks/{id}/events?after=N` | Stored events after sequence `N` |
@@ -444,7 +444,7 @@ curl -X POST localhost:8000/tasks -H 'Content-Type: application/json' \
 - **Isolation**: a task that writes into a git repository with at least one commit gets a branch (`task/<title>-<id>`) and a worktree under `data/worktrees/` (`AGENT_TEAM_WORKTREES_DIR`), cut from `HEAD`. When it ends with changes its `review` is `pending` until you accept or discard. A merge that would conflict or overwrite uncommitted changes is refused with 409 `{code, message, files}` and leaves the repository as it was.
 - **Concurrency**: `AGENT_TEAM_MAX_CONCURRENT_TASKS` (default 2). Isolated tasks can share a repository; two tasks cannot write into the same non-git `execution_path` at once (HTTP 409).
 - **Where files are written**: API keys (`.env`), `mcp.json`, `data/`, `plans/` and learned skills live in the checkout. Set `AGENT_TEAM_DATA_HOME` to keep them somewhere else; the packaged desktop app does.
-- **Access token** (optional): set `AGENT_TEAM_API_TOKEN` to require `Authorization: Bearer <token>` on every `/tasks` endpoint. A WebSocket client that cannot set headers sends `{"type": "auth", "token": "..."}` as its first message.
+- **Access token** (optional): set `AGENT_TEAM_API_TOKEN` to require `Authorization: Bearer <token>` on every endpoint that changes something or runs a model: `/tasks`, the keys, switching source or model, and the older `/ask`, `/chat` and `/ws`. A WebSocket client that cannot set headers sends `{"type": "auth", "token": "..."}` as its first message. The command line and the Gradio page read the same variable and send it, so set it for them as well as for the backend.
 - **Limits**: tasks that were active when the backend stopped are marked `interrupted`, not resumed.
 
 ---

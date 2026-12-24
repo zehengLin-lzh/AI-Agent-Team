@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "../types";
 import { buildSections, parseBrief, readableText, resultOf, secondsBetween, stageOf, tabsOf, workedSeconds } from "./sections";
+import { localNote } from "./labels";
 import { agentName, applyEvents, emptyTimeline, usedTokens } from "./timeline";
 
 describe("stageOf", () => {
@@ -335,6 +336,42 @@ describe("what the regression of 24 December found", () => {
     expect(resultOf(timeline).seconds).toBe(70);
   });
 
+  it("leaves the time spent queued for a run slot out of it too", () => {
+    // Two other tasks held both slots: 85 s in the queue, 7 s of work.
+    const timeline = applyEvents(emptyTimeline(), [
+      at(1, 0, "user_message", { content: "What does add() return?" }),
+      at(2, 85, "task_status", { status: "running" }),
+      at(3, 92, "task_status", { status: "completed" }),
+    ]);
+    expect(timeline.waitedMs).toBe(85_000);
+    expect(workedSeconds(timeline)).toBe(7);
+  });
+
+  it("leaves out the wait for a slot after an answer", () => {
+    const timeline = applyEvents(emptyTimeline(), [
+      at(1, 0, "user_message", { content: "Add a report" }),
+      at(2, 0, "task_status", { status: "running" }),
+      at(3, 10, "waiting_for_user", { agent: "ORCH_IVOR", question: "Which?", questions: [] }),
+      at(4, 30, "task_status", { status: "waiting_for_user" }),
+      at(5, 40, "user_reply", { content: "JSON" }),
+      at(6, 40, "task_status", { status: "running" }),
+      at(7, 40, "task_status", { status: "queued" }),
+      at(8, 64, "task_status", { status: "running" }),
+      at(9, 100, "task_status", { status: "completed" }),
+    ]);
+    // 30 s for the answer and 24 s for a slot.
+    expect(timeline.waitedMs).toBe(54_000);
+    expect(workedSeconds(timeline)).toBe(46);
+  });
+
+  it("counts no work for a task cancelled before its turn came", () => {
+    const timeline = applyEvents(emptyTimeline(), [
+      at(1, 0, "user_message", { content: "x" }),
+      at(2, 30, "task_status", { status: "cancelled" }),
+    ]);
+    expect(workedSeconds(timeline)).toBe(0);
+  });
+
   it("leaves out the wait of a run cancelled while its question was still open", () => {
     const timeline = applyEvents(emptyTimeline(), [
       at(1, 0, "task_status", { status: "running" }),
@@ -383,5 +420,168 @@ describe("what the regression of 24 December found", () => {
     expect(agentName("MEMORY", undefined)).toBe("MEMORY");
     const timeline = applyEvents(emptyTimeline(), [at(1, 0, "agent_start", { agent: "PLANNER", display_name: "PLANNER" })]);
     expect(timeline.items[0]).toMatchObject({ kind: "agent", name: "Atlas" });
+  });
+});
+
+
+describe("the fixed labels of an agent's format, for a reader of the Chinese interface", () => {
+  const review = [
+    "Completeness check:",
+    "- 补两个测试: MET",
+    "- 不破坏现有行为: NOT MET -- 少了一个断言",
+    "- 文档: PARTIAL",
+    "",
+    "**Code review**",
+    "inventory.py: CLEAN",
+    "",
+    "========================================",
+    "DELIVERY REPORT",
+    "========================================",
+    "Status: COMPLETE",
+    "Quality: 逻辑正确",
+  ].join("\n");
+
+  it("shows them in Chinese", () => {
+    const shown = readableText(review, "zh");
+    expect(shown).toContain("#### 完整性检查");
+    expect(shown).toContain("- 补两个测试: 满足");
+    expect(shown).toContain("- 不破坏现有行为: 未满足 -- 少了一个断言");
+    expect(shown).toContain("- 文档: 部分满足");
+    expect(shown).toContain("**代码检查**");
+    expect(shown).toContain("inventory.py: 没有问题");
+    expect(shown).toContain("#### 交付报告");
+    expect(shown).toContain("- **状态:** 完成");
+    expect(shown).toContain("- **质量:** 逻辑正确");
+    expect(shown).not.toMatch(/\bMET\b|COMPLETE|Completeness/);
+  });
+
+  it("leaves them alone in the English interface, and by default", () => {
+    expect(readableText(review, "en")).toContain("#### Completeness check");
+    expect(readableText(review, "en")).toContain("- 补两个测试: MET");
+    expect(readableText(review)).toContain("- **Status:** COMPLETE");
+  });
+
+  it("does not touch the same words in a sentence, in code, or in a file", () => {
+    const text = [
+      "The deadline was MET by the team, and the tests are COMPLETE nonsense.",
+      "Use `Status: COMPLETE` in the header.",
+      "```",
+      "Tests",
+      "result: MET",
+      "```",
+    ].join("\n");
+    expect(readableText(text, "zh")).toBe(text);
+  });
+
+  it("names the thinker, and says what happens to a file in words", () => {
+    const shown = readableText("THINKER 的方案已采纳。\nStep 1: 加函数 -> inventory.py (MODIFY)\nStep 2: 加测试 -> tests/test_x.py (CREATE)", "zh");
+    expect(shown).toContain("Soren 的方案已采纳");
+    expect(shown).toContain("inventory.py （修改）");
+    expect(shown).toContain("tests/test_x.py （新建）");
+  });
+
+  it("covers the analysis headings, a file mark with a remark, and the steps of a plan", () => {
+    // Seen in a real run of 24 December, after the first labels were done.
+    const shown = readableText([
+      "Findings (each with its evidence):",
+      "1. add() 用了全局计数 -> 不会重复",
+      "",
+      "**Key insights (with evidence)**",
+      "### Self-verification",
+      "Notes:",
+      "",
+      "Step 1: 修改 todo.py -> todo.py (MODIFY)",
+      "- Step 2: 只在末尾追加测试 -> tests/test_todo.py (MODIFY, append only)",
+      "**Step 3:** 更新说明 -> README.md (CREATE, one line)",
+    ].join("\n"), "zh");
+    expect(shown).toContain("#### 发现（附依据）");
+    expect(shown).toContain("**要点（附依据）**");
+    expect(shown).toContain("### 自查");
+    expect(shown).toContain("#### 说明");
+    expect(shown).toContain("第 1 步：修改 todo.py -> todo.py （修改）");
+    expect(shown).toContain("第 2 步：只在末尾追加测试 -> tests/test_todo.py （修改，只在末尾追加）");
+    expect(shown).toContain("**第 3 步：** 更新说明 -> README.md （新建，one line）");
+    expect(shown).not.toMatch(/Step \d|MODIFY|Self-verification|Findings/);
+  });
+
+  it("covers a mark with a colon, and a step named inside a Chinese sentence", () => {
+    const shown = readableText([
+      "第一步见下 -> README.md (MODIFY: 追加 2 条说明)",
+      "整文件输出 -> todo.py (MODIFY，整文件输出)",
+      "Step 3 通过后才进入 Step 4；失败则回到 Step 1 或 `Step 2`。",
+      "Go back to Step 1 if it fails.",
+    ].join("\n"), "zh");
+    expect(shown).toContain("README.md （修改，追加 2 条说明）");
+    expect(shown).toContain("todo.py （修改，整文件输出）");
+    expect(shown).toContain("第 3 步 通过后才进入 第 4 步；失败则回到 第 1 步 或 `Step 2`。");
+    expect(shown).toContain("Go back to Step 1 if it fails.");
+  });
+
+  it("covers the verdicts of the second real run: PARTIALLY MET, small letters after a dash, none found", () => {
+    const shown = readableText([
+      "Completeness check:",
+      "- 测试通过情况：PARTIALLY MET。没有实际运行 pytest。",
+      "",
+      "Plan compliance:",
+      "  创建时指定优先级 -- met：写入了 priority 字段。",
+      "  需求 7（测试）：partially met -- missing: 没有测试覆盖",
+      "  文档 -- not met",
+      "",
+      "UNVERIFIED check:",
+      "- none found",
+    ].join("\n"), "zh");
+    expect(shown).toContain("- 测试通过情况：部分满足。没有实际运行 pytest。");
+    expect(shown).toContain("创建时指定优先级 -- 满足：写入了 priority 字段。");
+    expect(shown).toContain("文档 -- 未满足");
+    expect(shown).toContain("- 没有发现");
+    expect(shown).toContain("需求 7（测试）：部分满足 -- 缺少: 没有测试覆盖");
+    expect(shown).not.toMatch(/partially|none found|-- met|not met|missing/i);
+  });
+
+  it("leaves 'met' alone where it is not a verdict", () => {
+    const text = "We met -- briefly -- and none found it odd.\nThe goal -- metrics first -- was clear.";
+    expect(readableText(text, "zh")).toBe(text);
+  });
+
+  it("drops the lines that only tell the pipeline what comes next", () => {
+    const text = "分析完了。\n\nRouting to: PLANNER\n\n--- FILE: a.py ---\nx = 1\n--- END FILE ---\n\nNext: tests/test_a.py\n\n--- FILE: tests/test_a.py ---\ny = 2\n--- END FILE ---\n\nNext: all files complete\n\n说明：Next: 这一句是正文。";
+    const shown = readableText(text, "en");
+    expect(shown).not.toMatch(/Routing to|Next: tests|all files complete/);
+    expect(shown).toContain("x = 1");
+    expect(shown).toContain("说明：Next: 这一句是正文。");
+  });
+
+  it("leaves a sentence that only starts like a step or a heading", () => {
+    const text = "Step by step, the notes (see below) explain it.\nSteps 1 and 2 are done.";
+    expect(readableText(text, "zh")).toBe(text);
+  });
+
+  it("still finds the orchestrator's opening lines, and translates what is left", () => {
+    const brief = parseBrief("Understanding: 加一个函数\nKind of work: coding\n\nUnknowns:\n- 没有", "zh");
+    expect(brief?.understanding).toBe("加一个函数");
+    expect(brief?.kind).toBe("coding");
+    expect(brief?.rest).toContain("还不清楚的地方");
+  });
+});
+
+describe("the backend's own notes, for a reader of the Chinese interface", () => {
+  it("says them in Chinese, with their values", () => {
+    expect(localNote("Read the project: 4 files, 4 shown to the agents in full.", "zh"))
+      .toBe("读了项目：共 4 个文件，4 个完整交给了 agent。");
+    expect(localNote("Read the project: 1 file, 0 shown to the agents in full, 1 not shown.", "zh-CN"))
+      .toBe("读了项目：共 1 个文件，0 个完整交给了 agent，1 个没有给。");
+    expect(localNote("The review asked for changes. Fixing them (one round).", "zh")).toBe("评审要求修改，正在改一轮。");
+    expect(localNote("The review asked for changes. Writing the answer again (one round).", "zh")).toBe("评审要求修改，正在重写一次答案。");
+    expect(localNote("Stopped before every file was written. Still missing: a.py, b.py.", "zh")).toBe("文件没有写完就停了。还缺：a.py, b.py。");
+    expect(localNote("My source could not answer (overloaded). Trying it again in 2 s.", "zh")).toBe("My source 没能回答（overloaded）。2 秒后再试一次。");
+    expect(localNote("My source stopped partway (cut off). Switching to OpenRouter.", "zh")).toBe("My source 答到一半停了（cut off）。换用 OpenRouter。");
+    expect(localNote("My source could not answer (quota used up). Switching to OpenRouter.", "zh")).toBe("My source 没能回答（quota used up）。换用 OpenRouter。");
+  });
+
+  it("leaves them alone in English, and shows a note it does not know as it is", () => {
+    const note = "Read the project: 4 files, 4 shown to the agents in full.";
+    expect(localNote(note, "en")).toBe(note);
+    expect(localNote(note, undefined)).toBe(note);
+    expect(localNote("Something new happened.", "zh")).toBe("Something new happened.");
   });
 });

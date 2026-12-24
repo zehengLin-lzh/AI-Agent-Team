@@ -11,6 +11,8 @@ import os
 
 import httpx
 
+from agent_team.server.auth import client_headers
+
 BACKEND_URL = os.getenv("AGENT_TEAM_BACKEND_URL", "http://localhost:8000")
 
 
@@ -36,7 +38,7 @@ async def remote_call_llm(
         payload["model_override"] = model_override
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
-            r = await client.post(f"{BACKEND_URL}/chat", json=payload)
+            r = await client.post(f"{BACKEND_URL}/chat", json=payload, headers=client_headers())
             r.raise_for_status()
             return r.json()["response"]
     except (httpx.ConnectError, httpx.TimeoutException, httpx.HTTPStatusError) as e:

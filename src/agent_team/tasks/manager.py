@@ -173,13 +173,18 @@ class TaskManager:
             nonlocal held
             if held:
                 return
-            if self._slots.locked() and emitter.on_resume is not None:
-                # Only said after a reply: a new task shows as "queued" instead.
+            waits = self._slots.locked() and emitter.on_resume is not None
+            if waits:
+                # Answered, but both slots went to other tasks meanwhile: it is
+                # queued again, and says so the same way a new task does.
                 emitter.record("status", {
                     "phase": "queue", "message": "Waiting for another task to finish before going on.",
                 })
+                emitter.set_status(TaskStatus.QUEUED)
             await self._slots.acquire()
             held = True
+            if waits:
+                emitter.set_status(TaskStatus.RUNNING)
 
         def give_slot() -> None:
             nonlocal held

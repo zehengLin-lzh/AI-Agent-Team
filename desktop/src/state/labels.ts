@@ -1,0 +1,176 @@
+/**
+ * The fixed words of the agents' output formats, in the reader's language.
+ *
+ * Agents answer in the language of the request but keep the labels of their
+ * formats in English ("Completeness check", "MET"): other stages and the
+ * app read those. A reader of the Chinese interface gets them translated
+ * here, at the last step, where nothing else reads the text any more.
+ */
+
+const HEADINGS_ZH: Record<string, string> = {
+  "action plan for top idea": "首选方案的行动计划",
+  "alternative perspective": "另一种看法",
+  "analysis": "分析",
+  "api contracts": "接口约定",
+  "assumptions tested": "检验过的假设",
+  "blind spots identified": "发现的盲点",
+  "code review": "代码检查",
+  "completeness check": "完整性检查",
+  "components": "组成部分",
+  "constraints": "限制",
+  "counterarguments considered": "考虑过的反对意见",
+  "data flow": "数据流向",
+  "database schema": "数据库结构",
+  "delivery report": "交付报告",
+  "deployment": "部署",
+  "edge cases": "边界情况",
+  "execution plan": "执行计划",
+  "execution review": "运行检查",
+  "execution risks": "执行风险",
+  "feasibility check": "可行性",
+  "feasibility issues": "可行性问题",
+  "file tree": "文件结构",
+  "findings": "发现",
+  "findings (each with its evidence)": "发现（附依据）",
+  "implicit requirements": "隐含的要求",
+  "import map": "导入关系",
+  "integration notes": "衔接说明",
+  "key code patterns": "关键写法",
+  "key insights": "要点",
+  "key insights (with evidence)": "要点（附依据）",
+  "logic review": "逻辑检查",
+  "mental compilation": "推演检查",
+  "mental compilation check": "推演检查",
+  "missing considerations": "没考虑到的地方",
+  "notes": "说明",
+  "plan compliance": "是否按计划",
+  "powerful combinations": "有力的组合",
+  "quick wins missed": "漏掉的省事做法",
+  "recommendations": "建议",
+  "responses to challenges": "对质疑的回应",
+  "revised analysis": "修订后的分析",
+  "run commands": "运行命令",
+  "security": "安全",
+  "self-verification": "自查",
+  "specificity gaps": "不够具体的地方",
+  "tasks": "任务",
+  "technical approach": "技术方案",
+  "technical corrections": "技术更正",
+  "technology evaluation": "技术评估",
+  "tests": "测试",
+  "top picks": "首选",
+  "unexpected connections": "意外的关联",
+  "unknowns": "还不清楚的地方",
+  "unverified check": "未核实内容检查",
+  "verification": "验证",
+  "verification criteria": "验收标准",
+};
+
+/** Verdict words, longest first so "NOT MET" is not read as "MET". */
+const VERDICTS_ZH: [string, string][] = [
+  ["PARTIALLY MET", "部分满足"],
+  ["NOT MET", "未满足"],
+  ["INCOMPLETE", "未完成"],
+  ["COMPLETE", "完成"],
+  ["PARTIAL", "部分满足"],
+  ["CLEAN", "没有问题"],
+  ["MET", "满足"],
+];
+
+const FIELDS_ZH: Record<string, string> = { Status: "状态", Summary: "总结", Quality: "质量" };
+const MARKS_ZH: Record<string, string> = { MODIFY: "修改", CREATE: "新建", DELETE: "删除" };
+const MARK_DETAILS_ZH: Record<string, string> = { "append only": "只在末尾追加" };
+
+// A line that is nothing but a label: "#### Code review", "**Tests**", "Unknowns:",
+// "Self-verification:", "Findings (each with its evidence):".
+const HEADING_LINE = /^([ \t]*(?:#{1,6}[ \t]+|\*\*)?)([A-Za-z][A-Za-z -]{2,34}?(?: \([a-z ,]+\))?)((?:\*\*)?[ \t]*[:：]?[ \t]*(?:\*\*)?[ \t]*)$/gm;
+// A verdict stands right after a colon and ends the line or is followed by a remark.
+const VERDICT = new RegExp(
+  `([:：][ \\t]*(?:\\*\\*)?[ \\t]*)(${VERDICTS_ZH.map(([word]) => word).join("|")})(?=(?:\\*\\*)?[ \\t]*(?:$|--|—|-[ \\t]|[.。,，;；(（]))`,
+  "gim",
+);
+// The other review format writes the verdict in small letters after the requirement:
+// "加一个函数 -- met", "写测试 -- partially met -- missing: 边界情况", "文档 -- not met".
+const MARKED = /(--[ \t]*)(partially met|not met|met)(?=[ \t]*(?:$|[:：.。,，;；(（]|--))/gim;
+// What a "partially met" goes on to name: "-- missing: <what>".
+const MISSING = /(部分满足[ \t]*--[ \t]*)missing(?=[ \t]*[:：])/gi;
+const MARKED_ZH: Record<string, string> = { "partially met": "部分满足", "not met": "未满足", "met": "满足" };
+// "- none found": what a check says when it has nothing to list.
+const NOTHING = /^([ \t]*(?:[-*][ \t]+)?)none found[ \t]*\.?[ \t]*$/gim;
+const FIELD_LABEL = /^([ \t]*-[ \t]+\*\*)(Status|Summary|Quality)([:：]\*\*)/gm;
+// "(MODIFY)", and with a remark: "(MODIFY, append only)", "(MODIFY: 追加 2 条说明)".
+const FILE_MARK = /\((MODIFY|CREATE|DELETE)(?:[ \t]*[,，:：][ \t]*([^()\n]{1,80}))?\)/g;
+// A plan's steps: "Step 3: …", also as a list item or in bold.
+const STEP = /^([ \t]*(?:(?:[-*]|\d+[.)])[ \t]+)?(?:\*\*)?)Step (\d+)[ \t]*[:：.][ \t]*/gm;
+// A step named inside a sentence: "回到 Step 1 或 Step 2 修正". Only in a line that
+// is written in Chinese, so an English sentence is not left half translated.
+const STEP_NAMED = /\bStep (\d+)\b/g;
+const CHINESE = /[\u4e00-\u9fff]/;
+
+/** Runs a change over the lines outside code fences. */
+function outsideFences(text: string, change: (prose: string) => string): string {
+  return text
+    .split(/(^[ \t]*(?:```|~~~)[^\n]*\n[\s\S]*?^[ \t]*(?:```|~~~)[ \t]*$)/m)
+    .map((part, i) => (i % 2 ? part : change(part)))
+    .join("");
+}
+
+export function localLabels(text: string, language: string | undefined): string {
+  if (!language?.toLowerCase().startsWith("zh")) return text;
+  return outsideFences(text, (prose) =>
+    prose
+      .replace(HEADING_LINE, (line, before: string, label: string, after: string) => {
+        const known = HEADINGS_ZH[label.trim().toLowerCase()];
+        return known ? `${before}${known}${after}` : line;
+      })
+      .replace(VERDICT, (_m, before: string, word: string) => before + (VERDICTS_ZH.find(([w]) => w === word.toUpperCase())?.[1] ?? word))
+      .replace(MARKED, (_m, before: string, word: string) => `${before}${MARKED_ZH[word.toLowerCase()]}`)
+      .replace(MISSING, "$1缺少")
+      .replace(NOTHING, (_m, before: string) => `${before}没有发现`)
+      .replace(FIELD_LABEL, (_m, before: string, label: string, after: string) => `${before}${FIELDS_ZH[label]}${after}`)
+      .replace(FILE_MARK, (_m, mark: string, detail?: string) =>
+        `（${MARKS_ZH[mark]}${detail ? `，${MARK_DETAILS_ZH[detail.trim().toLowerCase()] ?? detail.trim()}` : ""}）`)
+      .replace(STEP, (_m, before: string, n: string) => `${before}第 ${n} 步：`)
+      .split("\n")
+      .map((line) => (CHINESE.test(line) ? stepsNamed(line) : line))
+      .join("\n"),
+  );
+}
+
+/** "Step 2" inside a Chinese sentence, leaving `code` alone. */
+function stepsNamed(line: string): string {
+  return line.split(/(`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(STEP_NAMED, "第 $1 步"))).join("");
+}
+
+/**
+ * The backend's own notes on a stage ("Read the project: 4 files, …"), which
+ * it writes in English whatever the request's language. Each is a fixed
+ * sentence with a few values in it; a note this does not know is shown as it is.
+ */
+const NOTES_ZH: [RegExp, (...found: string[]) => string][] = [
+  [/^Read the project: (\d+) files?, (\d+) shown to the agents in full(?:, (\d+) not shown)?\.$/,
+    (all, shown, hidden) => `读了项目：共 ${all} 个文件，${shown} 个完整交给了 agent${hidden ? `，${hidden} 个没有给` : ""}。`],
+  [/^The project folder is empty\.$/, () => "项目文件夹是空的。"],
+  [/^The review asked for changes\. Fixing them \(one round\)\.$/, () => "评审要求修改，正在改一轮。"],
+  [/^The review asked for changes\. Writing the answer again \(one round\)\.$/, () => "评审要求修改，正在重写一次答案。"],
+  [/^Stopped before every file was written\. Still missing: (.+)\.$/, (missing) => `文件没有写完就停了。还缺：${missing}。`],
+  [/^The request names (.+), and the answer does not write (?:it|them)\.$/, (missing) => `请求里提到了 ${missing}，但这次没有写出来。`],
+  [/^Warning: rewritten without the agents having seen the whole file: (.+)\. Check these changes line by line\.$/,
+    (files) => `注意：这些文件在 agent 没看到全文的情况下被重写了：${files}。请逐行检查这些改动。`],
+  [/^Warning: EXECUTOR output did not contain recognizable file blocks\.$/, () => "注意：执行的输出里没有找到可以写入的文件。"],
+  [/^Waiting for another task to finish before going on\.$/, () => "在等另一个任务结束，然后继续。"],
+  [/^(.+) could not answer \((.*)\)\. Trying it again in ([\d.]+) s\.$/, (who, why, wait) => `${who} 没能回答（${why}）。${wait} 秒后再试一次。`],
+  [/^(.+) (could not answer|stopped partway) \((.*)\)\. Switching to (.+)\.$/,
+    (who, what, why, next) => `${who} ${what === "stopped partway" ? "答到一半停了" : "没能回答"}（${why}）。换用 ${next}。`],
+  [/^Rate limited, waiting (\d+)s\.\.\. \((\d+)\/(\d+)\)$/, (wait, n, of) => `被限流，等 ${wait} 秒（第 ${n} / ${of} 次）。`],
+];
+
+export function localNote(text: string, language: string | undefined): string {
+  if (!language?.toLowerCase().startsWith("zh")) return text;
+  const line = text.trim();
+  for (const [pattern, say] of NOTES_ZH) {
+    const found = pattern.exec(line);
+    if (found) return say(...found.slice(1));
+  }
+  return text;
+}

@@ -8,6 +8,7 @@ import {
   buildSections, parseBrief, readableText, resultOf, stageSeconds, tabsOf,
   type AgentItem, type QuestionItem, type Result, type ResultFile, type Section, type Step, type StepKey,
 } from "../state/sections";
+import { localNote } from "../state/labels";
 import { shortCount, usedTokens, type Timeline as TimelineState } from "../state/timeline";
 import type { AskedQuestion, ChangedFile, ReplyAnswer } from "../types";
 import { isActive } from "../types";
@@ -243,7 +244,7 @@ function StageState({ turns }: { turns: AgentItem[] }) {
 
 /** What surrounds a stage's text: its tool calls, its notes, what went wrong, how it got there. */
 function StageExtras({ section, closeOn, brief }: { section: Stage; closeOn: number; brief?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { turns, notes } = section;
   const tools = turns.reduce((sum, turn) => sum + turn.toolCalls, 0);
   return (
@@ -251,7 +252,7 @@ function StageExtras({ section, closeOn, brief }: { section: Stage; closeOn: num
       {tools > 0 && <p className="mt-1 text-small text-ink-faint">{t("task.tools", { count: tools })}</p>}
       {notes.map((note) => (
         <p key={note.id} className={`mt-1 text-small ${note.phase === "project" ? "text-ink-faint" : "text-warn"}`}>
-          {note.text}
+          {localNote(note.text, i18n.language)}
         </p>
       ))}
       {turns.filter((turn) => turn.error).map((turn) => (

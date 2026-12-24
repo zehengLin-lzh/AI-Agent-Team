@@ -93,4 +93,18 @@ describe("the new task form", () => {
     await act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
     expect(host.textContent).not.toContain("Not a git repository");
   });
+
+  it("takes back what it refused once the form changes", async () => {
+    // No folder and not plan-only: refused, with a message that used to stay
+    // on the page after a folder had been chosen.
+    useStore.setState({ composeFolder: "" });
+    repoStatus.mockResolvedValue(null);
+    await show();
+    await act(async () => start().click());
+    expect(host.querySelector("[role=alert]")?.textContent).toBeTruthy();
+
+    await act(async () => useStore.getState().setComposeFolder("/projects/shop"));
+    await settle();
+    expect(host.querySelector("[role=alert]")).toBeNull();
+  });
 });

@@ -1,5 +1,7 @@
+import i18n from "i18next";
 import { isActive } from "../types";
 import type { ChangedFile } from "../types";
+import { localLabels } from "./labels";
 import { agentName, type Timeline, type TimelineItem } from "./timeline";
 
 /**
@@ -177,7 +179,11 @@ function buildSteps(timeline: Timeline, sections: Section[]): Step[] {
 const HANDOFF = /-{3}HANDOFF-{3}[\s\S]*?(-{3}END_HANDOFF-{3}|$)/g;
 const QUESTIONS = /-{3}\s*QUESTIONS\s*-{3}[\s\S]*?(-{3}\s*END_QUESTIONS\s*-{3}|$)/gi;
 const WAITING = /^WAITING_FOR_USER:[\s\S]*?(\n\n|$)/gm;
-const ROUTING = /^\s*(->|→)\s*Routing to:.*$/gm;
+// "Routing to: PLANNER", with or without an arrow, tells the pipeline who is next.
+const ROUTING = /^[ \t]*(?:(?:->|→)[ \t]*)?Routing to[ \t]*[:：].*$/gm;
+// Between the files it writes, the executor says which comes next: "Next: tests/test_x.py",
+// and "Next: all files complete" after the last. The files themselves are on the page.
+const NEXT_FILE = /^[ \t]*Next[ \t]*[:：][ \t]*(?:all files complete|[^\s:：]+\.[A-Za-z0-9]{1,8})[ \t]*\.?[ \t]*$/gim;
 const OWN_NAME = /^\s*\[[^\]\n]{1,40}\]\s*\n?/;
 // The review's closing lines (a Summary line, then the Verdict) are read by
 // the app and shown on the result page, so the review itself ends before them.
@@ -185,7 +191,9 @@ const CLOSING = /(?:^[ \t]*\**[ \t]*Summary[ \t]*\**[ \t]*[:：].*\n(?:[ \t]*\n)
 const RULE_AT_END = /\n[ \t]*={6,}[ \t]*\s*$/;
 // "-> Executor: EXECUTOR" at the end of a plan step tells the pipeline who runs it.
 const ASSIGNED_TO = /[ \t]*(?:->|→)[ \t]*Executor[ \t]*[:：][ \t]*[A-Z][A-Z_]*\b/g;
-const AGENT_ID = /\b(?:ORCHESTRATOR|PLANNER|EXECUTOR|REVIEWER|(?:ORCH|THINK|PLAN|EXEC|REV)_[A-Z]+)\b/g;
+const AGENT_ID = /\b(?:ORCHESTRATOR|THINKER|PLANNER|EXECUTOR|REVIEWER|(?:ORCH|THINK|PLAN|EXEC|REV)_[A-Z]+)\b/g;
+// The thinker has no turn of its own on the short route, so no name there; on the full team it is Soren.
+const ROLE_NAMES: Record<string, string> = { THINKER: "Soren" };
 
 /** Runs a change over the text outside code fences and inline code only. */
 function outsideCode(text: string, change: (prose: string) => string): string {
@@ -207,7 +215,7 @@ function outsideCode(text: string, change: (prose: string) => string): string {
 function namedAgents(text: string): string {
   return outsideCode(text, (prose) =>
     prose.replace(ASSIGNED_TO, "").replace(AGENT_ID, (id) => {
-      const name = agentName(id);
+      const name = ROLE_NAMES[id] ?? agentName(id);
       if (name !== id) return name;
       const given = id.split("_")[1];
       return given ? given[0] + given.slice(1).toLowerCase() : id;
@@ -270,23 +278,25 @@ function fileAsCode(path: string, content: string): string {
  * An agent's text as a reader wants it: without the blocks meant for the
  * next stage or for the app (handoff, questions, routing), without the
  * agent's own name repeated on top, with its bare "Label:" lines turned
- * into headings, and with each file it wrote out shown as a named block of
+ * into headings, with the fixed labels of its format in the reader's
+ * language, and with each file it wrote out shown as a named block of
  * code rather than run into the prose.
  */
-export function readableText(text: string): string {
+export function readableText(text: string, language: string | undefined = i18n.language): string {
   // Files are set aside first: what is inside one is content, not the agent talking.
   const files: string[] = [];
   const prose = text.replace(FILE_BLOCK, (_block, path: string, content: string) => {
     files.push(fileAsCode(path, content));
     return `\n\n\u0000${files.length - 1}\u0000\n\n`;
   });
-  return namedAgents(reportsAsLists(withoutClosing(prose
+  return localLabels(namedAgents(reportsAsLists(withoutClosing(prose
     .replace(HANDOFF, "")
     .replace(QUESTIONS, "")
     .replace(WAITING, "")
     .replace(ROUTING, "")
+    .replace(NEXT_FILE, "")
     .replace(OWN_NAME, "")
-    .replace(LONE_LABEL, "#### $1"))))
+    .replace(LONE_LABEL, "#### $1")))), language)
     .replace(/\n{3,}/g, "\n\n")
     .replace(/\u0000(\d+)\u0000/g, (_mark, index: string) => files[Number(index)])
     .trim();
@@ -303,8 +313,9 @@ const LABELLED = (label: string) =>
   new RegExp(`^\\s*(?:[-*]\\s*)?\\**\\s*(?:${label})\\s*\\**\\s*[:：]\\s*\\**\\s*(.+)$`, "im");
 
 /** The orchestrator's opening lines, lifted out of its prose. Null when it wrote something else. */
-export function parseBrief(text: string): Brief | null {
-  const clean = readableText(text);
+export function parseBrief(text: string, language: string | undefined = i18n.language): Brief | null {
+  // The lines are found by their English labels, so those are translated only afterwards.
+  const clean = readableText(text, "en");
   const understanding = LABELLED("Understanding").exec(clean);
   if (!understanding) return null;
   const kind = LABELLED("Kind of work|Mode").exec(clean);
@@ -313,7 +324,7 @@ export function parseBrief(text: string): Brief | null {
   if (kind) rest = rest.replace(kind[0], "");
   if (context) rest = rest.replace(context[0], "");
   const tidy = (value: string) => value.replace(/\*\*/g, "").trim();
-  return { understanding: tidy(understanding[1]), kind: kind ? tidy(kind[1]) : "", rest: rest.trim() };
+  return { understanding: tidy(understanding[1]), kind: kind ? tidy(kind[1]) : "", rest: localLabels(rest.trim(), language) };
 }
 
 
@@ -322,7 +333,7 @@ export function tabsOf(steps: Step[]): Step[] {
   return steps.filter((step) => step.key !== "understand" && step.key !== "ask");
 }
 
-/** How long the run worked: first event to last, without the time it waited for answers. */
+/** How long the run worked: first event to last, without the time it waited for answers or for a run slot. */
 export function workedSeconds(timeline: Timeline): number | null {
   const whole = secondsBetween(timeline.startedAt, timeline.endedAt);
   return whole == null ? null : Math.max(0, whole - Math.round(timeline.waitedMs / 1000));
