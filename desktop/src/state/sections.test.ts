@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "../types";
 import { buildSections, parseBrief, readableText, resultOf, secondsBetween, stageOf, tabsOf, workedSeconds } from "./sections";
-import { localLabels, localNote } from "./labels";
+import { localLabels, localNote, localRefusal, withoutCodeMarks } from "./labels";
 import { agentName, applyEvents, emptyTimeline, usedTokens } from "./timeline";
 
 describe("stageOf", () => {
@@ -517,6 +517,41 @@ describe("the fixed labels of an agent's format, for a reader of the Chinese int
     expect(shown).toContain("Go back to Step 1 if it fails.");
   });
 
+  it("names several steps at once the way Chinese does: 第 1–3 步", () => {
+    expect(localLabels("- Step 1–3 都改同一个文件 `todo.py`，不并行。", "zh")).toBe("- 第 1–3 步 都改同一个文件 `todo.py`，不并行。");
+    expect(localLabels("Step 1 是 Step 2、3 的前置", "zh")).toBe("第 1 步 是 第 2、3 步 的前置");
+    expect(localLabels("Step 2/3 的测试要等 Step 1 完成", "zh")).toBe("第 2/3 步 的测试要等 第 1 步 完成");
+    expect(localLabels("Step 2/3：两个新测试", "zh")).toBe("第 2/3 步：两个新测试");
+    expect(localLabels("可以与 Steps 1-3 并行编写", "zh")).toBe("可以与 第 1-3 步 并行编写");
+    // A number that only comes after a step is not part of it.
+    expect(localLabels("Step 4 必须在 1–3 完成之后执行。", "zh")).toBe("第 4 步 必须在 1–3 完成之后执行。");
+    expect(localLabels("Step 4 中曾误写 15，以 16 为准", "zh")).toBe("第 4 步 中曾误写 15，以 16 为准");
+    expect(localLabels("Step 1 - 3 个文件要改", "zh")).toBe("第 1 步 - 3 个文件要改");
+    // Code and English sentences stay as written.
+    expect(localLabels("见 `Step 1–3`", "zh")).toBe("见 `Step 1–3`");
+    expect(localLabels("Steps 1–3 touch one file.", "zh")).toBe("Steps 1–3 touch one file.");
+    expect(localLabels("Step 1–3 都改同一个文件", "en")).toBe("Step 1–3 都改同一个文件");
+  });
+
+  it("keeps a step's whole number in a plan with phases: Step 0.1, Step 1.x", () => {
+    expect(localLabels("- Step 0.1(复杂度:低,可并行):访谈提纲 -> `docs/guide.md`", "zh"))
+      .toBe("- 第 0.1 步(复杂度:低,可并行):访谈提纲 -> `docs/guide.md`");
+    expect(localLabels("- Step 1.10: 图像检查 -> `image.py`", "zh")).toBe("- 第 1.10 步：图像检查 -> `image.py`");
+    expect(localLabels("  - 阈值必须来自 Step 0.3/0.4 核实过的政策", "zh")).toBe("  - 阈值必须来自 第 0.3/0.4 步 核实过的政策");
+    expect(localLabels("Gate 未过则不应开始 Step 1.x；Step 0.3/0.4/0.5 及 0.6 需人工完成", "zh"))
+      .toBe("Gate 未过则不应开始 第 1.x 步；第 0.3/0.4/0.5 步 及 0.6 需人工完成");
+    // A full stop after the number still ends the label, and a sentence's own full stop stays.
+    expect(localLabels("Step 3. 运行 pytest", "zh")).toBe("第 3 步：运行 pytest");
+    expect(localLabels("先完成 Step 3.", "zh")).toBe("先完成 第 3 步.");
+    expect(readableText("Execution plan:\n  Step 1.1: 建脚手架 -> `pyproject.toml` (CREATE)\n    - 依赖: 无\n  Step 1.2: 数据模型 -> `models.py` (CREATE)", "zh"))
+      .toContain("- **第 1.1 步：** 建脚手架 -> `pyproject.toml` （新建）\n    - 依赖: 无\n  - **第 1.2 步：** 数据模型");
+  });
+
+  it("drops the marks around code names for places that show plain text", () => {
+    expect(withoutCodeMarks("给 `all_items` 增加参数，如 `only_pending=True`")).toBe("给 all_items 增加参数，如 only_pending=True");
+    expect(withoutCodeMarks("a ` alone and\n another ` stay")).toBe("a ` alone and\n another ` stay");
+  });
+
   it("covers the verdicts of the second real run: PARTIALLY MET, small letters after a dash, none found", () => {
     const shown = readableText([
       "Completeness check:",
@@ -632,6 +667,25 @@ describe("the backend's own notes, for a reader of the Chinese interface", () =>
   });
 });
 
+describe("what the backend refuses, for a reader of the Chinese interface", () => {
+  it("says the refusals a user can run into in Chinese, with their values", () => {
+    expect(localRefusal("Folder not found: /work/no-such-folder", "zh")).toBe("找不到文件夹：/work/no-such-folder");
+    expect(localRefusal("Not a folder: /work/notes.txt", "zh-CN")).toBe("这不是文件夹：/work/notes.txt");
+    expect(localRefusal("Task 5f1e77dd is already working in /work/notes", "zh")).toBe("已经有任务在 /work/notes 里写文件，等它结束再开始。");
+    expect(localRefusal("Task is not waiting for a reply", "zh")).toBe("这个任务现在没有在等回答。");
+    expect(localRefusal("Task is still running", "zh")).toBe("任务还在运行。");
+    expect(localRefusal("Task has no changes waiting for review", "zh")).toBe("这个任务没有待审的改动。");
+    expect(localRefusal("Task is not running", "zh")).toBe("任务已经不在运行了。");
+    expect(localRefusal("The task's worktree no longer exists.", "zh")).toBe("这个任务的工作文件夹已经不存在了。");
+  });
+
+  it("leaves what it does not know, and the English interface, as written", () => {
+    expect(localRefusal("git merge failed: CONFLICT (content)", "zh")).toBe("git merge failed: CONFLICT (content)");
+    expect(localRefusal("Folder not found: /work/x", "en")).toBe("Folder not found: /work/x");
+    expect(localRefusal("Folder not found: /work/x", undefined)).toBe("Folder not found: /work/x");
+  });
+});
+
 describe("lines an agent indented under one another", () => {
   // Seen in real runs of 24 December: Markdown takes an indented line after a
   // line of text for more of the same paragraph, so these ran together.
@@ -707,9 +761,33 @@ describe("the tests a reviewer proposes", () => {
     expect(readableText("Tests:\n--- TESTS: tests/test_todo_la", "en")).toBe("#### Tests");
     expect(readableText("Tests:\n--- TESTS: tests/test_todo.py ---", "en")).toBe("#### Tests");
     expect(readableText("Done.\n\n--- FILE: src/todo", "en")).toBe("Done.");
-    // Once the line is whole the block is drawn, and a rule of dashes is no header.
+    // Once the line is whole the block is drawn.
     expect(readableText("Tests:\n--- TESTS: tests/test_todo.py ---\ndef test_x():\n    assert 1", "en")).toContain("def test_x():");
-    expect(readableText("Above\n\n---", "en")).toBe("Above\n\n---");
+  });
+
+  it("does not flash any marker while it is still being typed", () => {
+    // Each of these is how the text stood at some moment of a real run.
+    for (const typed of ["-", "--", "---", "---H", "---HANDOFF", "---HANDOFF--", "---QUESTIO", "--- F", "--- FIL", "--- T", "--- TES"]) {
+      expect(readableText(`已经写好的一段。\n${typed}`, "zh")).toBe("已经写好的一段。");
+      expect(readableText(`已经写好的一段。\n\n${typed}`, "zh")).toBe("已经写好的一段。");
+    }
+    // The closing line of a block, half typed, is not part of the file.
+    for (const typed of ["-", "---", "--- E", "--- END", "--- END FI", "--- END FILE --"]) {
+      expect(readableText(`--- FILE: todo.py ---\ndef count():\n    return 0\n${typed}`, "zh"))
+        .toBe("**`todo.py`**\n\n```\ndef count():\n    return 0\n```");
+    }
+    expect(readableText("--- TESTS: tests/test_todo.py ---\ndef test_x():\n    assert 1\n--- END TE", "zh"))
+      .toBe("**`tests/test_todo.py`**\n\n```\ndef test_x():\n    assert 1\n```");
+  });
+
+  it("keeps what only looks like a marker being typed", () => {
+    // A list item, a rule inside the text, and a last line that is a sentence.
+    expect(readableText("要点：\n- A", "zh")).toBe("要点：\n- A");
+    expect(readableText("- OK\n- DONE", "en")).toBe("- OK\n- DONE");
+    expect(readableText("Above\n\n---\n\nBelow", "en")).toBe("Above\n\n---\n\nBelow");
+    expect(readableText("-- met", "en")).toBe("-- met");
+    expect(readableText("--- FILE: a.sql ---\n-- a comment\nselect 1;\n--- END FILE ---", "en"))
+      .toBe("**`a.sql`**\n\n```\n-- a comment\nselect 1;\n```");
   });
 
   it("shows them as the file's name over a block of code", () => {

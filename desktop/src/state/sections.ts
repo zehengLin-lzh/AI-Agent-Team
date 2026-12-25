@@ -293,9 +293,13 @@ function testsAsCode(title: string, content: string): string {
   return fileAsCode(named ? named[1] : title, body).replace(/^.*$/m, name);
 }
 
-// The opening line of a file or tests block while it is still being typed:
-// until its line break arrives it is not a block yet, and would flash by as text.
-const HALF_HEADER = /(?:^|\n)[ \t]*-{3}\s*(?:FILE|TESTS)\b[^\n]*$/;
+// A marker line while it is still being typed, which is always the last line
+// of the text: "--", "---HAND", "--- FIL", "--- TESTS: tests/te", "--- END FI".
+// Until it is whole it is not a marker yet and would flash by as text; worse, a
+// line of dashes right under a paragraph is Markdown for "that was a heading",
+// so the paragraph above would flash large. A rule of dashes with nothing
+// after it divides nothing, so it goes too; one inside the text stays.
+const HALF_MARK = /(?:^|\n)[ \t]*(?:-{1,3}|-{3}[ \t]*(?:[A-Z][A-Z_ ]*-{0,3}|(?:FILE|TESTS)\b[^\n]*))[ \t]*$/;
 
 const ITEM = /^([ \t]*)((?:[-*+]|\d{1,3}[.)])[ \t]+)\S/;
 // A line that already means something to Markdown, or stands for a file set aside.
@@ -315,7 +319,7 @@ export function stepsAsList(text: string): string {
     .split("\n")
     .map((line) => {
       if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-      return fenced ? line : line.replace(/^(\s*)Step (\d+)[:：]\s*/, "$1- **Step $2:** ");
+      return fenced ? line : line.replace(/^(\s*)Step (\d+(?:\.\d+)*)[:：]\s*/, "$1- **Step $2:** ");
     })
     .join("\n");
 }
@@ -397,7 +401,7 @@ export function readableText(text: string, language: string | undefined = i18n.l
     return `\n\n\u0000${files.length - 1}\u0000\n\n`;
   };
   const prose = text
-    .replace(HALF_HEADER, "")
+    .replace(HALF_MARK, "")
     .replace(FILE_BLOCK, (_block, path: string, content: string) => aside(fileAsCode(path, content)))
     .replace(TESTS_BLOCK, (_block, title: string, content: string) => aside(testsAsCode(title, content)));
   const forReaders = prose

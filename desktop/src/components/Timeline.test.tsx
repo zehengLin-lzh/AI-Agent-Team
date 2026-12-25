@@ -346,6 +346,47 @@ describe("the task page", () => {
       expect(onReply).toHaveBeenCalledExactlyOnceWith("Postgres", [{ question: "Which database?", answer: "Postgres" }]);
     });
 
+    const NAMED = { id: "q1", text: "How should `all_items` list them?", multi: false, options: ["Add `sorted_items()`", "Sort always"] };
+
+    it("sets the names an agent wrote as code in a question and its options, and sends them as written", async () => {
+      const onReply = render(asking([NAMED]));
+      const window = dialog()!;
+      expect(window.querySelector("legend")!.textContent).toBe("How should all_items list them?");
+      expect(window.querySelector("legend code")!.textContent).toBe("all_items");
+      expect(button("Add sorted_items()").querySelector("code")!.textContent).toBe("sorted_items()");
+      expect(window.textContent).not.toContain("`");
+
+      click("Add sorted_items()");
+      await act(async () => button("Send answers").click());
+      // The agents get the text as it was written.
+      expect(onReply).toHaveBeenCalledExactlyOnceWith("Add `sorted_items()`", [
+        { question: "How should `all_items` list them?", answer: "Add `sorted_items()`" },
+      ]);
+    });
+
+    it("names a typed answer's field in plain words", () => {
+      render(asking([{ id: "q1", text: "Which `db` driver?", multi: false, options: [] }]));
+      expect(dialog()!.querySelector("textarea")!.getAttribute("aria-label")).toBe("Which db driver?");
+      expect(dialog()!.querySelector("legend code")!.textContent).toBe("db");
+    });
+
+    it("shows the answers that were given with their code names as code too", () => {
+      render([
+        ...asking([NAMED]),
+        ev("user_reply", {
+          content: "Add `sorted_items()`",
+          answers: [{ question: "How should `all_items` list them?", answer: "Add `sorted_items()`" }],
+        }),
+        ev("task_status", { status: "running" }),
+      ]);
+      click("1 question answered");
+      const window = dialog()!;
+      expect(window.querySelector("dt")!.textContent).toBe("How should all_items list them?");
+      expect(window.querySelector("dt code")!.textContent).toBe("all_items");
+      expect(window.querySelector("dd code")!.textContent).toBe("sorted_items()");
+      expect(window.textContent).not.toContain("`");
+    });
+
     it("shows a reply that failed and lets the user try again", async () => {
       render(asking([QUESTIONS[0]]), vi.fn().mockRejectedValue(new Error("Task is not waiting")));
       click("Part time");
