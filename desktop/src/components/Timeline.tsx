@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  buildSections, parseBrief, readableText, resultOf, stageSeconds, tabsOf,
+  buildSections, parseBrief, readableText, resultOf, stageSeconds, stepsAsList, tabsOf,
   type AgentItem, type QuestionItem, type Result, type ResultFile, type Section, type Step, type StepKey,
 } from "../state/sections";
 import { localNote } from "../state/labels";
@@ -18,22 +18,8 @@ export { readableText };
 
 type Stage = Extract<Section, { kind: "stage" }>;
 
-/**
- * A plan's steps come as indented "Step 2: ..." lines with their details
- * indented under them. Markdown reads that as one long paragraph, so each
- * step becomes a list item and its details the list under it. Lines inside a
- * code fence are left alone.
- */
-export function tidy(text: string): string {
-  let fenced = false;
-  return text
-    .split("\n")
-    .map((line) => {
-      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-      return fenced ? line : line.replace(/^(\s*)Step (\d+)[:：]\s*/, "$1- **Step $2:** ");
-    })
-    .join("\n");
-}
+/** The step lines of a plan as a list: see `stepsAsList`. Text that came through `readableText` already is one. */
+export const tidy = stepsAsList;
 
 function Prose({ text }: { text: string }) {
   return (

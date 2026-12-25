@@ -46,7 +46,7 @@ describe("readableText", () => {
   });
   it("drops who runs a plan step and calls agents by their names", () => {
     expect(readableText("Step 1: add pin() -> notes.py (MODIFY) -> Executor: EXECUTOR\nStep 2: run tests → Executor: EXEC_KAI"))
-      .toBe("Step 1: add pin() -> notes.py (MODIFY)\nStep 2: run tests");
+      .toBe("- **Step 1:** add pin() -> notes.py (MODIFY)\n- **Step 2:** run tests");
     expect(readableText("One EXECUTOR is enough; REV_QUINN and the PLANNER agree. THINK_SOREN checked."))
       .toBe("One Kai is enough; Quinn and the Atlas agree. Soren checked.");
   });
@@ -498,7 +498,7 @@ describe("the fixed labels of an agent's format, for a reader of the Chinese int
     expect(shown).toContain("**要点（附依据）**");
     expect(shown).toContain("### 自查");
     expect(shown).toContain("#### 说明");
-    expect(shown).toContain("第 1 步：修改 todo.py -> todo.py （修改）");
+    expect(shown).toContain("- **第 1 步：** 修改 todo.py -> todo.py （修改）");
     expect(shown).toContain("第 2 步：只在末尾追加测试 -> tests/test_todo.py （修改，只在末尾追加）");
     expect(shown).toContain("**第 3 步：** 更新说明 -> README.md （新建，one line）");
     expect(shown).not.toMatch(/Step \d|MODIFY|Self-verification|Findings/);
@@ -631,3 +631,103 @@ describe("the backend's own notes, for a reader of the Chinese interface", () =>
     expect(localNote("Something new happened.", "zh")).toBe("Something new happened.");
   });
 });
+
+describe("lines an agent indented under one another", () => {
+  // Seen in real runs of 24 December: Markdown takes an indented line after a
+  // line of text for more of the same paragraph, so these ran together.
+  it("shows a review's files and the points under each as nested lists", () => {
+    const review = "Code review:\n  todo.py: CLEAN\n    - no import\n    - `complete` returns a bool\n  tests/test_todo.py: CLEAN\n    - nine new cases\n  pytest.ini / .gitignore: untouched";
+    expect(readableText(review, "en")).toBe(
+      "#### Code review\n  - todo.py: CLEAN\n    - no import\n    - `complete` returns a bool\n  - tests/test_todo.py: CLEAN\n    - nine new cases\n  - pytest.ini / .gitignore: untouched",
+    );
+  });
+
+  it("lists a plan's steps and their details in the Chinese interface too", () => {
+    const plan = "Execution plan:\n  Step 1: 追加 clear_done() -> `todo.py` (MODIFY)\n    - 复杂度:低\n  Step 2: 补测试 -> `tests/test_todo.py` (MODIFY)\n    - 依赖:Step 1";
+    expect(readableText(plan, "zh")).toBe(
+      "#### 执行计划\n  - **第 1 步：** 追加 clear_done() -> `todo.py` （修改）\n    - 复杂度:低\n  - **第 2 步：** 补测试 -> `tests/test_todo.py` （修改）\n    - 依赖:第 1 步",
+    );
+  });
+
+  it("lists the plain lines set under a label", () => {
+    expect(readableText("Plan compliance:\n  returns a count: met\n  two tests: met (both added)", "en"))
+      .toBe("#### Plan compliance\n  - returns a count: met\n  - two tests: met (both added)");
+    expect(readableText("Risks & mitigations:\n  [LOW] tests share a dict: say so in a comment\n  [HIGH] ids reused: keep the counter", "en"))
+      .toBe("#### Risks & mitigations\n  - [LOW] tests share a dict: say so in a comment\n  - [HIGH] ids reused: keep the counter");
+    expect(readableText("Risks & mitigations:\n  [LOW] 测试共用一个 dict: 加注释说明\n  [MED] id 重复: 保留计数器", "zh"))
+      .toBe("#### 风险与应对\n  - [低] 测试共用一个 dict: 加注释说明\n  - [中] id 重复: 保留计数器");
+  });
+
+  it("lists the arrow lines under a numbered decision", () => {
+    const text = "1. Filter in place -> one pass\n   -> Why: keeps the order\n   -> Alternative rejected: remove() in a loop skips items\n2. Return the count → callers can report it\n   → Why: cheap";
+    expect(readableText(text, "en")).toBe(
+      "1. Filter in place -> one pass\n   - Why: keeps the order\n   - Alternative rejected: remove() in a loop skips items\n2. Return the count → callers can report it\n   - Why: cheap",
+    );
+    expect(readableText("1. 原地过滤 -> 一次遍历\n   -> Why: 保留顺序\n   -> Alternative rejected: 循环里 remove() 会跳过元素", "zh"))
+      .toBe("1. 原地过滤 -> 一次遍历\n   - 原因: 保留顺序\n   - 没有采用的做法: 循环里 remove() 会跳过元素");
+  });
+
+  it("makes a sentence the head of the list set four spaces under it", () => {
+    expect(readableText("The change touches two places\n    - todo.py\n    - tests/test_todo.py", "en"))
+      .toBe("- The change touches two places\n    - todo.py\n    - tests/test_todo.py");
+  });
+
+  it("leaves alone what Markdown already reads as meant", () => {
+    const same = (text: string) => expect(readableText(text, "en")).toBe(text);
+    // One indented line is a paragraph; the second line of a list item belongs to the item.
+    same("#### Kind of work\n  coding");
+    same("1. Add search\n   It goes after all_items().\n2. Add tests");
+    same("- one\n  - two\n    - three");
+    same("A sentence\n- a\n- b");
+    // Code: indented by four throughout, or looking like code, or fenced.
+    same("Run it like this.\n\n    pytest -q\n    echo done");
+    same("Like this, roughly\n  def f():\n      return 1");
+    same("```\nPlan:\n  one: a\n  two: b\n```");
+    same("| a | b |\n|---|---|\n| 1 | 2 |");
+  });
+
+  it("translates the labels a planner puts on a step's details", () => {
+    expect(readableText("  Step 1: 写提纲 -> `docs/outline.md` (CREATE)\n    - Done:提纲能在 20 分钟内问完\n    - Verification: 让同事读一遍\n    - Handoff: 交给 Kai", "zh"))
+      .toBe("- **第 1 步：** 写提纲 -> `docs/outline.md` （新建）\n    - 完成标准:提纲能在 20 分钟内问完\n    - 验证: 让同事读一遍\n    - 交接: 交给 Kai");
+    expect(readableText("Done: the outline", "en")).toBe("Done: the outline");
+  });
+
+  it("lets a numbered list that starts at 0 begin under a line of text", () => {
+    expect(readableText("**The phases**\n0. Baseline\n1. Split the first service", "en")).toBe("**The phases**\n\n0. Baseline\n1. Split the first service");
+    expect(readableText("The phases\n1. Baseline\n2. Split", "en")).toBe("The phases\n1. Baseline\n2. Split");
+  });
+
+  it("does not make a heading of a bare label inside a code fence", () => {
+    expect(readableText("Config:\n\n```yaml\nservices:\n  web:\n    image: x\n```", "en")).toBe("#### Config\n\n```yaml\nservices:\n  web:\n    image: x\n```");
+  });
+});
+
+describe("the tests a reviewer proposes", () => {
+  it("does not flash a block's opening line while it is still being typed", () => {
+    expect(readableText("Tests:\n--- TESTS: tests/test_todo_la", "en")).toBe("#### Tests");
+    expect(readableText("Tests:\n--- TESTS: tests/test_todo.py ---", "en")).toBe("#### Tests");
+    expect(readableText("Done.\n\n--- FILE: src/todo", "en")).toBe("Done.");
+    // Once the line is whole the block is drawn, and a rule of dashes is no header.
+    expect(readableText("Tests:\n--- TESTS: tests/test_todo.py ---\ndef test_x():\n    assert 1", "en")).toContain("def test_x():");
+    expect(readableText("Above\n\n---", "en")).toBe("Above\n\n---");
+  });
+
+  it("shows them as the file's name over a block of code", () => {
+    const review = "Tests:\nOptional, not blocking.\n--- TESTS: tests/test_todo.py (optional addition) ---\ndef test_empty():\n    assert todo.complete(1) is False\n\n\ndef test_copy():\n    assert todo.pending_items() == []\n--- END TESTS ---\n\nCompleteness check:\n- all: MET";
+    expect(readableText(review, "en")).toBe(
+      "#### Tests\nOptional, not blocking.\n\n**`tests/test_todo.py`** (optional addition)\n\n```\ndef test_empty():\n    assert todo.complete(1) is False\n\n\ndef test_copy():\n    assert todo.pending_items() == []\n```\n\n#### Completeness check\n- all: MET",
+    );
+  });
+
+  it("keeps a sentence written there a sentence, and drops an empty block", () => {
+    expect(readableText("--- TESTS: tests/test_todo.py ---\n已有的两个测试已覆盖关键路径,无需额外测试。\n--- END TESTS ---", "zh"))
+      .toBe("**`tests/test_todo.py`**\n\n已有的两个测试已覆盖关键路径,无需额外测试。");
+    expect(readableText("Before.\n--- TESTS: tests/test_todo.py ---\n--- END TESTS ---\nAfter.", "en")).toBe("Before.\n\nAfter.");
+  });
+
+  it("shows the code as code while the block is still being written", () => {
+    expect(readableText("--- TESTS: tests/test_todo.py ---\ndef test_empty():\n    assert todo.count() == 0", "en"))
+      .toBe("**`tests/test_todo.py`**\n\n```\ndef test_empty():\n    assert todo.count() == 0\n```");
+  });
+});
+

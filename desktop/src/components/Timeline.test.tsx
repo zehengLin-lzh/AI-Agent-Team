@@ -693,6 +693,17 @@ describe("the task page", () => {
     expect(host.querySelectorAll(".prose-agent ul ul li").length).toBe(2);
   });
 
+  it("draws a review's files with their points, and the proposed tests as code", () => {
+    render([
+      ev("task_status", { status: "running" }),
+      ...turn("REV_QUINN", "Quinn", "Code review:\n  todo.py: CLEAN\n    - no import\n    - returns a bool\n  tests/test_todo.py: CLEAN\n    - nine cases\n\nTests:\n--- TESTS: tests/test_todo.py (optional) ---\ndef test_empty():\n    assert todo.count() == 0\n--- END TESTS ---"),
+    ]);
+    expect(host.querySelectorAll(".prose-agent > ul > li").length).toBe(2);
+    expect(host.querySelectorAll(".prose-agent ul ul li").length).toBe(3);
+    expect(host.querySelector(".prose-agent pre")?.textContent).toBe("def test_empty():\n    assert todo.count() == 0\n");
+    expect(host.querySelector(".prose-agent")?.textContent).not.toMatch(/TESTS/);
+  });
+
   it("says a stage was stopped when its turn was cut short", () => {
     render([
       ev("task_status", { status: "running" }),

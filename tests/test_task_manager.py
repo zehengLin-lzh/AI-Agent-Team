@@ -343,6 +343,26 @@ class TestScheduling:
             assert (await _finish(manager, t.id)).status is TaskStatus.COMPLETED
 
     @pytest.mark.asyncio
+    async def test_a_task_keeps_its_slot_until_it_is_no_longer_called_running(self, store, monkeypatch):
+        # Collecting a finished task's changes takes a moment. The slot used
+        # to be given back before that, so the next task was "running" while
+        # the first still was: three at work on two slots, in the list.
+        import time
+
+        async def pipeline(emitter, task):
+            store.update_task(task.id, worktree_path="/nowhere/tree")
+
+        manager = TaskManager(store, pipeline, max_concurrent=1)
+        monkeypatch.setattr(manager, "_collect_changes", lambda task: time.sleep(0.05) or [])
+        monkeypatch.setattr(manager, "_record_changes", lambda *args: None)
+        first, second = manager.create("first"), manager.create("second")
+        seen = []
+        await _wait_for(lambda: seen.append(manager.get(first.id).status) or manager.get(second.id).status is not TaskStatus.QUEUED)
+        assert manager.get(first.id).status is TaskStatus.COMPLETED
+        assert TaskStatus.RUNNING in seen
+        assert (await _finish(manager, second.id)).status is TaskStatus.COMPLETED
+
+    @pytest.mark.asyncio
     async def test_cancel_queued_task(self, store):
         release = asyncio.Event()
 

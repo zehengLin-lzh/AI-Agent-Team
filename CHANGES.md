@@ -381,6 +381,40 @@
     its work back. The fix, re-check and rewrite instructions now say
     which language to use. Seen once and not reproduced in three
     replays with the old wording, so this is a guard, not a confirmed fix.
+  - *A review's points sit under their file.* The reviewer indents
+    each file's points four spaces under the file's line; on the page
+    they ran into one paragraph joined by " - ". Lines an agent indents
+    under one another are now drawn as lists, nested where the agent
+    nested them: a review's files and points, the lines under
+    "Plan compliance:", a thinker's risks, and the "-> Why:" lines
+    under a decision. A list numbered from 0 no longer runs into the
+    line above it.
+  - *Proposed tests are shown as code.* What a reviewer writes between
+    "--- TESTS: <file> ---" and "--- END TESTS ---" was shown as prose
+    with its line breaks gone. It is now the file's name over a code
+    block; a sentence written there instead stays a sentence. The
+    opening line of a file or tests block no longer flashes by as text
+    while it is still being typed.
+  - *Plan steps are a list again in Chinese.* "Step 3:" was translated
+    before the steps were turned into a list, so in the Chinese
+    interface a plan's steps and their details ran together. This came
+    in with the label translation above and is fixed with it.
+  - *More fixed labels in Chinese:* "Risks & mitigations", "Why",
+    "Alternative rejected", "Done", "Verification", "Handoff", and the
+    [HIGH] / [MED] / [LOW] marks of a risk.
+  - *No heading inside a code block.* A line such as "Plan:" alone
+    inside a fenced block was drawn as a heading.
+  - *The list follows a task's status at once.* The task list, the
+    status bar, the window title's count and the notice were up to two
+    seconds behind the open task's page, for example when it began to
+    wait for an answer. The list is now read again as soon as the open
+    task reports a status the list does not have.
+  - *Never more tasks at work than slots.* A finished task gave its
+    run slot back before its final status was written, while its
+    changes were being collected; for about a tenth of a second the
+    next task was already running and the list showed three tasks at
+    work on two slots. The slot is now given back after the status is
+    written.
 
 - **Eleven things one more full regression round found, fixed together** (24 December):
   - *No warning after choosing a model source that cannot run.* Switching the source in the status bar did not recheck whether tasks can run, so picking one that is not installed or has no key showed nothing until a task failed. The page now rechecks after every switch and says so at once; a source that works but takes no key gets its own wording ("the source you chose cannot run right now") instead of the missing-key text. `/setup-status` adds `needs_key`. Sources that are not ready are labelled "(not set up)" in the list.

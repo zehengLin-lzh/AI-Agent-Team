@@ -263,7 +263,7 @@ function reportsAsLists(text: string): string {
   );
 }
 
-const LONE_LABEL = /^([A-Z][A-Za-z][A-Za-z ()/-]{1,48}):[ \t]*$/gm;
+const LONE_LABEL = /^([A-Z][A-Za-z][A-Za-z ()/&-]{1,48}):[ \t]*$/gm;
 
 const FILE_BLOCK = /-{3}\s*FILE:\s*(.+?)\s*-{3}\n([\s\S]*?)(?:-{3}\s*END\s*FILE\s*-{3}|$)/g;
 
@@ -278,30 +278,137 @@ function fileAsCode(path: string, content: string): string {
   return `**\`${path}\`**\n\n${fence}\n${body}\n${fence}`;
 }
 
+// The tests a reviewer proposes: "--- TESTS: tests/test_x.py (optional) ---", the
+// code, "--- END TESTS ---". Some reviewers write a sentence there instead of code.
+const TESTS_BLOCK = /^[ \t]*-{3}\s*TESTS:\s*(.+?)\s*-{3}[ \t]*\n([\s\S]*?)(?:^[ \t]*-{3}\s*END\s*TESTS\s*-{3}[ \t]*$|$(?![\s\S]))/gm;
+const CODE_LINE = /^[ \t]*(?:def |class |import |from \S+ import |return\b|assert |raise |if .+:$|for .+:$|while .+:$|with .+:$|elif .+:$|else:$|try:$|except\b.*:$|finally:$|@\w|[\w.\[\]"']+ = \S|(?:const|let|var|function|export) |[{}()\[\]];?$|"""|#[^#]|\/\/)/m;
+
+/** Proposed tests as their file's name over the code; a sentence written there stays a sentence. */
+function testsAsCode(title: string, content: string): string {
+  const named = /^(\S+)\s*(.*)$/.exec(title.trim());
+  const name = `**\`${named ? named[1] : title}\`**${named?.[2] ? ` ${named[2]}` : ""}`;
+  const body = content.replace(/^\s*\n/, "").replace(/\s+$/, "");
+  if (!body) return "";
+  if (!CODE_LINE.test(body) && !/^(?:```|~~~)/.test(body)) return `${name}\n\n${body}`;
+  return fileAsCode(named ? named[1] : title, body).replace(/^.*$/m, name);
+}
+
+// The opening line of a file or tests block while it is still being typed:
+// until its line break arrives it is not a block yet, and would flash by as text.
+const HALF_HEADER = /(?:^|\n)[ \t]*-{3}\s*(?:FILE|TESTS)\b[^\n]*$/;
+
+const ITEM = /^([ \t]*)((?:[-*+]|\d{1,3}[.)])[ \t]+)\S/;
+// A line that already means something to Markdown, or stands for a file set aside.
+const NOT_OUTLINE = /^[ \t]*(?:[#|>\u0000]|-{3,}[ \t]*$|\*{3,}[ \t]*$|={3,}[ \t]*$)/;
+const ARROW_LINE = /^([ \t]+)(?:->|→)[ \t]+(?=\S)/;
+const widthOf = (indent: string) => indent.replace(/\t/g, "    ").length;
+
+/**
+ * A plan's steps come as indented "Step 2: ..." lines with their details
+ * indented under them. Markdown reads that as one long paragraph, so each
+ * step becomes a list item and its details the list under it. Lines inside a
+ * code fence are left alone.
+ */
+export function stepsAsList(text: string): string {
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      return fenced ? line : line.replace(/^(\s*)Step (\d+)[:：]\s*/, "$1- **Step $2:** ");
+    })
+    .join("\n");
+}
+
+/** One run of lines with no blank line or heading between them. */
+function outlineBlock(lines: string[]): string[] {
+  const all = lines.map((line) => {
+    const item = ITEM.exec(line);
+    const indent = widthOf(/^[ \t]*/.exec(line)![0]);
+    return { line, indent, item: Boolean(item), content: item ? indent + item[2].length : -1, fixed: NOT_OUTLINE.test(line) };
+  });
+  // Indented by four or more throughout is how Markdown writes a block of code.
+  if (all.length < 2 || all.every((l) => l.indent >= 4) || all.some((l) => !l.item && CODE_LINE.test(l.line))) return lines;
+  return all.map((l, i) => {
+    // A numbered list that does not start at 1 cannot begin right under a line of text.
+    if (l.item && i > 0 && l.indent < 4 && /^[ \t]*\d/.test(l.line) && !/^[ \t]*1[.)]/.test(l.line)) {
+      const before = all[i - 1];
+      if (!before.item && !before.fixed && before.indent <= l.indent) return `\n${l.line}`;
+    }
+    if (l.item || l.fixed) return l.line;
+    const arrow = ARROW_LINE.exec(l.line);
+    // "   -> Why: ..." under a numbered decision: a point of its own under that decision.
+    if (arrow) return `${arrow[1]}- ${l.line.slice(arrow[0].length)}`;
+    if (l.indent >= 2) {
+      // The second line of a list item, set under the item's text, is still that item.
+      const above = all.slice(0, i).findLast((other) => other.indent < l.indent);
+      if (above?.item && above.content === l.indent) return l.line;
+      return l.line.replace(/^([ \t]*)/, "$1- ");
+    }
+    // A plain line with a list set four or more spaces under it: Markdown
+    // would take the list for more of the same sentence.
+    const next = all[i + 1];
+    if (next?.item && next.indent >= 4 && next.indent > l.indent) return `- ${l.line.trimStart()}`;
+    return l.line;
+  });
+}
+
+/**
+ * Lines an agent set under one another by indenting them, as the lists they
+ * were meant to be. Markdown takes an indented line that follows a line of
+ * text for more of the same paragraph, and a list indented by four spaces
+ * too, so a review's "  todo.py: CLEAN" with its points under it, or a
+ * thinker's "   -> Why: ..." lines, would run into one paragraph.
+ */
+function outlineAsLists(text: string): string {
+  return outsideFences(text, (part) => {
+    const out: string[] = [];
+    let block: string[] = [];
+    const close = () => {
+      out.push(...outlineBlock(block));
+      block = [];
+    };
+    for (const line of part.split("\n")) {
+      if (!line.trim() || /^[ \t]*#{1,6}[ \t]/.test(line)) {
+        close();
+        out.push(line);
+      } else block.push(line);
+    }
+    close();
+    return out.join("\n");
+  });
+}
+
 /**
  * An agent's text as a reader wants it: without the blocks meant for the
  * next stage or for the app (handoff, questions, routing), without the
  * agent's own name repeated on top, with its bare "Label:" lines turned
- * into headings, with the fixed labels of its format in the reader's
+ * into headings, with the lines it indented under one another as lists,
+ * with the fixed labels of its format in the reader's
  * language, and with each file it wrote out shown as a named block of
  * code rather than run into the prose.
  */
 export function readableText(text: string, language: string | undefined = i18n.language): string {
   // Files are set aside first: what is inside one is content, not the agent talking.
   const files: string[] = [];
-  const prose = text.replace(FILE_BLOCK, (_block, path: string, content: string) => {
-    files.push(fileAsCode(path, content));
+  const aside = (shown: string) => {
+    if (!shown) return "\n\n";
+    files.push(shown);
     return `\n\n\u0000${files.length - 1}\u0000\n\n`;
-  });
+  };
+  const prose = text
+    .replace(HALF_HEADER, "")
+    .replace(FILE_BLOCK, (_block, path: string, content: string) => aside(fileAsCode(path, content)))
+    .replace(TESTS_BLOCK, (_block, title: string, content: string) => aside(testsAsCode(title, content)));
   const forReaders = prose
     .replace(HANDOFF, "")
     .replace(QUESTIONS, "")
     .replace(WAITING, "")
     .replace(ROUTING, "")
     .replace(NEXT_FILE, "");
-  return localLabels(namedAgents(reportsAsLists(withoutClosing(importsAsList(forReaders)
-    .replace(OWN_NAME, "")
-    .replace(LONE_LABEL, "#### $1")))), language)
+  const headed = outsideFences(importsAsList(forReaders).replace(OWN_NAME, ""), (part) => part.replace(LONE_LABEL, "#### $1"));
+  const set = reportsAsLists(withoutClosing(headed));
+  return localLabels(namedAgents(outlineAsLists(stepsAsList(set))), language)
     .replace(/\n{3,}/g, "\n\n")
     .replace(/\u0000(\d+)\u0000/g, (_mark, index: string) => files[Number(index)])
     .trim();

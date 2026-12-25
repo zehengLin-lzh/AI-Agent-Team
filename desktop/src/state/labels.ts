@@ -27,6 +27,7 @@ const HEADINGS_ZH: Record<string, string> = {
   "execution plan": "执行计划",
   "execution review": "运行检查",
   "execution risks": "执行风险",
+  "risks & mitigations": "风险与应对",
   "feasibility check": "可行性",
   "feasibility issues": "可行性问题",
   "file tree": "文件结构",
@@ -83,7 +84,7 @@ const MARK_DETAILS_ZH: Record<string, string> = { "append only": "只在末尾�
 
 // A line that is nothing but a label: "#### Code review", "**Tests**", "Unknowns:",
 // "Self-verification:", "Findings (each with its evidence):".
-const HEADING_LINE = /^([ \t]*(?:#{1,6}[ \t]+|\*\*)?)([A-Za-z][A-Za-z -]{2,34}?(?: \([a-z ,]+\))?)((?:\*\*)?[ \t]*[:：]?[ \t]*(?:\*\*)?[ \t]*)$/gm;
+const HEADING_LINE = /^([ \t]*(?:#{1,6}[ \t]+|\*\*)?)([A-Za-z][A-Za-z &-]{2,34}?(?: \([a-z ,]+\))?)((?:\*\*)?[ \t]*[:：]?[ \t]*(?:\*\*)?[ \t]*)$/gm;
 // A verdict stands right after a colon and ends the line or is followed by a remark.
 const VERDICT = new RegExp(
   `([:：][ \\t]*(?:\\*\\*)?[ \\t]*)(${VERDICTS_ZH.map(([word]) => word).join("|")})(?=(?:\\*\\*)?[ \\t]*(?:$|--|—|-[ \\t]|[.。,，;；(（]))`,
@@ -102,10 +103,13 @@ const NOTHING = /^([ \t]*(?:[-*][ \t]+)?)none found(?=[ \t]*(?:$|[.。,，;；:�
 // "Context used: none", "Strength of argument: MODERATE". Written as the prompts
 // write them, capital first: "mode: x" in an agent's own prose is left alone.
 const LINE_LABELS_ZH: Record<string, string> = {
+  "Alternative rejected": "没有采用的做法",
   "Best practices notes": "最佳实践说明",
   "Confirmed approach": "确定的做法",
   "Context used": "用到的上下文",
   "Dependencies": "依赖关系",
+  "Done": "完成标准",
+  "Handoff": "交接",
   "Kind of work": "工作类型",
   "Mode": "模式",
   "Quality": "质量",
@@ -114,6 +118,8 @@ const LINE_LABELS_ZH: Record<string, string> = {
   "Summary": "总结",
   "Understanding": "理解",
   "Unknowns": "还不清楚的地方",
+  "Verification": "验证",
+  "Why": "原因",
 };
 const LINE_LABEL = new RegExp(
   `^([ \\t]*(?:[-*][ \\t]+)?(?:\\*\\*)?)(${Object.keys(LINE_LABELS_ZH).join("|")})((?:\\*\\*)?[ \\t]*[:：](?:\\*\\*)?[ \\t]*)(?=\\S)`,
@@ -122,6 +128,9 @@ const LINE_LABEL = new RegExp(
 const NO_VALUE = /^none(?=[ \t]*(?:$|[.。,，;；(（]))/i;
 const STRENGTHS_ZH: Record<string, string> = { STRONG: "强", MODERATE: "中等", WEAK: "弱" };
 const STRENGTH = /^(STRONG|MODERATE|WEAK)\b/;
+// How heavy a risk is, at the head of its line: "[HIGH] ...", "- [MED] ...".
+const RISK = /^([ \t]*(?:[-*][ \t]+)?)\[(HIGH|MED|MEDIUM|LOW)\](?=[ \t])/gm;
+const RISKS_ZH: Record<string, string> = { HIGH: "高", MED: "中", MEDIUM: "中", LOW: "低" };
 // A line of the import map: "todo.py imports: (none, pure standard library)",
 // "tests/test_todo.py imports: todo (todo.add, todo.clear)".
 const IMPORTS = /^([ \t]*(?:[-*][ \t]+)?`?[\w./-]+\.[A-Za-z0-9]{1,8}`?) imports[ \t]*[:：][ \t]*(?:\(none(?:,[ \t]*([^()\n]{1,60}))?\)|none(?=[ \t]*$))?/gm;
@@ -160,6 +169,7 @@ export function localLabels(text: string, language: string | undefined): string 
       .replace(MARKED, (_m, before: string, word: string) => `${before}${MARKED_ZH[word.toLowerCase()]}`)
       .replace(MISSING, "$1缺少")
       .replace(NOTHING, (_m, before: string) => `${before}没有发现`)
+      .replace(RISK, (_m, before: string, level: string) => `${before}[${RISKS_ZH[level]}]`)
       .replace(IMPORTS, (found: string, file: string, detail?: string) => {
         if (!/\bnone\b/.test(found.slice(file.length))) return `${file} 导入：`;
         const said = detail?.trim();
