@@ -181,6 +181,9 @@ def _python_rules(base: Path, manifest: str, files: set[str]) -> list[Rule]:
     return rules
 
 
+_NODE_LOCKS = (("pnpm", "pnpm-lock.yaml"), ("yarn", "yarn.lock"), ("npm", "package-lock.json"))
+
+
 def _node_rules(base: Path, manifest: str, files: set[str]) -> list[Rule]:
     try:
         data = json.loads((base / manifest).read_text(encoding="utf-8"))
@@ -190,11 +193,17 @@ def _node_rules(base: Path, manifest: str, files: set[str]) -> list[Rule]:
     if not isinstance(scripts, dict):
         return []
     folder = _folder(manifest)
-    prefix = f"{folder}/" if folder else ""
-    if f"{prefix}pnpm-lock.yaml" in files:
+    # The lock file says which package manager: the package's own, or in a
+    # workspace the one in a folder above it, where the only lock file is.
+    above = [folder] if folder else [""]
+    while above[-1]:
+        above.append(above[-1].rpartition("/")[0])
+    manager = next((name for parent in above for name, lock in _NODE_LOCKS
+                    if f"{parent}/{lock}".lstrip("/") in files), "npm")
+    if manager == "pnpm":
         run = f"pnpm --dir {folder} " if folder else "pnpm "
         test_command, script = f"{run}test", lambda name: f"{run}run {name}"
-    elif f"{prefix}yarn.lock" in files:
+    elif manager == "yarn":
         run = f"yarn --cwd {folder} " if folder else "yarn "
         test_command, script = f"{run}test", lambda name: f"{run}{name}"
     else:

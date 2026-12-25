@@ -48,6 +48,10 @@ WORDS = {
         "nothing": "the model returned nothing", "no_flowchart": "the model did not return a flowchart",
         "mentions": "{title} mentions {path}, which is not in the repository.",
         "no_rules": "Rules could not be suggested: {why}",
+        "rules_unreadable": "the model's answer was not a list of rules",
+        "no_files": "The project has no files to read.",
+        "evidence_one": "1 evidence file exists", "evidence_many": "{n} evidence files exist",
+        "scope_one": "; the scope matches 1 file", "scope_many": "; the scope matches {n} files",
         "overview": "Overview", "setup": "Setup and run", "development": "Development and testing",
         "modules": "Modules", "dataflow": "Data flow",
         "architecture": "High-level architecture", "components": "Component dependencies",
@@ -59,6 +63,10 @@ WORDS = {
         "nothing": "模型没有返回内容", "no_flowchart": "模型返回的不是流程图",
         "mentions": "「{title}」提到了 {path}，但仓库里没有这个文件。",
         "no_rules": "没能给出建议规则：{why}",
+        "rules_unreadable": "模型返回的不是规则列表",
+        "no_files": "这个项目没有可读的文件。",
+        "evidence_one": "1 个证据文件存在", "evidence_many": "{n} 个证据文件存在",
+        "scope_one": "；适用范围匹配 1 个文件", "scope_many": "；适用范围匹配 {n} 个文件",
         "overview": "概览", "setup": "安装与运行", "development": "开发与测试",
         "modules": "模块", "dataflow": "数据流",
         "architecture": "整体架构", "components": "组件依赖",
@@ -171,6 +179,12 @@ def _strip_fence(text: str) -> str:
     return (fenced.group(1) if fenced else (text or "")).strip()
 
 
+# `click a "…"`, `click a call …`, `click a href …`.
+_MERMAID_ACTION = re.compile(r"^\s*click\s", re.IGNORECASE)
+# `a[run (fast)]`: a plain label holding a bracket. Not `a[(db)]`, `a[[sub]]` or `a[/in/]`, which are shapes.
+_BARE_LABEL = re.compile(r"\[(?![\[(/\\\"])([^\[\]\"\n]*[(){}][^\[\]\"\n]*)\]")
+
+
 def clean_mermaid(text: str) -> str | None:
     """The diagram's source if it is a flowchart a renderer can draw, else None."""
     source = _strip_fence(text)
@@ -181,6 +195,17 @@ def clean_mermaid(text: str) -> str | None:
         return None
     body = "\n".join(lines)
     if not ("-->" in body or "---" in body or "-.->" in body or "==>" in body):
+        return None
+    kept = []
+    for line in lines:
+        if _MERMAID_ACTION.match(line):
+            continue                     # a link or a script on a node: nothing a document needs
+        if line.count('"') % 2:
+            return None                  # a label that never closes
+        # A plain label with brackets inside it stops the renderer: quote it.
+        kept.append(_BARE_LABEL.sub(lambda m: f'["{m.group(1).strip()}"]', line))
+    body = "\n".join(kept)
+    if len(kept) < 3:
         return None
     for opener, closer in ("[]", "()", "{}"):
         if body.count(opener) != body.count(closer):
@@ -204,20 +229,20 @@ def missing_files(markdown: str, files: set[str]) -> list[str]:
     return missing
 
 
-def parse_rules(text: str) -> list[dict]:
-    """The model's rule suggestions, as dictionaries. [] when it wrote no usable JSON."""
+def parse_rules(text: str) -> list[dict] | None:
+    """The model's rule suggestions, as dictionaries. None when it wrote no usable JSON."""
     source = _strip_fence(text)
     found = _JSON_ARRAY.search(source)
     if not found:
-        return []
+        return None
     try:
         data = json.loads(found.group(0))
     except ValueError:
-        return []
-    return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+        return None
+    return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else None
 
 
-def check_rule(raw: dict, files: list[str]) -> SuggestedRule | None:
+def check_rule(raw: dict, files: list[str], language: str = "en") -> SuggestedRule | None:
     """Keep a suggestion only if what it points at exists; None drops it."""
     text = " ".join(str(raw.get("text", "")).split())
     if not 12 <= len(text) <= 240:
@@ -239,9 +264,10 @@ def check_rule(raw: dict, files: list[str]) -> SuggestedRule | None:
     if strings(raw.get("paths")) and not paths:
         return None                      # scoped to files that do not exist
     stages = [s for s in strings(raw.get("stages")) if s in RULE_STAGES]
-    check = f"{len(evidence)} evidence file{'s' if len(evidence) != 1 else ''} exist"
+    words = WORDS.get(language, WORDS["en"])
+    check = words["evidence_one" if len(evidence) == 1 else "evidence_many"].format(n=len(evidence))
     if paths:
-        check += f"; the scope matches {matched} file{'s' if matched != 1 else ''}"
+        check += words["scope_one" if matched == 1 else "scope_many"].format(n=matched)
     return SuggestedRule(
         text=text, detail=" ".join(str(raw.get("detail", "")).split())[:600],
         paths=paths, stages=stages, evidence=evidence[:6], check=check,
@@ -267,7 +293,7 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
     advance(words["reading"])
     files = await asyncio.to_thread(list_files, base)
     if not files:
-        raise AnalysisError("The project has no files to read.")
+        raise AnalysisError(words["no_files"])
     file_set = set(files)
     sources: set[str] = set()
 
@@ -351,8 +377,11 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
             f"Project brief:\n{result.brief}\n\nRules the project already has (do not repeat them):\n{already}",
         )
         seen = {text.casefold() for text in (known_rules or [])}
-        for item in parse_rules(raw):
-            rule = check_rule(item, files)
+        suggested = parse_rules(raw)
+        if suggested is None:
+            raise ValueError(words["rules_unreadable"])
+        for item in suggested:
+            rule = check_rule(item, files, language)
             if rule and rule.text.casefold() not in seen:
                 seen.add(rule.text.casefold())
                 result.rules.append(rule)

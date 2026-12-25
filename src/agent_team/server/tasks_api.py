@@ -70,6 +70,10 @@ _http = [Depends(require_token)]
 @router.post("", status_code=201, dependencies=_http)
 async def create_task(body: CreateTaskRequest,
                       manager: TaskManager = Depends(get_manager)):
+    # A NUL in a path, or half of a surrogate pair, cannot be stored or handed to git.
+    if any("\x00" in text or any(0xD800 <= ord(c) <= 0xDFFF for c in text)
+           for text in (body.prompt or "", body.execution_path or "")):
+        raise HTTPException(status_code=422, detail="That text has characters that cannot be stored.")
     try:
         prompt = validate_plan_input(body.prompt)
     except ValidationError as exc:

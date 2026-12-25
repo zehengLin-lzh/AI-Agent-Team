@@ -88,6 +88,12 @@ class Rule:
     # Stable name of an extracted rule, so reading the project again
     # updates the rule it found before rather than adding another.
     key: str | None = None
+    # The user reworded a rule that was read from the project's files: reading
+    # the files again leaves their wording alone.
+    edited: bool = False
+    # The read-only row standing for the file the app itself exported. A copy
+    # of rules already in the list, so it is neither counted nor handed to agents.
+    exported: bool = False
 
     @property
     def editable(self) -> bool:
@@ -96,6 +102,7 @@ class Rule:
     def to_dict(self) -> dict:
         d = asdict(self)
         d.pop("key")
+        d.pop("edited")
         d["origin"] = self.origin.value
         d["status"] = self.status.value
         d["editable"] = self.editable
@@ -188,9 +195,25 @@ class ProjectNotFoundError(KeyError):
     """No project, rule, artifact or discussion with that id."""
 
 
-class ProjectInputError(ValueError):
+class _Worded:
+    """An error whose sentence can be said in the user's language.
+
+    Made from the English sentence and what goes in its {places}; str() is
+    the English, worded() the sentence in the language of the request.
+    """
+
+    def __init__(self, message: str = "", **params):
+        self.template, self.params = message, params
+        super().__init__(message.format(**params) if params else message)
+
+    def worded(self, language: str | None = None) -> str:
+        from agent_team.projects.messages import say
+        return say(self.template, language, **self.params)
+
+
+class ProjectInputError(_Worded, ValueError):
     """The request names something that cannot be used, such as a folder that is not there."""
 
 
-class ProjectConflictError(RuntimeError):
+class ProjectConflictError(_Worded, RuntimeError):
     """The request conflicts with what the project is doing right now."""

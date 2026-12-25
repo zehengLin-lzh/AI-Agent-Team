@@ -91,7 +91,6 @@ TEXT = {
         "plan_steps": ["`discount.py`: the codes, validation and `apply`", "`checkout.py`: take an optional `code`", "Tests for a valid, an unknown and an expired code"],
         "plan_convention": "An expired or unknown code never fails the order",
         "team": "**Soren:** a percentage with an expiry date covers every case the shop has today.\n\n**Vera:** the risk is rounding twice; keep it in one place.\n\n**Recommendation:** percentage codes, validated in a new `discount.py`, rounded once in `checkout`.",
-        "team_note": "{name} is thinking…",
         "chat": "This is the demo, so the answer is a prepared one. With a model connected, Atlas answers your question here directly. A chat belongs to no project: nothing is read and nothing is changed.",
     },
     "zh": {
@@ -132,7 +131,6 @@ TEXT = {
         "plan_steps": ["`discount.py`：折扣码、校验和 `apply`", "`checkout.py`：接收可选的 `code`", "测试：有效的码、不存在的码、过期的码"],
         "plan_convention": "过期或不存在的折扣码不能让订单失败",
         "team": "**Soren：** 带过期日期的百分比折扣能覆盖商店现在的所有情况。\n\n**Vera：** 风险在于舍入两次，要只在一个地方做。\n\n**建议：** 用百分比折扣码，在新的 `discount.py` 里校验，在 `checkout` 里只舍入一次。",
-        "team_note": "{name}正在思考…",
         "chat": "这是演示模式，所以这里的回答是预置的。接上模型后，Atlas 会在这里直接回答你的问题。聊天不属于任何项目：不读任何文件，也不改任何东西。",
     },
 }
@@ -344,7 +342,7 @@ def build_project_model(text: dict, speed: float):
 
     async def team_round(request: str, folder: str, on_status) -> str:
         for agent in ("THINK_SOREN", "PLAN_ATLAS", "REV_QUINN"):
-            on_status(text["team_note"].format(name=AGENTS[agent][0]))
+            on_status(AGENTS[agent][0])       # who is working; the interface words it
             await asyncio.sleep(0.8 * speed)
         return text["team"]
 

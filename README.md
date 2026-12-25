@@ -464,7 +464,7 @@ A folder you work in is a project. A task started anywhere inside a git reposito
 | A discussion, when you state a standing rule in it | suggested | "Every new string goes through `t()`" |
 | You | active | anything |
 
-A suggested rule does nothing until you accept it. Active rules are added to the instructions of the planner, executor and reviewer; a rule with `paths` is given only when the work touches matching files. Rules use at most about 1,200 tokens (400 with a local model), taken out of the allowance for project files rather than added to it. Each task reports which rules it carried in a `project_context` event. Export writes the active rules to `.claude/rules/agent-team.md` in your folder, uncommitted, for you to review.
+Rules read from configuration files are read again whenever the rules are listed and before each task, so they follow the files; a rule you reworded keeps your wording. A suggested rule does nothing until you accept it; removing one marks it ignored, so the next analysis does not suggest it again. Active rules are added to the instructions of the planner, executor and reviewer; a rule with `paths` is given only when the work touches matching files. Rules use at most about 1,200 tokens (400 with a local model), taken out of the allowance for project files rather than added to it. Each task reports which rules it carried in a `project_context` event. Export writes the active rules to `.claude/rules/agent-team.md` in your folder, uncommitted, for you to review.
 
 **Documents** are written on request (`POST /projects/{id}/analysis`, or "Understand this project" when importing): a brief, an overview, setup, development, modules, data flow and two Mermaid diagrams, plus suggested rules. They are written from the committed files (`HEAD`), not from what you are in the middle of editing, by the model you have configured. About ten model calls. What the model writes is checked against the files: a document naming a file that does not exist gets a warning, a diagram that is not a flowchart is dropped, and a suggested rule must point at files that exist. Documents are marked stale when `HEAD` moves on; refreshing is always a button, never automatic.
 
@@ -481,8 +481,8 @@ A suggested rule does nothing until you accept it. Active rules are added to the
 | DELETE | `/projects/{id}` | Forget a project. Files on disk are untouched |
 | POST | `/projects/{id}/analysis` | Write or refresh the documents |
 | GET | `/projects/{id}/docs` | Sections, diagrams, warnings |
-| GET, POST | `/projects/{id}/rules` | List, add |
-| PATCH, DELETE | `/projects/{id}/rules/{rule}` | `{status: active\|off\|ignored, text, paths}` |
+| GET, POST | `/projects/{id}/rules` | List (reads the configuration files again first), add |
+| PATCH, DELETE | `/projects/{id}/rules/{rule}` | `{status: active\|off\|ignored\|proposed, text, paths}`; deleting a suggestion marks it ignored |
 | POST | `/projects/{id}/rules/accept-all`, `/rules/export` | Accept every suggestion; write the rule file |
 | GET | `/projects/{id}/artifacts`, `/artifacts/{id}` | What tasks produced |
 | POST | `/projects/{id}/discussions` | Start a discussion: `{content}` |
@@ -490,6 +490,8 @@ A suggested rule does nothing until you accept it. Active rules are added to the
 | GET | `/discussions`, `/discussions/{id}` | Discussions and chats (a chat has `project_id: null`; poll while `pending`) |
 | POST | `/discussions/{id}/messages` | `{content}`, or `{team: true}` for a round by the whole team |
 | POST | `/discussions/{id}/implement` | Start the coding task; returns `{task, discussion}`. A chat names where: `{project_id}` |
+
+Error details and the documents are written in the language of the request's `Accept-Language` (`zh` or English).
 
 The analysis is a small in-repo implementation behind one function (`projects/analysis.py: analyse`), so a dedicated analyser can replace it without touching the rest.
 

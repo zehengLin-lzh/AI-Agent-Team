@@ -20,6 +20,7 @@ from agent_team.files.snapshot import build_project_snapshot
 from agent_team.projects import discussions as talk
 from agent_team.projects.analysis import TOTAL_STEPS, WORDS, AnalysisResult, analyse_commit
 from agent_team.projects.context import LOCAL_PROVIDERS, ProjectContext
+from agent_team.projects.messages import say
 from agent_team.projects.rules import extract_rules, list_files, overview, read_rule_files
 from agent_team.projects.store import ProjectStore, new_id, now
 from agent_team.projects.types import (
@@ -37,6 +38,12 @@ CLONE_TIMEOUT_S = 900
 EXPORT_FILE = ".claude/rules/agent-team.md"
 EXPORTED_RULE = "repo:" + EXPORT_FILE
 # What `git clone` may be given: a web, ssh or git address, or a folder on this machine.
+# How long what was read from a project's files is trusted before reading them again.
+REFRESH_EVERY_S = 2.0
+# Suggestions: the only rules that can wait to be accepted.
+_SUGGESTED = (RuleOrigin.CARMA, RuleOrigin.DISCUSSION)
+# "https://name:secret@host/…": what stands between the scheme and the host of an http(s) address.
+_USERINFO = re.compile(r"(\bhttps?://)[^/@\s]+@")
 _GIT_URL = re.compile(r"^(?:https?://|ssh://|git://|file://|[\w.-]+@[\w.-]+:)\S+$")
 _READ_SHOWN = 6            # files named on a reply as "read"
 
@@ -69,6 +76,7 @@ class ProjectService:
         self._replies: dict[str, asyncio.Task] = {}     # discussion id -> the reply being written
         # One analysis at a time: each is a dozen model calls.
         self._analysis_turn = asyncio.Lock()
+        self._read_at: dict[str, float] = {}            # project id -> when its files were last read
 
     # ── projects ────────────────────────────────────────────────────────
 
@@ -130,7 +138,10 @@ class ProjectService:
         for rule in found:
             keys.add(rule.key)
             known = self.store.rule_with_key(project.id, rule.key)
-            if known:
+            if known and known.edited:
+                # The user reworded it: their words stay, what it rests on is kept current.
+                self.store.update_rule(known.id, evidence=rule.evidence, check=rule.check)
+            elif known:
                 self.store.update_rule(known.id, text=rule.text, detail=rule.detail, paths=rule.paths,
                                        stages=rule.stages, evidence=rule.evidence, check=rule.check)
             else:
@@ -139,6 +150,32 @@ class ProjectService:
         for rule in self.store.list_rules(project.id):
             if rule.origin is RuleOrigin.EXTRACTED and rule.key not in keys:
                 self.store.delete_rule(rule.id)
+
+    async def refresh(self, project_id: str, *, wait_s: float | None = None) -> Project:
+        """Read the project's own files again, so what was read from them follows them.
+
+        Cheap (no model, well under a second), so it runs whenever the rules
+        are about to be shown or handed to a task, though not more often than
+        every `wait_s` seconds. A folder that has since become a git
+        repository is noticed here too.
+        """
+        project = self.get(project_id)
+        loop = asyncio.get_running_loop()
+        if loop.time() - self._read_at.get(project_id, -1e9) < (REFRESH_EVERY_S if wait_s is None else wait_s):
+            return project
+        self._read_at[project_id] = loop.time()
+        info = await asyncio.to_thread(wt.inspect, project.root)
+        if not info.exists:
+            return project                       # the folder is gone: keep what was known
+        scanned = await asyncio.to_thread(self.scan, project.root)
+        project = self.store.get_project(project_id)
+        if project is None:
+            raise ProjectNotFoundError(project_id)
+        is_repo = bool(info.is_repo and info.root and _normalize(info.root) == project.root)
+        if is_repo != project.is_repo:
+            self.store.update_project(project_id, is_repo=is_repo)
+        self.read_configuration(project, scanned)
+        return self.get(project_id)
 
     @staticmethod
     def head_of(project: Project) -> str | None:
@@ -177,9 +214,9 @@ class ProjectService:
         if folder is None:
             raise ProjectInputError("Choose a folder.")
         if not folder.exists():
-            raise ProjectInputError(f"Folder not found: {folder}")
+            raise ProjectInputError("Folder not found: {path}", path=folder)
         if not folder.is_dir():
-            raise ProjectInputError(f"Not a folder: {folder}")
+            raise ProjectInputError("Not a folder: {path}", path=folder)
         # Git and the files are read off the event loop; the store is only touched on it.
         info = await asyncio.to_thread(wt.inspect, str(folder))
         root = info.root if info.is_repo and info.root else _normalize(str(folder))
@@ -188,12 +225,16 @@ class ProjectService:
         if created:
             scanned = await asyncio.to_thread(self.scan, root)
             project = self.store.project_at(root)            # someone else may have added it meanwhile
-            if project is None:
+            created = project is None
+            if created:
                 project = Project(id=new_id(), name=Path(root).name or root, root=root,
                                   is_repo=info.is_repo, created_at=now())
                 self.store.add_project(project)
                 self.read_configuration(project, scanned)
                 project = self.get(project.id)
+        if not created:
+            # Adding a folder again reads it again: its files may have changed since.
+            project = await self.refresh(project.id, wait_s=0)
         if analyze and project.analysis.status not in ANALYSIS_ACTIVE and (created or not project.docs_version):
             self.start_analysis(project.id, language)
         return self.get(project.id), created
@@ -209,12 +250,13 @@ class ProjectService:
             raise ProjectInputError("Choose where to clone it.")
         target = Path(dest).expanduser()
         if target.exists() and (not target.is_dir() or any(target.iterdir())):
-            raise ProjectInputError(f"{target} already exists and is not empty.")
+            raise ProjectInputError("{path} already exists and is not empty.", path=target)
         if not target.parent.is_dir():
-            raise ProjectInputError(f"Folder not found: {target.parent}")
+            raise ProjectInputError("Folder not found: {path}", path=target.parent)
         await asyncio.to_thread(self._clone, url, target)
         project, created = await self.add_local(str(target), analyze=analyze, language=language)
-        self.store.update_project(project.id, source="git", git_url=url)
+        # The address is kept to show where the project came from, never with a password or token in it.
+        self.store.update_project(project.id, source="git", git_url=_without_secret(url))
         return self.get(project.id), created
 
     @staticmethod
@@ -229,14 +271,15 @@ class ProjectService:
         except subprocess.TimeoutExpired:
             result = None
         except OSError as exc:
-            raise ProjectInputError(f"Could not run git: {exc}") from exc
+            raise ProjectInputError("Could not run git: {reason}", reason=exc) from exc
         if result is None or result.returncode != 0:
             if made:
                 shutil.rmtree(target, ignore_errors=True)   # only what the failed clone itself made
             if result is None:
                 raise ProjectInputError("The clone took too long and was stopped.")
             lines = [ln for ln in (result.stderr or result.stdout).splitlines() if ln.strip()]
-            raise ProjectInputError("git clone failed: " + (" ".join(lines[-2:]) or "unknown error"))
+            raise ProjectInputError("git clone failed: {reason}",
+                                    reason=_without_secret(" ".join(lines[-2:])) or "unknown error")
 
     def delete(self, project_id: str) -> None:
         self.get(project_id)
@@ -256,8 +299,9 @@ class ProjectService:
         for rule in from_files:
             rule.project_id = project.id
             if rule.id == EXPORTED_RULE:
-                rule.check = ("Exported from the rules below, for other tools. "
-                              "Agents here are given the rules themselves, not this copy.")
+                rule.exported = True
+                rule.check = say("Exported from the rules below, for other tools. "
+                                 "Agents here are given the rules themselves, not this copy.")
         return from_files + self.store.list_rules(project.id)
 
     def _stored_rule(self, project_id: str, rule_id: str) -> Rule:
@@ -275,9 +319,13 @@ class ProjectService:
         text = " ".join((text or "").split())
         if not text:
             raise ProjectInputError("A rule needs some text.")
+        paths = _clean_paths(paths)
+        if any(r.text.casefold() == text.casefold() and r.paths == paths and r.status is not RuleStatus.IGNORED
+               for r in self.store.list_rules(project_id)):
+            raise ProjectConflictError("That is already one of this project's rules.")
         return self.store.add_rule(Rule(
             id="", project_id=project_id, origin=RuleOrigin.USER, status=RuleStatus.ACTIVE, text=text,
-            detail=(detail or "").strip(), paths=_clean_paths(paths),
+            detail=(detail or "").strip(), paths=paths,
         ))
 
     def update_rule(self, project_id: str, rule_id: str, *, status: str | None = None,
@@ -289,7 +337,9 @@ class ProjectService:
             try:
                 fields["status"] = RuleStatus(status)
             except ValueError:
-                raise ProjectInputError(f"Unknown rule status: {status}") from None
+                raise ProjectInputError("Unknown rule status: {status}", status=status) from None
+            if fields["status"] is RuleStatus.PROPOSED and rule.origin not in _SUGGESTED:
+                raise ProjectInputError("Only a suggestion can wait to be accepted.")
         if text is not None:
             text = " ".join(text.split())
             if not text:
@@ -299,6 +349,10 @@ class ProjectService:
             fields["paths"] = _clean_paths(paths)
         if detail is not None:
             fields["detail"] = detail.strip()
+        if rule.origin is RuleOrigin.EXTRACTED and any(
+            name in fields and fields[name] != getattr(rule, name) for name in ("text", "paths", "detail")
+        ):
+            fields["edited"] = True          # their wording now: reading the files again leaves it
         if fields:
             self.store.update_rule(rule.id, **fields)
         return self.store.get_rule(rule.id)
@@ -308,6 +362,11 @@ class ProjectService:
         if rule.origin is RuleOrigin.EXTRACTED:
             # It would come straight back the next time the project is read.
             raise ProjectInputError("This rule is read from the project's files. Switch it off instead.")
+        if rule.origin in _SUGGESTED:
+            # Removed outright it would be suggested again by the next reading:
+            # kept as ignored, it stays away, and can be brought back.
+            self.store.update_rule(rule.id, status=RuleStatus.IGNORED)
+            return
         self.store.delete_rule(rule.id)
 
     def accept_all(self, project_id: str, discussion_id: str | None = None) -> list[Rule]:
@@ -324,6 +383,9 @@ class ProjectService:
         and commit. Rule files the repository already has are not repeated.
         """
         project = self.get(project_id)
+        if not Path(project.root).is_dir():
+            # Writing would make the folder anew, holding nothing but this file.
+            raise ProjectInputError("Folder not found: {path}", path=project.root)
         rules = [r for r in self.store.list_rules(project_id) if r.status is RuleStatus.ACTIVE]
         if not rules:
             raise ProjectConflictError("There are no active rules to export.")
@@ -387,7 +449,7 @@ class ProjectService:
                                 message=WORDS.get(language, WORDS["en"])["reading"])
         info = await asyncio.to_thread(wt.inspect, project.root)
         if not info.exists:
-            raise RuntimeError(f"Folder not found: {project.root}")
+            raise RuntimeError(say("Folder not found: {path}", language, path=project.root))
         self.read_configuration(project, await asyncio.to_thread(self.scan, project.root))
         known = [r.text for r in self.store.list_rules(project_id) if r.status is not RuleStatus.PROPOSED]
 
@@ -595,6 +657,9 @@ class ProjectService:
                 for r in self.rules(project.id) if r.status is RuleStatus.ACTIVE and r.id != EXPORTED_RULE
             ]
             system = talk.SYSTEM
+            if not Path(project.root).is_dir():
+                system += ("\n\nNOTE: this project's folder could not be read just now, so you were shown "
+                           "none of its files. Say so when an answer depends on them.")
             about = talk.material(
                 rules=rules, brief=self.store.get_docs(project.id).brief, files_text=snapshot.text,
                 plan=discussion.plan, conventions=discussion.conventions,
@@ -646,6 +711,13 @@ class ProjectService:
         project_id = discussion.project_id or project_id
         if not project_id:
             raise ProjectConflictError("This chat belongs to no project, so there is nowhere to keep its plan.")
+        self.get(project_id)
+        # Saving the same plan again keeps the one copy.
+        kept = self.store.plan_of_discussion(project_id, discussion.id, discussion.plan["markdown"])
+        if kept:
+            if task_id and not kept.task_id:
+                self.store.set_artifact_task(kept.id, task_id)
+            return self.store.get_artifact(kept.id)
         return self.store.add_artifact(ArtifactRecord(
             id="", project_id=project_id, task_id=task_id, discussion_id=discussion.id,
             kind="plan", title=discussion.plan["title"], content=discussion.plan["markdown"],
@@ -668,6 +740,9 @@ class ProjectService:
         if not (discussion.project_id or project_id):
             raise ProjectInputError("Choose the project to build this in.")
         project = self.get(discussion.project_id or project_id)
+        if discussion.task_id and any(t.id == discussion.task_id for t in self.tasks.store.list_active_tasks()):
+            # One click too many, or two windows: the plan is already being built.
+            raise ProjectConflictError("The task this plan started is still running.")
         asks = [m.content for m in discussion.messages if m.role == "user"][-6:]
         # The title, then what the user said, quoted: the user reads this as the task's request.
         prompt = discussion.plan["title"] + "\n\n" + "\n".join(
@@ -678,7 +753,15 @@ class ProjectService:
             prior_plan=discussion.plan["markdown"], discussion_id=discussion.id,
         )
         self.save_plan(discussion.id, task_id=task.id, project_id=project.id)
-        known = {r.text.casefold() for r in self.store.list_rules(project.id)}
+        # Already a rule, or already suggested; or a suggestion from this very
+        # discussion that the user dismissed. A rule switched off elsewhere does
+        # not silence what was agreed here.
+        known = {
+            r.text.casefold() for r in self.store.list_rules(project.id)
+            if r.status in (RuleStatus.ACTIVE, RuleStatus.PROPOSED) or r.discussion_id == discussion.id
+        }
+        agreed_in = ("Agreed in the discussion “{title}”" if discussion.project_id
+                     else "Agreed in the chat “{title}”")
         for convention in discussion.conventions:
             text = " ".join(convention.split())
             if text and text.casefold() not in known:
@@ -686,7 +769,7 @@ class ProjectService:
                 self.store.add_rule(Rule(
                     id="", project_id=project.id, origin=RuleOrigin.DISCUSSION,
                     status=RuleStatus.PROPOSED, text=text, discussion_id=discussion.id,
-                    check=f"Agreed in the discussion “{discussion.title}”",
+                    check=say(agreed_in, title=discussion.title),
                 ))
         self.store.update_discussion(discussion.id, task_id=task.id)
         return task, self.discussion(discussion.id)
@@ -721,6 +804,11 @@ class ProjectService:
             job.cancel()
         if running:
             await asyncio.wait(running)
+
+
+def _without_secret(text: str) -> str:
+    """A git address, or git's own words about one, with any name, password or token taken out."""
+    return _USERINFO.sub(lambda m: m.group(1), text or "")
 
 
 def _clean_paths(paths: list[str] | None) -> list[str]:

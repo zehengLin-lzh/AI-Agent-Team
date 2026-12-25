@@ -165,7 +165,7 @@ class ProjectContext:
             scope = f" (for {', '.join(rule.paths)})" if rule.paths else ""
             line = f"- {rule.text}{scope}"
             if spent + len(line) > budget:
-                break
+                continue                 # too long to fit; the shorter ones after it still may
             lines.append(line)
             spent += len(line) + 1
             given.append(rule)

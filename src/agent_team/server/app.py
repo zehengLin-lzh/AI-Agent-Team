@@ -99,6 +99,12 @@ _projects: ProjectService | None = None
 
 async def _run_task_pipeline(emitter: TaskEmitter, task: Task) -> None:
     projects = _projects
+    if projects and task.project_id:
+        try:
+            # The project's own files may have changed since its rules were read.
+            await projects.refresh(task.project_id)
+        except Exception:
+            pass          # a task must run even if its project cannot be read again
     team = await build_team(
         emitter,
         execution_path=task.execution_path,
@@ -130,7 +136,7 @@ async def _team_round(request: str, folder: str | None, on_status) -> str:
 
     def follow(event_type: str, data: dict) -> None:
         if event_type == "agent_start" and data.get("agent"):
-            on_status(f"{data.get('display_name') or data['agent']} is thinking…")
+            on_status(data.get("display_name") or data["agent"])   # who is working; the client words it
         elif event_type == "error":
             answer["error"] = str(data.get("content") or data.get("message") or "error")
 

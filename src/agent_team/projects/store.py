@@ -104,7 +104,10 @@ CREATE INDEX IF NOT EXISTS discussion_messages_of ON discussion_messages (discus
 
 _PROJECT_FIELDS = {"name", "is_repo", "source", "git_url", "languages", "files", "docs_version"}
 _ANALYSIS_FIELDS = {"status", "step", "total", "message", "commit", "finished_at", "error"}
-_RULE_FIELDS = {"status", "text", "detail", "paths", "stages", "evidence", "check", "discussion_id"}
+_RULE_FIELDS = {"status", "text", "detail", "paths", "stages", "evidence", "check", "discussion_id",
+                "edited"}
+# Columns added after the first release: (table, column, declaration).
+_ADDED_COLUMNS = (("rules", "edited", "INTEGER NOT NULL DEFAULT 0"),)
 _DISCUSSION_FIELDS = {"title", "pending", "pending_note", "error", "task_id", "plan", "conventions"}
 
 
@@ -128,6 +131,9 @@ class ProjectStore:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(_SCHEMA)
+        for table, column, declaration in _ADDED_COLUMNS:
+            if column not in {row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})")}:
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
         self.conn.commit()
 
     def close(self) -> None:
@@ -217,6 +223,8 @@ class ProjectStore:
         return {
             "rules_active": count("SELECT COUNT(*) FROM rules WHERE project_id = ? AND status = 'active'"),
             "rules_proposed": count("SELECT COUNT(*) FROM rules WHERE project_id = ? AND status = 'proposed'"),
+            "rules_extracted": count("SELECT COUNT(*) FROM rules WHERE project_id = ? AND status = 'active'"
+                                     " AND origin = 'extracted'"),
             "artifacts": count("SELECT COUNT(*) FROM artifacts WHERE project_id = ?"),
             "discussions": count("SELECT COUNT(*) FROM discussions WHERE project_id = ?"),
         }
@@ -238,7 +246,7 @@ class ProjectStore:
             status=RuleStatus(row["status"]), text=row["text"], created_at=row["created_at"],
             detail=row["detail"], paths=json.loads(row["paths"]), stages=json.loads(row["stages"]),
             evidence=json.loads(row["evidence"]), check=row["check_note"], used_by=row["used_by"],
-            discussion_id=row["discussion_id"], key=row["key"],
+            discussion_id=row["discussion_id"], key=row["key"], edited=bool(row["edited"]),
         )
 
     def add_rule(self, rule: Rule) -> Rule:
@@ -283,6 +291,8 @@ class ProjectStore:
                 fields[name] = json.dumps(fields[name])
         if "check" in fields:
             fields["check_note"] = fields.pop("check")
+        if "edited" in fields:
+            fields["edited"] = int(bool(fields["edited"]))
         self._update("rules", rule_id, fields)
 
     def delete_rule(self, rule_id: str) -> None:
@@ -349,6 +359,18 @@ class ProjectStore:
     def get_artifact(self, artifact_id: str) -> ArtifactRecord | None:
         row = self.conn.execute("SELECT * FROM artifacts WHERE id = ?", (artifact_id,)).fetchone()
         return self._artifact(row) if row else None
+
+    def plan_of_discussion(self, project_id: str, discussion_id: str, content: str) -> ArtifactRecord | None:
+        """The plan artifact already kept for this discussion with exactly this text, if any."""
+        row = self.conn.execute(
+            "SELECT * FROM artifacts WHERE project_id = ? AND discussion_id = ? AND kind = 'plan'"
+            " AND content = ? ORDER BY rowid DESC LIMIT 1", (project_id, discussion_id, content),
+        ).fetchone()
+        return self._artifact(row) if row else None
+
+    def set_artifact_task(self, artifact_id: str, task_id: str) -> None:
+        self.conn.execute("UPDATE artifacts SET task_id = ? WHERE id = ?", (task_id, artifact_id))
+        self.conn.commit()
 
     def list_artifacts(self, project_id: str) -> list[ArtifactRecord]:
         rows = self.conn.execute(

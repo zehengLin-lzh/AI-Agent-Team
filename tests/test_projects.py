@@ -158,7 +158,7 @@ class TestStore:
         d = store.add_discussion("p1", "Search")
         store.add_message(d.id, "user", "How should search work?")
         assert store.counts("p1") == {
-            "rules_active": 0, "rules_proposed": 1, "artifacts": 1, "discussions": 1,
+            "rules_active": 0, "rules_proposed": 1, "rules_extracted": 0, "artifacts": 1, "discussions": 1,
         }
 
         store.delete_project("p1")
@@ -274,6 +274,14 @@ class TestContext:
                 assert "ABOUT THIS PROJECT" not in context.block("PLAN_ATLAS")
         assert ProjectContext("p", "/x").reserved_tokens() == 0
 
+    def test_one_rule_too_long_to_fit_does_not_silence_the_ones_after_it(self):
+        rules = [rule("L" * 6000, origin=RuleOrigin.USER, rule_id="long"),
+                 rule("Keep handlers thin", origin=RuleOrigin.USER, rule_id="short")]
+        context = ProjectContext("p", "/x", rules=rules)
+        block = context.block("EXEC_KAI")
+        assert "Keep handlers thin" in block and "LLLL" not in block
+        assert context.stored_rule_ids_used() == ["short"]
+
     def test_a_rule_file_is_quoted_and_short_rules_come_first(self):
         context = ProjectContext("p", "/x", rules=[
             rule("CLAUDE.md", origin=RuleOrigin.REPO, detail="Never edit generated files.",
@@ -296,6 +304,17 @@ class TestAnalysisChecks:
         assert analysis.clean_mermaid("Here is the diagram you asked for.") is None
         assert analysis.clean_mermaid("flowchart LR\n  a[One\n  b --> c") is None      # unbalanced
         assert analysis.clean_mermaid("flowchart LR\n  a[One]\n  b[Two]") is None       # no arrows
+
+    def test_a_diagram_is_made_drawable_or_refused(self):
+        start = "flowchart TD\n"
+        # A plain label with brackets inside is quoted; shapes are left alone.
+        assert analysis.clean_mermaid(start + "a[run (fast)] --> b[B]\nb --> c[(db)]\nc --> d[[sub]]") == (
+            start + 'a["run (fast)"] --> b[B]\nb --> c[(db)]\nc --> d[[sub]]')
+        # A label that never closes cannot be drawn.
+        assert analysis.clean_mermaid(start + 'a["A] --> b[B]\nb --> c') is None
+        # A link or a script on a node is left out.
+        cleaned = analysis.clean_mermaid(start + 'a --> b\nclick a "javascript:alert(1)"\nb --> c\nc --> d')
+        assert "click" not in cleaned and cleaned.count("-->") == 3
 
     def test_a_document_naming_a_file_that_is_not_there_is_caught(self):
         files = {"src/shop/cart.py", "README.md", "web/src/App.tsx"}
@@ -320,7 +339,9 @@ class TestAnalysisChecks:
     def test_rules_are_read_out_of_whatever_surrounds_them(self):
         raw = 'Sure:\n```json\n[{"text": "a"}, "junk", {"text": "b"}]\n```'
         assert analysis.parse_rules(raw) == [{"text": "a"}, {"text": "b"}]
-        assert analysis.parse_rules("no rules here") == [] and analysis.parse_rules("[not json]") == []
+        # No list at all is not the same as an empty one: the caller says so to the user.
+        assert analysis.parse_rules("no rules here") is None and analysis.parse_rules("[not json]") is None
+        assert analysis.parse_rules("[]") == []
 
 
 def scripted_model(answers: dict[str, str], calls: list | None = None):
@@ -481,6 +502,38 @@ class TestReplies:
     def test_a_block_with_no_steps_is_not_a_plan(self):
         reply = discussions.parse_reply("Thinking.\n<plan>\ntitle: Something\nsteps:\n</plan>")
         assert reply.plan is None and reply.content == "Thinking."
+        # Nothing but such a block: its title is said, never the markup.
+        alone = discussions.parse_reply("<plan>\ntitle: Something\nsteps:\n</plan>")
+        assert alone.plan is None and alone.content == "Something"
+
+    def test_the_last_of_two_blocks_is_the_plan_and_neither_is_shown(self):
+        reply = discussions.parse_reply(
+            "First.\n<plan>\ntitle: Old\nsteps:\n- a\n</plan>\nThen.\n<plan>\ntitle: New\nsteps:\n- b\n</plan>")
+        assert reply.plan["title"] == "New" and reply.plan["steps"] == ["b"]
+        assert "<plan>" not in reply.content and "Old" not in reply.content
+        assert reply.content.split() == ["First.", "Then."]
+
+    def test_a_plan_inside_a_code_fence_leaves_no_empty_fence(self):
+        reply = discussions.parse_reply("Here it is.\n```xml\n<plan>\ntitle: T\nsteps:\n- a\n</plan>\n```")
+        assert reply.plan["title"] == "T" and reply.content == "Here it is."
+
+    def test_a_convention_said_twice_is_kept_once(self):
+        reply = discussions.parse_reply(
+            "<plan>\ntitle: T\nsteps:\n- a\nconventions:\n- Always X\n- Always  X\n- always x\n- Never Y\n</plan>")
+        assert reply.conventions == ["Always X", "Never Y"]
+
+    def test_two_turns_by_the_user_in_a_row_are_sent_as_one(self):
+        messages = [
+            Message(id="1", role="user", content="First", created_at="t"),
+            Message(id="2", role="user", content="Second", created_at="t"),
+            Message(id="3", role="assistant", content="Reply", created_at="t", agent="Atlas"),
+            Message(id="4", role="user", content="Third", created_at="t"),
+        ]
+        assert discussions.history(messages) == [
+            {"role": "user", "content": "First\n\nSecond"},
+            {"role": "assistant", "content": "Reply"},
+            {"role": "user", "content": "Third"},
+        ]
 
     def test_a_block_cut_off_mid_way_still_counts(self):
         reply = discussions.parse_reply("OK.\n<plan>\ntitle: T\nsteps:\n1. First\n2) Second\nconventions:\n- none")
@@ -543,7 +596,7 @@ def service(store):
         return answer
 
     async def team_round(request, folder, on_status):
-        on_status("Soren is thinking…")
+        on_status("Soren")
         calls.append({"team": request, "folder": folder})
         return "The team recommends the simple search."
 
@@ -1005,6 +1058,188 @@ class TestChatsWithoutAProject:
         assert [d.id for d in store.list_discussions("p1")] == [inside.id]
         assert {d.id for d in store.list_discussions()} == {chat.id, inside.id}
         assert store.counts("p1")["discussions"] == 1
+
+
+class TestStayingTrueToTheProject:
+    """What regression testing found: the project moves on, and what is kept has to follow."""
+
+    @pytest.mark.asyncio
+    async def test_rules_read_from_files_follow_the_files(self, service, repo):
+        project = service.ensure(str(repo))
+        keys = {r.key for r in service.rules(project.id)}
+        assert "lock-files" in keys and "make:" not in keys
+
+        (repo / "Makefile").write_text("test:\n\tpytest\n")
+        (repo / "uv.lock").unlink()
+        (repo / "web" / "package-lock.json").unlink()
+        await service.refresh(project.id, wait_s=0)
+
+        by_key = {r.key: r for r in service.rules(project.id)}
+        assert "make test" in by_key["make:"].text and "lock-files" not in by_key
+        assert service.describe(project)["counts"]["rules_extracted"] == len(by_key)
+        # Asked again at once, the files are not read again.
+        (repo / "Makefile").unlink()
+        await service.refresh(project.id)
+        assert "make:" in {r.key for r in service.rules(project.id)}
+
+    @pytest.mark.asyncio
+    async def test_adding_the_folder_again_reads_it_again(self, service, repo):
+        project, _ = await service.add_local(str(repo))
+        (repo / "Makefile").write_text("lint:\n\truff check\n")
+        again, created = await service.add_local(str(repo))
+        assert not created and again.id == project.id
+        assert "make lint" in " ".join(texts(service.rules(project.id)))
+
+    @pytest.mark.asyncio
+    async def test_the_users_wording_of_a_rule_survives_reading_the_files_again(self, service, repo):
+        project = service.ensure(str(repo))
+        tests = next(r for r in service.rules(project.id) if r.key == "python-tests:")
+        service.update_rule(project.id, tests.id, text="Run the tests with `uv run pytest -q`")
+        service.update_rule(project.id, tests.id, status="off")
+
+        await service.refresh(project.id, wait_s=0)
+
+        kept = next(r for r in service.rules(project.id) if r.key == "python-tests:")
+        assert kept.text == "Run the tests with `uv run pytest -q`" and kept.status is RuleStatus.OFF
+        # Switching a rule off or on is not rewording it.
+        version = next(r for r in service.rules(project.id) if r.key == "python-version:")
+        service.update_rule(project.id, version.id, status="off")
+        (repo / "pyproject.toml").write_text('[project]\nname = "shop"\nrequires-python = ">=3.13"\n')
+        await service.refresh(project.id, wait_s=0)
+        assert ">=3.13" in next(r for r in service.rules(project.id) if r.key == "python-version:").text
+
+    @pytest.mark.asyncio
+    async def test_a_folder_that_becomes_a_repository_is_noticed(self, service, tmp_path):
+        (tmp_path / "plain").mkdir()
+        (tmp_path / "plain" / "a.py").write_text("x = 1\n")
+        project = service.ensure(str(tmp_path / "plain"))
+        assert not project.is_repo and service.describe(project)["head"] is None
+
+        git(tmp_path / "plain", "init", "-q", "-b", "main")
+        git(tmp_path / "plain", "add", "-A")
+        git(tmp_path / "plain", "commit", "-q", "-m", "first")
+        project = await service.refresh(project.id, wait_s=0)
+
+        assert project.is_repo and service.describe(project)["head"]
+
+    @pytest.mark.asyncio
+    async def test_a_password_in_a_git_address_is_not_kept(self, service, repo, tmp_path, monkeypatch):
+        import shutil
+
+        from agent_team.projects.service import _without_secret
+        monkeypatch.setattr(ProjectService, "_clone", staticmethod(lambda url, target: shutil.copytree(repo, target)))
+        project, _ = await service.add_git("https://bob:TOPSECRET@example.com/shop.git", str(tmp_path / "copy"))
+        assert project.git_url == "https://example.com/shop.git"
+        assert _without_secret("fatal: unable to access 'https://tok3n@example.com/x.git/'") == (
+            "fatal: unable to access 'https://example.com/x.git/'")
+        assert _without_secret("git@github.com:me/repo.git") == "git@github.com:me/repo.git"
+
+    def test_a_workspace_package_uses_the_workspaces_package_manager(self, tmp_path):
+        (tmp_path / "packages" / "a").mkdir(parents=True)
+        (tmp_path / "pnpm-lock.yaml").write_text("lockfileVersion: 9\n")
+        (tmp_path / "package.json").write_text('{"scripts": {"build": "turbo build"}}')
+        (tmp_path / "packages" / "a" / "package.json").write_text('{"scripts": {"test": "vitest run"}}')
+        by_key = {r.key: r for r in extract_rules(tmp_path)}
+        assert "pnpm --dir packages/a test" in by_key["node-scripts:packages/a"].text
+        assert "pnpm run build" in by_key["node-scripts:"].text
+
+    def test_rules_that_would_only_repeat_or_mislead_are_refused(self, service, repo):
+        project = service.ensure(str(repo))
+        own = service.add_rule(project.id, "Keep handlers thin")
+        with pytest.raises(ProjectConflictError):
+            service.add_rule(project.id, "keep  handlers thin")
+        service.add_rule(project.id, "Keep handlers thin", paths=["web/**"])      # another scope: another rule
+        with pytest.raises(ProjectInputError):
+            service.update_rule(project.id, own.id, status="proposed")           # only a suggestion waits
+
+    def test_exporting_does_not_bring_back_a_folder_that_is_gone(self, service, tmp_path):
+        import shutil
+        (tmp_path / "gone").mkdir()
+        project = service.ensure(str(tmp_path / "gone"))
+        service.add_rule(project.id, "Keep handlers thin")
+        shutil.rmtree(tmp_path / "gone")
+        with pytest.raises(ProjectInputError) as refused:
+            service.export_rules(project.id)
+        assert not (tmp_path / "gone").exists()
+        assert refused.value.worded("zh").startswith("找不到文件夹")
+
+    @pytest.mark.asyncio
+    async def test_a_suggestion_the_user_removed_stays_away(self, service, repo):
+        project = service.ensure(str(repo))
+        suggestion = json.dumps([{"text": "Keep cart maths in src/shop/cart.py",
+                                  "evidence": ["src/shop/cart.py"]}])
+        for _ in range(2):
+            service.answers[:] = ["brief"] + ["doc"] * 5 + ["flowchart TD\n a-->b\n b-->c"] * 2 + [suggestion]
+            service.start_analysis(project.id)
+            await settle(service)
+            (rule,) = [r for r in service.rules(project.id) if r.origin is RuleOrigin.CARMA]
+            service.delete_rule(project.id, rule.id)
+            (rule,) = [r for r in service.rules(project.id) if r.origin is RuleOrigin.CARMA]
+            assert rule.status is RuleStatus.IGNORED
+        # It can be brought back.
+        assert service.update_rule(project.id, rule.id, status="proposed").status is RuleStatus.PROPOSED
+
+    @pytest.mark.asyncio
+    async def test_an_answer_that_is_not_a_list_of_rules_is_reported(self, service, repo):
+        project = service.ensure(str(repo))
+        service.answers[:] = ["brief"] + ["doc"] * 5 + ["flowchart TD\n a-->b\n b-->c"] * 2 + ["I think… {not json"]
+        service.start_analysis(project.id, "zh")
+        await settle(service)
+        docs = service.docs(project.id)
+        assert docs["analysis"]["status"] == "done"
+        assert any("模型返回的不是规则列表" in warning for warning in docs["warnings"])
+
+    @pytest.mark.asyncio
+    async def test_a_plan_is_built_once_and_kept_once(self, service, repo):
+        project = service.ensure(str(repo))
+        service.answers += ["OK.\n<plan>\ntitle: Add search\nsteps:\n- one\n</plan>"]
+        discussion = service.start_discussion(project.id, "Search?")
+        await settle(service)
+
+        first = service.save_plan(discussion.id)
+        assert service.save_plan(discussion.id).id == first.id
+        task, _ = service.implement(discussion.id)
+        service.tasks.store.active.append(task)                  # it is running
+        with pytest.raises(ProjectConflictError):
+            service.implement(discussion.id)
+        assert len(service.tasks.created) == 1
+        (plan,) = service.artifacts(project.id)
+        assert (plan.id, plan.task_id) == (first.id, task.id)
+
+        service.tasks.store.active.clear()                       # finished: building again is the user's call
+        service.implement(discussion.id)
+        assert len(service.tasks.created) == 2 and len(service.artifacts(project.id)) == 1
+
+    @pytest.mark.asyncio
+    async def test_what_was_agreed_is_suggested_unless_the_user_already_dismissed_it(self, service, repo):
+        project = service.ensure(str(repo))
+        off = service.add_rule(project.id, "Money is always integer cents")
+        service.update_rule(project.id, off.id, status="off")
+        service.answers += ["OK.\n<plan>\ntitle: Discounts\nsteps:\n- one\nconventions:\n"
+                            "- Money is always integer cents\n</plan>"]
+        discussion = service.start_discussion(project.id, "Discounts?")
+        await settle(service)
+
+        service.implement(discussion.id)
+        (agreed,) = [r for r in service.rules(project.id) if r.origin is RuleOrigin.DISCUSSION]
+        assert agreed.status is RuleStatus.PROPOSED and "Discounts?" in agreed.check
+
+        # Dismissed, it is not suggested again by the same discussion.
+        service.delete_rule(project.id, agreed.id)
+        service.implement(discussion.id)
+        assert [r.status for r in service.rules(project.id) if r.origin is RuleOrigin.DISCUSSION] == [RuleStatus.IGNORED]
+
+    def test_every_error_the_user_can_meet_is_worded_in_chinese_too(self):
+        import re
+        from pathlib import Path
+
+        from agent_team.projects import messages, service as source
+        raised = re.findall(r'Project(?:Input|Conflict)Error\(\s*"([^"]+)"', Path(source.__file__).read_text())
+        assert len(raised) > 25
+        assert [sentence for sentence in raised if sentence not in messages.ZH] == []
+        error = ProjectInputError("Folder not found: {path}", path="/x")
+        assert (str(error), error.worded("en"), error.worded("zh")) == (
+            "Folder not found: /x", "Folder not found: /x", "找不到文件夹：/x")
 
 
 class TestWhatARunIsToldAndLeaves:

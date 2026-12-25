@@ -32,7 +32,9 @@ from pydantic import BaseModel, ConfigDict
 from agent_team.projects import (
     ProjectConflictError, ProjectInputError, ProjectNotFoundError, ProjectService,
 )
-from agent_team.security.validator import ValidationError, validate_plan_input
+from agent_team.projects.messages import LANGUAGE, say as worded
+from agent_team.config import MAX_INPUT_LENGTH
+from agent_team.security.validator import sanitize_text
 from agent_team.server.auth import require_token
 from agent_team.tasks import TaskConflictError, TaskInputError
 
@@ -86,15 +88,31 @@ class ImplementRequest(BaseModel):
 
 
 def _fail(exc: Exception) -> HTTPException:
+    """The response for an error the routes expect, said in the request's language."""
     if isinstance(exc, ProjectNotFoundError):
-        return HTTPException(status_code=404, detail="Not found")
+        return HTTPException(status_code=404, detail=worded("Not found"))
+    detail = exc.worded() if hasattr(exc, "worded") else str(exc)
     if isinstance(exc, (ProjectConflictError, TaskConflictError)):
-        return HTTPException(status_code=409, detail=str(exc))
-    return HTTPException(status_code=422, detail=str(exc))
+        return HTTPException(status_code=409, detail=detail)
+    return HTTPException(status_code=422, detail=detail)
+
+
+async def _speak(request: Request) -> None:
+    # Async on purpose: it must run in the request's own context for the routes to see it.
+    LANGUAGE.set(language_of(request))
+
+
+def _sound(*values) -> None:
+    """Refuse text that cannot be stored or handed to git: a NUL, or half of a surrogate pair."""
+    for value in values:
+        for text in (value if isinstance(value, (list, tuple)) else [value]):
+            if isinstance(text, str) and ("\x00" in text or any(0xD800 <= ord(c) <= 0xDFFF for c in text)):
+                raise HTTPException(status_code=422,
+                                    detail=worded("That text has characters that cannot be stored."))
 
 
 _HANDLED = (ProjectNotFoundError, ProjectConflictError, ProjectInputError, TaskConflictError, TaskInputError)
-_http = [Depends(require_token)]
+_http = [Depends(require_token), Depends(_speak)]
 router = APIRouter(prefix="/projects", tags=["projects"], dependencies=_http)
 discussions_router = APIRouter(prefix="/discussions", tags=["projects"], dependencies=_http)
 
@@ -116,6 +134,7 @@ async def list_projects(projects: ProjectService = Depends(get_projects)):
 async def add_project(body: AddProjectRequest, request: Request, response: Response,
                       projects: ProjectService = Depends(get_projects)):
     language = language_of(request)
+    _sound(body.path, body.url, body.dest)
     try:
         if body.source == "git":
             project, created = await projects.add_git(
@@ -172,6 +191,9 @@ async def get_docs(project_id: str, projects: ProjectService = Depends(get_proje
 @router.get("/{project_id}/rules")
 async def list_rules(project_id: str, projects: ProjectService = Depends(get_projects)):
     try:
+        # What the project's own files say is read again first: it is cheap, and
+        # a rule read from a Makefile has to follow the Makefile.
+        await projects.refresh(project_id)
         return {"rules": [r.to_dict() for r in projects.rules(project_id)]}
     except _HANDLED as exc:
         raise _fail(exc)
@@ -180,6 +202,7 @@ async def list_rules(project_id: str, projects: ProjectService = Depends(get_pro
 @router.post("/{project_id}/rules", status_code=201)
 async def add_rule(project_id: str, body: RuleRequest,
                    projects: ProjectService = Depends(get_projects)):
+    _sound(body.text, body.paths, body.detail)
     try:
         return projects.add_rule(project_id, body.text, body.paths, body.detail).to_dict()
     except _HANDLED as exc:
@@ -211,6 +234,7 @@ async def export_rules(project_id: str, projects: ProjectService = Depends(get_p
 @router.patch("/{project_id}/rules/{rule_id:path}")
 async def change_rule(project_id: str, rule_id: str, body: RuleChange,
                       projects: ProjectService = Depends(get_projects)):
+    _sound(body.text, body.paths, body.detail)
     try:
         return projects.update_rule(
             project_id, rule_id, status=body.status, text=body.text, paths=body.paths,
@@ -253,10 +277,13 @@ async def get_artifact(project_id: str, artifact_id: str,
 
 
 def _checked(content: str) -> str:
-    try:
-        return validate_plan_input(content)
-    except ValidationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+    """A message as it may be kept: sound, and within the size a plan may have."""
+    if len(content or "") > MAX_INPUT_LENGTH:
+        raise HTTPException(status_code=422, detail=worded(
+            "That message is too long (at most {limit} characters).", limit=MAX_INPUT_LENGTH))
+    content = sanitize_text(content or "").strip()
+    _sound(content)
+    return content
 
 
 @router.post("/{project_id}/discussions", status_code=201)

@@ -76,6 +76,7 @@ recommendation with the reasoning behind it. Do not write code.
 {ask}"""
 
 _PLAN = re.compile(r"<plan>\s*\n?(.*?)(?:</plan>|\Z)", re.DOTALL | re.IGNORECASE)
+_EMPTY_FENCE = re.compile(r"```[\w-]*[ \t]*\n\s*```")
 _SECTION = re.compile(r"^(title|steps|files|conventions)\s*:\s*(.*)$", re.IGNORECASE)
 _BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 
@@ -103,10 +104,14 @@ def plan_markdown(title: str, steps: list[str], files: list[str]) -> str:
 
 def parse_reply(text: str) -> Reply:
     """Split an agent's message into what the user reads and the plan it carries."""
-    found = _PLAN.search(text or "")
-    if not found:
+    blocks = list(_PLAN.finditer(text or ""))
+    if not blocks:
         return Reply(content=(text or "").strip())
-    content = (text[:found.start()] + text[found.end():]).strip()
+    # Every block is taken out of what the user reads, whatever becomes of it;
+    # the last one is the plan as the agent left it. A code fence the block
+    # stood in would be left empty, so it goes too.
+    found = blocks[-1]
+    content = _EMPTY_FENCE.sub("", _PLAN.sub("", text)).strip()
     title, current = "", ""
     lists: dict[str, list[str]] = {"steps": [], "files": [], "conventions": []}
     for line in found.group(1).splitlines():
@@ -124,9 +129,16 @@ def parse_reply(text: str) -> Reply:
             item = item.strip("`")           # a path is often written as code
         if item and current in lists:
             lists[current].append(item)
-    conventions = [c for c in lists["conventions"] if c.lower() not in ("none", "n/a", "-", "无", "没有")]
+    conventions, seen = [], set()
+    for convention in lists["conventions"]:
+        said = " ".join(convention.split())
+        if said.casefold() in ("none", "n/a", "-", "无", "没有") or said.casefold() in seen:
+            continue
+        seen.add(said.casefold())
+        conventions.append(said)
     if not lists["steps"]:
-        return Reply(content=content or (text or "").strip())
+        # No steps, no plan: what is left is said as an ordinary message, never the markup.
+        return Reply(content=content or title)
     title = title or lists["steps"][0][:60]
     plan = {
         "title": title, "steps": lists["steps"], "files": lists["files"],
@@ -149,7 +161,12 @@ def history(messages: list[Message]) -> list[dict]:
             content = content[:MAX_MESSAGE_CHARS] + "\n… [cut]"
         if message.role == "assistant" and message.agent and message.agent != AGENT:
             content = f"[{message.agent}]\n{content}"
-        out.append({"role": message.role, "content": content})
+        if out and out[-1]["role"] == message.role:
+            # Two turns by one side in a row (a reply failed and the user wrote
+            # again): some models refuse that, so they are sent as one.
+            out[-1]["content"] += "\n\n" + content
+        else:
+            out.append({"role": message.role, "content": content})
     # A model call must open with the user's turn.
     while out and out[0]["role"] != "user":
         out.pop(0)

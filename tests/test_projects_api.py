@@ -117,7 +117,8 @@ class TestProjects:
         project = res.json()
         assert project["name"] == "shop" and project["is_repo"] and project["source"] == "local"
         assert project["analysis"]["status"] == "none" and project["stale"] is False
-        assert project["counts"] == {"rules_active": 1, "rules_proposed": 0, "artifacts": 0, "discussions": 0}
+        assert project["counts"] == {"rules_active": 1, "rules_proposed": 0, "rules_extracted": 1,
+                                     "artifacts": 0, "discussions": 0}
         assert project["files"] == 3 and project["languages"] == ["Python"]
 
         assert client.post("/projects", json={"path": str(repo)}).status_code == 200      # already there
@@ -332,6 +333,50 @@ class TestDiscussions:
 
         assert client.delete(f"/discussions/{chat['id']}").status_code == 204
         assert client.get("/discussions").json() == {"discussions": []}
+
+    def test_what_regression_testing_found(self, client, repo, monkeypatch):
+        from agent_team.projects import service
+        monkeypatch.setattr(service, "REFRESH_EVERY_S", 0)
+        project = add(client, repo)
+        rules = f"/projects/{project['id']}/rules"
+        zh = {"Accept-Language": "zh"}
+
+        # Errors are worded in the language of the interface.
+        missing = client.post("/projects", json={"path": str(repo / "nope")}, headers=zh)
+        assert missing.status_code == 422 and missing.json()["detail"].startswith("找不到文件夹：")
+        assert client.post("/projects", json={"path": str(repo / "nope")}).json()["detail"].startswith("Folder not found: ")
+        assert client.get("/projects/nope", headers=zh).json()["detail"] == "找不到"
+        assert client.post(f"/projects/{project['id']}/discussions", json={"content": " "}, headers=zh
+                           ).json()["detail"] == "请先说说想讨论什么。"
+        long = client.post("/discussions", json={"content": "x" * 60_000})
+        assert long.status_code == 422 and "too long" in long.json()["detail"]
+
+        # Text that cannot be stored is refused, not a crash.
+        for body in ({"text": "bad \ud800 rule"}, {"text": "bad \x00 rule"}):
+            assert client.post(rules, json=body).status_code == 422
+        assert client.post("/discussions", json={"content": "half \udfff"}).status_code == 422
+        assert client.post("/tasks", json={"prompt": "half \udfff"}).status_code == 422
+        assert client.post("/tasks", json={"prompt": "ok", "execution_path": "/tmp/a\x00b"}).status_code == 422
+        assert client.post("/projects", json={"source": "git", "url": "https://e.com/a.git", "dest": "/tmp/a\x00b"}
+                           ).status_code == 422
+
+        # The rules shown are the rules the files give now.
+        (repo / "Makefile").write_text("test:\n\tpytest\n")
+        listed = client.get(rules).json()["rules"]
+        assert any("make test" in r["text"] for r in listed) and all(r["exported"] is False for r in listed)
+        assert client.get(f"/projects/{project['id']}").json()["counts"]["rules_extracted"] == 2
+
+        # A rule twice is refused; only a suggestion can wait.
+        own = client.post(rules, json={"text": "Keep handlers thin"}).json()
+        assert client.post(rules, json={"text": "Keep handlers thin"}).status_code == 409
+        assert client.patch(f"{rules}/{own['id']}", json={"status": "proposed"}).status_code == 422
+
+        # The exported copy is marked, and is not counted.
+        before = client.get(f"/projects/{project['id']}").json()["counts"]["rules_active"]
+        assert client.post(f"{rules}/export").status_code == 200
+        (copy,) = [r for r in client.get(rules).json()["rules"] if r["exported"]]
+        assert copy["origin"] == "repo" and not copy["editable"]
+        assert client.get(f"/projects/{project['id']}").json()["counts"]["rules_active"] == before
 
     def test_what_is_refused(self, client, repo):
         project = add(client, repo)
