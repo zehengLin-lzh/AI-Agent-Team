@@ -1,5 +1,7 @@
+import i18n from "i18next";
 import { isActive } from "../types";
 import type { ChangedFile } from "../types";
+import { localLabels, outsideFences } from "./labels";
 import { agentName, type Timeline, type TimelineItem } from "./timeline";
 
 /**
@@ -177,7 +179,15 @@ function buildSteps(timeline: Timeline, sections: Section[]): Step[] {
 const HANDOFF = /-{3}HANDOFF-{3}[\s\S]*?(-{3}END_HANDOFF-{3}|$)/g;
 const QUESTIONS = /-{3}\s*QUESTIONS\s*-{3}[\s\S]*?(-{3}\s*END_QUESTIONS\s*-{3}|$)/gi;
 const WAITING = /^WAITING_FOR_USER:[\s\S]*?(\n\n|$)/gm;
-const ROUTING = /^\s*(->|→)\s*Routing to:.*$/gm;
+// "Routing to: PLANNER", with or without an arrow, tells the pipeline who is next.
+const ROUTING = /^[ \t]*(?:(?:->|→)[ \t]*)?Routing to[ \t]*[:：].*$/gm;
+// A line of the executor's import map: "todo.py imports: (none)". Written one
+// under the other with no list marks, they would run into one paragraph.
+const IMPORT_LINE = /^[ \t]*(`?[\w./-]+\.[A-Za-z0-9]{1,8}`? imports[ \t]*[:：].*)$/gm;
+const importsAsList = (text: string) => outsideFences(text, (part) => part.replace(IMPORT_LINE, "- $1"));
+// Between the files it writes, the executor says which comes next: "Next: tests/test_x.py",
+// and "Next: all files complete" after the last. The files themselves are on the page.
+const NEXT_FILE = /^[ \t]*Next[ \t]*[:：][ \t]*(?:all files complete|[^\s:：]+\.[A-Za-z0-9]{1,8})[ \t]*\.?[ \t]*$/gim;
 const OWN_NAME = /^\s*\[[^\]\n]{1,40}\]\s*\n?/;
 // The review's closing lines (a Summary line, then the Verdict) are read by
 // the app and shown on the result page, so the review itself ends before them.
@@ -185,7 +195,9 @@ const CLOSING = /(?:^[ \t]*\**[ \t]*Summary[ \t]*\**[ \t]*[:：].*\n(?:[ \t]*\n)
 const RULE_AT_END = /\n[ \t]*={6,}[ \t]*\s*$/;
 // "-> Executor: EXECUTOR" at the end of a plan step tells the pipeline who runs it.
 const ASSIGNED_TO = /[ \t]*(?:->|→)[ \t]*Executor[ \t]*[:：][ \t]*[A-Z][A-Z_]*\b/g;
-const AGENT_ID = /\b(?:ORCHESTRATOR|PLANNER|EXECUTOR|REVIEWER|(?:ORCH|THINK|PLAN|EXEC|REV)_[A-Z]+)\b/g;
+const AGENT_ID = /\b(?:ORCHESTRATOR|THINKER|PLANNER|EXECUTOR|REVIEWER|(?:ORCH|THINK|PLAN|EXEC|REV)_[A-Z]+)\b/g;
+// The thinker has no turn of its own on the short route, so no name there; on the full team it is Soren.
+const ROLE_NAMES: Record<string, string> = { THINKER: "Soren" };
 
 /** Runs a change over the text outside code fences and inline code only. */
 function outsideCode(text: string, change: (prose: string) => string): string {
@@ -207,7 +219,7 @@ function outsideCode(text: string, change: (prose: string) => string): string {
 function namedAgents(text: string): string {
   return outsideCode(text, (prose) =>
     prose.replace(ASSIGNED_TO, "").replace(AGENT_ID, (id) => {
-      const name = agentName(id);
+      const name = ROLE_NAMES[id] ?? agentName(id);
       if (name !== id) return name;
       const given = id.split("_")[1];
       return given ? given[0] + given.slice(1).toLowerCase() : id;
@@ -251,7 +263,7 @@ function reportsAsLists(text: string): string {
   );
 }
 
-const LONE_LABEL = /^([A-Z][A-Za-z][A-Za-z ()/-]{1,48}):[ \t]*$/gm;
+const LONE_LABEL = /^([A-Z][A-Za-z][A-Za-z ()/&-]{1,48}):[ \t]*$/gm;
 
 const FILE_BLOCK = /-{3}\s*FILE:\s*(.+?)\s*-{3}\n([\s\S]*?)(?:-{3}\s*END\s*FILE\s*-{3}|$)/g;
 
@@ -266,27 +278,137 @@ function fileAsCode(path: string, content: string): string {
   return `**\`${path}\`**\n\n${fence}\n${body}\n${fence}`;
 }
 
+// The tests a reviewer proposes: "--- TESTS: tests/test_x.py (optional) ---", the
+// code, "--- END TESTS ---". Some reviewers write a sentence there instead of code.
+const TESTS_BLOCK = /^[ \t]*-{3}\s*TESTS:\s*(.+?)\s*-{3}[ \t]*\n([\s\S]*?)(?:^[ \t]*-{3}\s*END\s*TESTS\s*-{3}[ \t]*$|$(?![\s\S]))/gm;
+const CODE_LINE = /^[ \t]*(?:def |class |import |from \S+ import |return\b|assert |raise |if .+:$|for .+:$|while .+:$|with .+:$|elif .+:$|else:$|try:$|except\b.*:$|finally:$|@\w|[\w.\[\]"']+ = \S|(?:const|let|var|function|export) |[{}()\[\]];?$|"""|#[^#]|\/\/)/m;
+
+/** Proposed tests as their file's name over the code; a sentence written there stays a sentence. */
+function testsAsCode(title: string, content: string): string {
+  const named = /^(\S+)\s*(.*)$/.exec(title.trim());
+  const name = `**\`${named ? named[1] : title}\`**${named?.[2] ? ` ${named[2]}` : ""}`;
+  const body = content.replace(/^\s*\n/, "").replace(/\s+$/, "");
+  if (!body) return "";
+  if (!CODE_LINE.test(body) && !/^(?:```|~~~)/.test(body)) return `${name}\n\n${body}`;
+  return fileAsCode(named ? named[1] : title, body).replace(/^.*$/m, name);
+}
+
+// The opening line of a file or tests block while it is still being typed:
+// until its line break arrives it is not a block yet, and would flash by as text.
+const HALF_HEADER = /(?:^|\n)[ \t]*-{3}\s*(?:FILE|TESTS)\b[^\n]*$/;
+
+const ITEM = /^([ \t]*)((?:[-*+]|\d{1,3}[.)])[ \t]+)\S/;
+// A line that already means something to Markdown, or stands for a file set aside.
+const NOT_OUTLINE = /^[ \t]*(?:[#|>\u0000]|-{3,}[ \t]*$|\*{3,}[ \t]*$|={3,}[ \t]*$)/;
+const ARROW_LINE = /^([ \t]+)(?:->|→)[ \t]+(?=\S)/;
+const widthOf = (indent: string) => indent.replace(/\t/g, "    ").length;
+
+/**
+ * A plan's steps come as indented "Step 2: ..." lines with their details
+ * indented under them. Markdown reads that as one long paragraph, so each
+ * step becomes a list item and its details the list under it. Lines inside a
+ * code fence are left alone.
+ */
+export function stepsAsList(text: string): string {
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      return fenced ? line : line.replace(/^(\s*)Step (\d+)[:：]\s*/, "$1- **Step $2:** ");
+    })
+    .join("\n");
+}
+
+/** One run of lines with no blank line or heading between them. */
+function outlineBlock(lines: string[]): string[] {
+  const all = lines.map((line) => {
+    const item = ITEM.exec(line);
+    const indent = widthOf(/^[ \t]*/.exec(line)![0]);
+    return { line, indent, item: Boolean(item), content: item ? indent + item[2].length : -1, fixed: NOT_OUTLINE.test(line) };
+  });
+  // Indented by four or more throughout is how Markdown writes a block of code.
+  if (all.length < 2 || all.every((l) => l.indent >= 4) || all.some((l) => !l.item && CODE_LINE.test(l.line))) return lines;
+  return all.map((l, i) => {
+    // A numbered list that does not start at 1 cannot begin right under a line of text.
+    if (l.item && i > 0 && l.indent < 4 && /^[ \t]*\d/.test(l.line) && !/^[ \t]*1[.)]/.test(l.line)) {
+      const before = all[i - 1];
+      if (!before.item && !before.fixed && before.indent <= l.indent) return `\n${l.line}`;
+    }
+    if (l.item || l.fixed) return l.line;
+    const arrow = ARROW_LINE.exec(l.line);
+    // "   -> Why: ..." under a numbered decision: a point of its own under that decision.
+    if (arrow) return `${arrow[1]}- ${l.line.slice(arrow[0].length)}`;
+    if (l.indent >= 2) {
+      // The second line of a list item, set under the item's text, is still that item.
+      const above = all.slice(0, i).findLast((other) => other.indent < l.indent);
+      if (above?.item && above.content === l.indent) return l.line;
+      return l.line.replace(/^([ \t]*)/, "$1- ");
+    }
+    // A plain line with a list set four or more spaces under it: Markdown
+    // would take the list for more of the same sentence.
+    const next = all[i + 1];
+    if (next?.item && next.indent >= 4 && next.indent > l.indent) return `- ${l.line.trimStart()}`;
+    return l.line;
+  });
+}
+
+/**
+ * Lines an agent set under one another by indenting them, as the lists they
+ * were meant to be. Markdown takes an indented line that follows a line of
+ * text for more of the same paragraph, and a list indented by four spaces
+ * too, so a review's "  todo.py: CLEAN" with its points under it, or a
+ * thinker's "   -> Why: ..." lines, would run into one paragraph.
+ */
+function outlineAsLists(text: string): string {
+  return outsideFences(text, (part) => {
+    const out: string[] = [];
+    let block: string[] = [];
+    const close = () => {
+      out.push(...outlineBlock(block));
+      block = [];
+    };
+    for (const line of part.split("\n")) {
+      if (!line.trim() || /^[ \t]*#{1,6}[ \t]/.test(line)) {
+        close();
+        out.push(line);
+      } else block.push(line);
+    }
+    close();
+    return out.join("\n");
+  });
+}
+
 /**
  * An agent's text as a reader wants it: without the blocks meant for the
  * next stage or for the app (handoff, questions, routing), without the
  * agent's own name repeated on top, with its bare "Label:" lines turned
- * into headings, and with each file it wrote out shown as a named block of
+ * into headings, with the lines it indented under one another as lists,
+ * with the fixed labels of its format in the reader's
+ * language, and with each file it wrote out shown as a named block of
  * code rather than run into the prose.
  */
-export function readableText(text: string): string {
+export function readableText(text: string, language: string | undefined = i18n.language): string {
   // Files are set aside first: what is inside one is content, not the agent talking.
   const files: string[] = [];
-  const prose = text.replace(FILE_BLOCK, (_block, path: string, content: string) => {
-    files.push(fileAsCode(path, content));
+  const aside = (shown: string) => {
+    if (!shown) return "\n\n";
+    files.push(shown);
     return `\n\n\u0000${files.length - 1}\u0000\n\n`;
-  });
-  return namedAgents(reportsAsLists(withoutClosing(prose
+  };
+  const prose = text
+    .replace(HALF_HEADER, "")
+    .replace(FILE_BLOCK, (_block, path: string, content: string) => aside(fileAsCode(path, content)))
+    .replace(TESTS_BLOCK, (_block, title: string, content: string) => aside(testsAsCode(title, content)));
+  const forReaders = prose
     .replace(HANDOFF, "")
     .replace(QUESTIONS, "")
     .replace(WAITING, "")
     .replace(ROUTING, "")
-    .replace(OWN_NAME, "")
-    .replace(LONE_LABEL, "#### $1"))))
+    .replace(NEXT_FILE, "");
+  const headed = outsideFences(importsAsList(forReaders).replace(OWN_NAME, ""), (part) => part.replace(LONE_LABEL, "#### $1"));
+  const set = reportsAsLists(withoutClosing(headed));
+  return localLabels(namedAgents(outlineAsLists(stepsAsList(set))), language)
     .replace(/\n{3,}/g, "\n\n")
     .replace(/\u0000(\d+)\u0000/g, (_mark, index: string) => files[Number(index)])
     .trim();
@@ -303,8 +425,9 @@ const LABELLED = (label: string) =>
   new RegExp(`^\\s*(?:[-*]\\s*)?\\**\\s*(?:${label})\\s*\\**\\s*[:：]\\s*\\**\\s*(.+)$`, "im");
 
 /** The orchestrator's opening lines, lifted out of its prose. Null when it wrote something else. */
-export function parseBrief(text: string): Brief | null {
-  const clean = readableText(text);
+export function parseBrief(text: string, language: string | undefined = i18n.language): Brief | null {
+  // The lines are found by their English labels, so those are translated only afterwards.
+  const clean = readableText(text, "en");
   const understanding = LABELLED("Understanding").exec(clean);
   if (!understanding) return null;
   const kind = LABELLED("Kind of work|Mode").exec(clean);
@@ -313,7 +436,7 @@ export function parseBrief(text: string): Brief | null {
   if (kind) rest = rest.replace(kind[0], "");
   if (context) rest = rest.replace(context[0], "");
   const tidy = (value: string) => value.replace(/\*\*/g, "").trim();
-  return { understanding: tidy(understanding[1]), kind: kind ? tidy(kind[1]) : "", rest: rest.trim() };
+  return { understanding: tidy(understanding[1]), kind: kind ? tidy(kind[1]) : "", rest: localLabels(rest.trim(), language) };
 }
 
 
@@ -322,7 +445,7 @@ export function tabsOf(steps: Step[]): Step[] {
   return steps.filter((step) => step.key !== "understand" && step.key !== "ask");
 }
 
-/** How long the run worked: first event to last, without the time it waited for answers. */
+/** How long the run worked: first event to last, without the time it waited for answers or for a run slot. */
 export function workedSeconds(timeline: Timeline): number | null {
   const whole = secondsBetween(timeline.startedAt, timeline.endedAt);
   return whole == null ? null : Math.max(0, whole - Math.round(timeline.waitedMs / 1000));

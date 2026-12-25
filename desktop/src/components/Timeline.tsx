@@ -5,9 +5,10 @@ import { useTranslation } from "react-i18next";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  buildSections, parseBrief, readableText, resultOf, stageSeconds, tabsOf,
+  buildSections, parseBrief, readableText, resultOf, stageSeconds, stepsAsList, tabsOf,
   type AgentItem, type QuestionItem, type Result, type ResultFile, type Section, type Step, type StepKey,
 } from "../state/sections";
+import { localNote } from "../state/labels";
 import { shortCount, usedTokens, type Timeline as TimelineState } from "../state/timeline";
 import type { AskedQuestion, ChangedFile, ReplyAnswer } from "../types";
 import { isActive } from "../types";
@@ -17,22 +18,8 @@ export { readableText };
 
 type Stage = Extract<Section, { kind: "stage" }>;
 
-/**
- * A plan's steps come as indented "Step 2: ..." lines with their details
- * indented under them. Markdown reads that as one long paragraph, so each
- * step becomes a list item and its details the list under it. Lines inside a
- * code fence are left alone.
- */
-export function tidy(text: string): string {
-  let fenced = false;
-  return text
-    .split("\n")
-    .map((line) => {
-      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-      return fenced ? line : line.replace(/^(\s*)Step (\d+)[:：]\s*/, "$1- **Step $2:** ");
-    })
-    .join("\n");
-}
+/** The step lines of a plan as a list: see `stepsAsList`. Text that came through `readableText` already is one. */
+export const tidy = stepsAsList;
 
 function Prose({ text }: { text: string }) {
   return (
@@ -243,7 +230,7 @@ function StageState({ turns }: { turns: AgentItem[] }) {
 
 /** What surrounds a stage's text: its tool calls, its notes, what went wrong, how it got there. */
 function StageExtras({ section, closeOn, brief }: { section: Stage; closeOn: number; brief?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { turns, notes } = section;
   const tools = turns.reduce((sum, turn) => sum + turn.toolCalls, 0);
   return (
@@ -251,7 +238,7 @@ function StageExtras({ section, closeOn, brief }: { section: Stage; closeOn: num
       {tools > 0 && <p className="mt-1 text-small text-ink-faint">{t("task.tools", { count: tools })}</p>}
       {notes.map((note) => (
         <p key={note.id} className={`mt-1 text-small ${note.phase === "project" ? "text-ink-faint" : "text-warn"}`}>
-          {note.text}
+          {localNote(note.text, i18n.language)}
         </p>
       ))}
       {turns.filter((turn) => turn.error).map((turn) => (

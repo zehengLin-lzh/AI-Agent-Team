@@ -55,7 +55,7 @@ def _wait_status(client, task_id, status, timeout=3.0):
 
 class TestHttp:
     def test_create_run_and_read_back(self, client):
-        res = client.post("/tasks", json={"prompt": "Build a CLI\nwith tests"})
+        res = client.post("/tasks", json={"prompt": "Build a CLI\nwith tests", "plan_only": True})
         assert res.status_code == 201
         task = res.json()
         assert task["title"] == "Build a CLI"
@@ -73,7 +73,7 @@ class TestHttp:
         assert tail == events[2:]
 
     def test_reply_flow(self, client):
-        task = client.post("/tasks", json={"prompt": "ask me"}).json()
+        task = client.post("/tasks", json={"prompt": "ask me", "plan_only": True}).json()
         waiting = _wait_status(client, task["id"], "waiting_for_user")
         assert waiting["pending_question"]["question"] == "Proceed?"
 
@@ -87,7 +87,7 @@ class TestHttp:
 
     def test_reply_keeps_the_answers_question_by_question(self, client):
         answers = [{"question": "Proceed?", "answer": "Yes"}]
-        task = client.post("/tasks", json={"prompt": "ask me"}).json()
+        task = client.post("/tasks", json={"prompt": "ask me", "plan_only": True}).json()
         _wait_status(client, task["id"], "waiting_for_user")
         res = client.post(f"/tasks/{task['id']}/reply", json={"content": "Yes", "answers": answers})
         assert res.status_code == 200
@@ -98,7 +98,7 @@ class TestHttp:
         ]
 
         # The same over the stream; anything that is not an answer is dropped.
-        task = client.post("/tasks", json={"prompt": "ask me again"}).json()
+        task = client.post("/tasks", json={"prompt": "ask me again", "plan_only": True}).json()
         _wait_status(client, task["id"], "waiting_for_user")
         with client.websocket_connect(f"/tasks/{task['id']}/stream") as ws:
             ws.send_json({"type": "reply", "content": "Yes", "answers": answers + ["junk", {"answer": 3}]})
@@ -111,7 +111,7 @@ class TestHttp:
         }
 
     def test_cancel(self, client):
-        task = client.post("/tasks", json={"prompt": "ask me"}).json()
+        task = client.post("/tasks", json={"prompt": "ask me", "plan_only": True}).json()
         _wait_status(client, task["id"], "waiting_for_user")
         res = client.post(f"/tasks/{task['id']}/cancel")
         assert res.status_code == 200
@@ -138,10 +138,21 @@ class TestHttp:
         assert first.status_code == 201
         assert client.post("/tasks", json=body).status_code == 409
 
+    def test_a_task_that_writes_files_needs_a_folder(self, client, tmp_path):
+        # The page refuses this; a caller that skipped the page got a run
+        # that wrote files with nowhere chosen to put them.
+        refused = client.post("/tasks", json={"prompt": "Build a CLI"})
+        assert refused.status_code == 422
+        assert "plan_only" in refused.json()["detail"]
+        assert client.get("/tasks").json()["tasks"] == []
+        assert client.post("/tasks", json={"prompt": "Build a CLI", "execution_path": "  "}).status_code == 422
+        assert client.post("/tasks", json={"prompt": "Build a CLI", "plan_only": True}).status_code == 201
+        assert client.post("/tasks", json={"prompt": "Build a CLI", "execution_path": str(tmp_path)}).status_code == 201
+
 
 class TestStream:
     def test_stream_replays_then_closes_when_done(self, client):
-        task = client.post("/tasks", json={"prompt": "quick"}).json()
+        task = client.post("/tasks", json={"prompt": "quick", "plan_only": True}).json()
         _wait_status(client, task["id"], "completed")
         stored = client.get(f"/tasks/{task['id']}/events").json()["events"]
 
@@ -152,7 +163,7 @@ class TestStream:
         assert seen == stored
 
     def test_reply_over_stream_and_resume_with_after(self, client):
-        task = client.post("/tasks", json={"prompt": "ask me"}).json()
+        task = client.post("/tasks", json={"prompt": "ask me", "plan_only": True}).json()
         _wait_status(client, task["id"], "waiting_for_user")
 
         # First connection reads up to the question, then drops.
@@ -200,17 +211,17 @@ class TestToken:
 
     def test_http_requires_token(self, secured):
         assert secured.get("/tasks").status_code == 401
-        assert secured.post("/tasks", json={"prompt": "x"}).status_code == 401
+        assert secured.post("/tasks", json={"prompt": "x", "plan_only": True}).status_code == 401
         assert secured.get(
             "/tasks", headers={"Authorization": "Bearer wrong"}
         ).status_code == 401
         good = {"Authorization": "Bearer s3cret"}
         assert secured.get("/tasks", headers=good).status_code == 200
-        assert secured.post("/tasks", json={"prompt": "x"}, headers=good).status_code == 201
+        assert secured.post("/tasks", json={"prompt": "x", "plan_only": True}, headers=good).status_code == 201
 
     def test_stream_accepts_header_or_first_message(self, secured):
         good = {"Authorization": "Bearer s3cret"}
-        task = secured.post("/tasks", json={"prompt": "quick"}, headers=good).json()
+        task = secured.post("/tasks", json={"prompt": "quick", "plan_only": True}, headers=good).json()
 
         with secured.websocket_connect(f"/tasks/{task['id']}/stream", headers=good) as ws:
             assert ws.receive_json()["type"] == "user_message"
@@ -221,7 +232,7 @@ class TestToken:
 
     def test_stream_rejects_bad_token(self, secured):
         good = {"Authorization": "Bearer s3cret"}
-        task = secured.post("/tasks", json={"prompt": "quick"}, headers=good).json()
+        task = secured.post("/tasks", json={"prompt": "quick", "plan_only": True}, headers=good).json()
 
         with secured.websocket_connect(
             f"/tasks/{task['id']}/stream", headers={"Authorization": "Bearer nope"}

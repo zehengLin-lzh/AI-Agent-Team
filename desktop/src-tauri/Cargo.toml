@@ -8,6 +8,11 @@ edition = "2021"
 name = "mat_agent_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Set by `npm run bundle` for the app that is given to other people: it
+# leaves the path of this checkout out of the program.
+shipped = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

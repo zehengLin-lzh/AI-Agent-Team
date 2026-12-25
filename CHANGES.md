@@ -314,6 +314,108 @@
 
 ### Fixed
 
+- **What the fourth regression of 24 December found.**
+  - *The access token now guards the older endpoints too.* With
+    `AGENT_TEAM_API_TOKEN` set, `/ask`, `/chat`, `/ws`,
+    `/providers/switch` and `/models/switch` answered without it; the
+    first three run a model. They now want the token like `/tasks`
+    does (`/ws` closes with 4401). The command line and the Gradio page
+    read the variable and send it. Without the variable nothing changes.
+  - *Time spent queued is not time worked.* The "took" figure on the
+    result page counted the wait for a free run slot, at the start and
+    again after an answer. It now counts only the run.
+  - *A task that waits for a slot after your answer says so.* It was
+    shown as running. Its status is now `queued` until a slot is free,
+    in the list and on its page, and the status bar counts tasks at
+    work and tasks queued apart ("2 running, 1 queued") and no longer
+    counts tasks that wait for you.
+  - *The app for other people does not carry the builder's paths.* The
+    program in the dmg held the home folder of the machine that built
+    it, user name included, about 390 times, from the build's own file
+    paths. `npm run bundle` now builds through
+    `desktop/scripts/build-bundle.sh`, which maps those paths away and
+    leaves out the path of the checkout (the `shipped` build feature).
+    A build made for this machine (`tauri build`, `tauri dev`) still
+    finds its checkout.
+  - *The top bar no longer overlaps in a narrow window.* The "your
+    checkout" chip was meant to hide below 1024 px and never did: a
+    base `inline-flex` beat `hidden`.
+  - *The restated request stays in your language after you answer.*
+    The agents that read the request first now carry a short language
+    rule of their own.
+  - *Fixed labels in the Chinese interface.* Headings such as
+    "Completeness check", "Self-verification" and "Findings (each with
+    its evidence)", verdict words (MET, COMPLETE), `(MODIFY)` marks,
+    also with a remark, and "Step 3" are shown in Chinese, and THINKER
+    is shown as Soren. So are the verdicts in their other forms
+    ("PARTIALLY MET", "-- met", "none found", also when the line goes
+    on), the labels that carry their value on the same line
+    ("Understanding:", "Kind of work:", "Context used: none",
+    "Strength of argument: MODERATE") and the lines of the import map
+    ("todo.py imports: (none, pure standard library)"). The backend's
+    own notes on a stage ("Read the project: 4 files…", "The review
+    asked for changes…", a switch of source) are shown in Chinese as
+    well. The English interface and the stored text are unchanged.
+  - *The import map is a list.* Its lines, one file under the other
+    with no list marks, ran into one paragraph on the page.
+  - *A new task is not called queued while it is at work.* The list
+    and the status bar kept the "queued" the backend answers a new
+    task with until the next reading of the list, up to two seconds
+    later. The list is now read again right after a task is created.
+  - *Two more lines of pipeline talk are off the page:* "Routing to:
+    PLANNER" without an arrow, and the "Next: <file>" lines the
+    executor writes between files.
+  - *A model cannot be chosen under the automatic source.*
+    `/models/switch` accepted any name there and reported success; it
+    now answers 409 and says to pick a source first.
+  - *A task that writes files needs a folder.* `POST /tasks` accepted a
+    request with neither `execution_path` nor `plan_only`, which the
+    desktop form refuses; it now answers 422.
+  - *The key file is readable by you alone.* `.env` was written with
+    the default mode; it is now 0600 each time a key is saved or
+    removed.
+  - *The new-task form takes back its message.* "Choose a project
+    folder…" stayed on the form after a folder had been chosen.
+  - *A fix round answers in the language of the request.* In one real
+    run the executor wrote its notes in English after the review sent
+    its work back. The fix, re-check and rewrite instructions now say
+    which language to use. Seen once and not reproduced in three
+    replays with the old wording, so this is a guard, not a confirmed fix.
+  - *A review's points sit under their file.* The reviewer indents
+    each file's points four spaces under the file's line; on the page
+    they ran into one paragraph joined by " - ". Lines an agent indents
+    under one another are now drawn as lists, nested where the agent
+    nested them: a review's files and points, the lines under
+    "Plan compliance:", a thinker's risks, and the "-> Why:" lines
+    under a decision. A list numbered from 0 no longer runs into the
+    line above it.
+  - *Proposed tests are shown as code.* What a reviewer writes between
+    "--- TESTS: <file> ---" and "--- END TESTS ---" was shown as prose
+    with its line breaks gone. It is now the file's name over a code
+    block; a sentence written there instead stays a sentence. The
+    opening line of a file or tests block no longer flashes by as text
+    while it is still being typed.
+  - *Plan steps are a list again in Chinese.* "Step 3:" was translated
+    before the steps were turned into a list, so in the Chinese
+    interface a plan's steps and their details ran together. This came
+    in with the label translation above and is fixed with it.
+  - *More fixed labels in Chinese:* "Risks & mitigations", "Why",
+    "Alternative rejected", "Done", "Verification", "Handoff", and the
+    [HIGH] / [MED] / [LOW] marks of a risk.
+  - *No heading inside a code block.* A line such as "Plan:" alone
+    inside a fenced block was drawn as a heading.
+  - *The list follows a task's status at once.* The task list, the
+    status bar, the window title's count and the notice were up to two
+    seconds behind the open task's page, for example when it began to
+    wait for an answer. The list is now read again as soon as the open
+    task reports a status the list does not have.
+  - *Never more tasks at work than slots.* A finished task gave its
+    run slot back before its final status was written, while its
+    changes were being collected; for about a tenth of a second the
+    next task was already running and the list showed three tasks at
+    work on two slots. The slot is now given back after the status is
+    written.
+
 - **Eleven things one more full regression round found, fixed together** (24 December):
   - *No warning after choosing a model source that cannot run.* Switching the source in the status bar did not recheck whether tasks can run, so picking one that is not installed or has no key showed nothing until a task failed. The page now rechecks after every switch and says so at once; a source that works but takes no key gets its own wording ("the source you chose cannot run right now") instead of the missing-key text. `/setup-status` adds `needs_key`. Sources that are not ready are labelled "(not set up)" in the list.
   - *Dragging a divider selected the page's text.* Pressing on a divider no longer starts a text selection, and nothing on the page can be selected until the drag ends.

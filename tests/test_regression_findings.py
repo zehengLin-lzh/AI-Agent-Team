@@ -373,10 +373,29 @@ class TestATaskThatWaitsForAnAnswerHoldsNoRunSlot:
             "the first task says it waits for a slot",
         )
         assert manager.get(asking.id).is_active
+        # "Running" was what the page showed for a task that was doing nothing.
+        await self._until(lambda: manager.get(asking.id).status == TaskStatus.QUEUED, "it shows as queued")
 
         release.set()
         assert (await _finish(manager, busy.id)).status == TaskStatus.COMPLETED
         assert (await _finish(manager, asking.id)).status == TaskStatus.COMPLETED
+        statuses = [e["data"]["status"] for e in store.list_events(asking.id) if e["type"] == "task_status"]
+        assert statuses == ["running", "waiting_for_user", "running", "queued", "running", "completed"]
+        await manager.shutdown()
+
+    @pytest.mark.asyncio
+    async def test_with_a_slot_free_the_reply_goes_straight_on(self, store):
+        async def pipeline(emitter, task):
+            await emitter.emit("waiting_for_user", {"question": "Which?"})
+            await emitter.receive()
+
+        manager = TaskManager(store, pipeline, max_concurrent=1)
+        asking = manager.create("asks")
+        await self._until(lambda: manager.get(asking.id).status == TaskStatus.WAITING_FOR_USER, "the task asks")
+        manager.reply(asking.id, "JSON")
+        assert (await _finish(manager, asking.id)).status == TaskStatus.COMPLETED
+        statuses = [e["data"]["status"] for e in store.list_events(asking.id) if e["type"] == "task_status"]
+        assert "queued" not in statuses
         await manager.shutdown()
 
     @pytest.mark.asyncio
@@ -392,3 +411,99 @@ class TestATaskThatWaitsForAnAnswerHoldsNoRunSlot:
         assert (await manager.cancel(asking.id)).status == TaskStatus.CANCELLED
         assert manager._slots._value == 1
         await manager.shutdown()
+
+
+class TestRoundFourFindings:
+    """One more full regression round: what the page showed right, the API let through."""
+
+    def test_the_old_routes_take_the_token_too(self, monkeypatch):
+        # /ask, /chat and /ws run a model, the two switches change which one:
+        # with a token set they answered callers that had none.
+        from fastapi.testclient import TestClient
+        from starlette.websockets import WebSocketDisconnect
+        from agent_team.server.app import app
+        from agent_team.server.auth import API_TOKEN_ENV, client_headers
+
+        monkeypatch.setenv(API_TOKEN_ENV, "test-token-for-this-test")
+        client = TestClient(app)
+        for path, body in (
+            ("/ask", {}), ("/chat", {}),
+            ("/models/switch", {"model": "x"}), ("/providers/switch", {"provider": "auto"}),
+        ):
+            assert client.post(path, json=body).status_code == 401, path
+            wrong = client.post(path, json=body, headers={"Authorization": "Bearer wrong"})
+            assert wrong.status_code == 401, path
+        # With the token the request gets as far as its own checks.
+        assert client.post("/models/switch", json={}, headers=client_headers()).status_code == 422
+        assert client.post("/ask", json={}, headers=client_headers()).status_code == 422
+        # Reading state stays open: the page asks these before it has a token.
+        for path in ("/health", "/setup-status", "/providers", "/meta"):
+            assert client.get(path).status_code == 200, path
+
+        with pytest.raises(WebSocketDisconnect) as closed:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_text('{"type": "start", "content": "anything"}')
+                ws.receive_text()
+        assert closed.value.code == 4401
+
+    def test_without_a_token_set_the_old_routes_work_as_before(self, monkeypatch):
+        from fastapi.testclient import TestClient
+        from agent_team.server.app import app
+        from agent_team.server.auth import API_TOKEN_ENV, client_headers
+
+        monkeypatch.delenv(API_TOKEN_ENV, raising=False)
+        assert client_headers() == {}
+        client = TestClient(app)
+        assert client.post("/models/switch", json={}).status_code == 422
+        assert client.post("/ask", json={}).status_code == 422
+
+    def test_no_model_can_be_set_under_the_automatic_source(self, monkeypatch):
+        from fastapi.testclient import TestClient
+        from agent_team.llm import registry
+        from agent_team.server.app import app
+        from agent_team.server.auth import API_TOKEN_ENV
+
+        monkeypatch.delenv(API_TOKEN_ENV, raising=False)
+        before = registry.get_active_provider_name()
+        client = TestClient(app)
+        try:
+            assert client.post("/providers/switch", json={"provider": "auto"}).status_code == 200
+            model_before = client.get("/providers").json().get("active_model")
+            refused = client.post("/models/switch", json={"model": "no-such-model"})
+            assert refused.status_code == 409
+            assert "source" in refused.json()["detail"]
+            assert client.get("/providers").json().get("active_model") == model_before
+        finally:
+            registry.set_provider(before)
+
+    def test_the_key_file_is_readable_by_its_owner_only(self, tmp_path, monkeypatch):
+        import stat
+        from agent_team.llm import keys
+
+        env = tmp_path / ".env"
+        env.write_text('OTHER="kept"\n')
+        env.chmod(0o644)
+        monkeypatch.setattr(keys, "ENV_FILE", env)
+        monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+
+        keys.save_key("mistral", "made-up-value-0123456789")
+        assert stat.S_IMODE(env.stat().st_mode) == 0o600
+        assert 'OTHER="kept"' in env.read_text() and "MISTRAL_API_KEY" in env.read_text()
+
+        env.chmod(0o644)
+        keys.remove_key("mistral")
+        assert stat.S_IMODE(env.stat().st_mode) == 0o600
+        assert "MISTRAL_API_KEY" not in env.read_text() and 'OTHER="kept"' in env.read_text()
+
+        env.unlink()
+        keys.save_key("mistral", "made-up-value-0123456789")
+        assert stat.S_IMODE(env.stat().st_mode) == 0o600
+        monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+
+    def test_the_agents_that_read_the_request_are_told_to_keep_its_language(self):
+        from agent_team.agents.closing import BRIEF_LANGUAGE_RULE, LANGUAGE_RULE
+
+        assert "after the user" in BRIEF_LANGUAGE_RULE and "language" in BRIEF_LANGUAGE_RULE
+        # Shorter than the general rule, and says nothing about asking or not asking.
+        assert len(BRIEF_LANGUAGE_RULE) < len(LANGUAGE_RULE) + 120
+        assert "ask" not in BRIEF_LANGUAGE_RULE.lower().replace("answered", "")

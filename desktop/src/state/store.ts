@@ -139,10 +139,17 @@ export const useStore = create<State>((set, get) => {
     if (!timelines[id]) set((s) => ({ timelines: { ...s.timelines, [id]: timeline } }));
     // Text is applied a few times a second, everything else at once.
     const incoming = batch<TaskEvent>(
-      (events) =>
+      (events) => {
         set((s) => ({
           timelines: { ...s.timelines, [id]: applyEvents(s.timelines[id] ?? emptyTimeline(), events) },
-        })),
+        }));
+        // The stream has a change of status before the list does: read the
+        // list now rather than at the next poll, or the list, the status bar
+        // and the notice for "waiting on you" run up to two seconds behind.
+        const status = get().timelines[id]?.status;
+        const listed = get().tasks.find((task) => task.id === id)?.status;
+        if (status && listed && status !== listed) void get().refresh();
+      },
       (event) => event.type === "token",
     );
     batches.set(id, incoming);
@@ -384,6 +391,10 @@ export const useStore = create<State>((set, get) => {
       }
       set((s) => ({ tasks: [created, ...s.tasks] }));
       get().select(created.id);
+      // The answer was written before the task took its run slot, so it says
+      // "queued". Read the list again now rather than at the next poll, or the
+      // list and the status bar call a task that is at work queued for two seconds.
+      void get().refresh();
     },
 
     reply: async (id, content, answers) => {

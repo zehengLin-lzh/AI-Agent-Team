@@ -23,6 +23,8 @@ import typer
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosedError as WsConnectionClosedError
 
+from agent_team.server.auth import client_headers
+
 
 app = typer.Typer(help="Agent Team v8.0 CLI — self-learning AI agent team")
 
@@ -105,7 +107,7 @@ async def _stream(plan_text: str, mode: str, agent_mode: str, execution_path: Op
         )
 
     try:
-        async with ws_connect(_ws_url(), max_size=10 * 1024 * 1024) as ws:
+        async with ws_connect(_ws_url(), additional_headers=client_headers(), max_size=10 * 1024 * 1024) as ws:
             await ws.send(json.dumps({
                 "type": "start",
                 "content": full_plan,

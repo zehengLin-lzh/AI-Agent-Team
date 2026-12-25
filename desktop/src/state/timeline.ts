@@ -91,7 +91,9 @@ export interface Timeline {
   lastAt: string | null;
   /** When the question that is still open was asked; null when none is. */
   askedAt: string | null;
-  /** Milliseconds the run stood still, waiting for the user's answers. */
+  /** Since when the task has been queued for a run slot; null while it has one. */
+  queuedAt: string | null;
+  /** Milliseconds the run stood still: waiting for answers, or queued for a slot. */
   waitedMs: number;
   /** agent id → index of its card that is still streaming. */
   open: Record<string, number>;
@@ -135,7 +137,7 @@ export const shortCount = (count: number) => (count >= 1000 ? `${(count / 1000).
 export function emptyTimeline(): Timeline {
   return {
     items: [], lastSeq: 0, status: null, stages: [], totalTokens: null, spentTokens: 0, outcome: null,
-    startedAt: null, endedAt: null, lastAt: null, askedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
+    startedAt: null, endedAt: null, lastAt: null, askedAt: null, queuedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
   };
 }
 
@@ -161,6 +163,9 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     startedAt: prev.startedAt ?? (event.seq != null && event.ts ? event.ts : null),
     lastAt: event.ts ?? prev.lastAt,
   };
+  // Every task begins queued, with no event to say so: its first event is its
+  // place in the queue, and its first "running" is where the work starts.
+  if (prev.startedAt == null && tl.startedAt != null) tl.queuedAt = tl.startedAt;
   const data = event.data ?? {};
   const agent: string = data.agent ?? "";
 
@@ -376,6 +381,12 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     case "task_status": {
       const status = data.status as TaskStatus;
       tl.status = status;
+      if (status === "queued") {
+        tl.queuedAt = tl.queuedAt ?? event.ts ?? null;
+      } else if (tl.queuedAt && isActive(status)) {
+        tl.waitedMs += msBetween(tl.queuedAt, event.ts);
+        tl.queuedAt = null;
+      }
       if (!isActive(status)) {
         // Nothing can still be streaming once the task is over.
         for (const index of Object.values(tl.open)) patchAgent(index, { streaming: false });
@@ -387,6 +398,11 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
         if (tl.askedAt) {
           tl.waitedMs += msBetween(tl.askedAt, tl.endedAt);
           tl.askedAt = null;
+        }
+        // Ended while still queued (cancelled before its turn): no work either.
+        if (tl.queuedAt) {
+          tl.waitedMs += msBetween(tl.queuedAt, tl.endedAt);
+          tl.queuedAt = null;
         }
         push({ kind: "end", id: nextId(), status, error: data.error });
       }

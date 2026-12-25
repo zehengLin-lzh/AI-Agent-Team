@@ -13,6 +13,8 @@ from typing import Any, Dict, Optional, Tuple
 import httpx
 import gradio as gr
 
+from agent_team.server.auth import client_headers
+
 
 BACKEND_URL = os.getenv("AGENT_TEAM_BACKEND_URL", "http://localhost:8000")
 
@@ -71,7 +73,7 @@ async def submit_plan(
     }
 
     async with httpx.AsyncClient(timeout=300.0) as client:
-        r = await client.post(f"{BACKEND_URL}/ask", json=payload)
+        r = await client.post(f"{BACKEND_URL}/ask", json=payload, headers=client_headers())
         r.raise_for_status()
         data = r.json()
 

@@ -74,6 +74,9 @@ export function Composer() {
   const folderStatus = useFolderStatus(folder.trim());
   // A task cannot start in a folder that is not there.
   const folderMissing = folderStatus !== null && !folderStatus.exists;
+  // What was refused is about what was typed then: once the request, the
+  // folder or the plan-only choice changes, the message no longer applies.
+  useEffect(() => setError(""), [prompt, folder, planOnly, mode]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
