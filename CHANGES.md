@@ -314,6 +314,71 @@
 
 ### Fixed
 
+- **What a real run of 25 December showed, and the regression after it.**
+  - *Code names in a question read as code.* An agent that wrote
+    `` `all_items` `` in a question or in one of its options had the
+    backticks shown as they were, in the question window and in the
+    list of answers given. They are now set as code, as on the rest of
+    the page. The answer goes back to the agents as it was written, and
+    the system notification about a question shows the name without
+    the marks.
+  - *Several steps named at once read as Chinese does.* In the Chinese
+    interface "Step 1–3" came out as "第 1 步–3". A range or a list of
+    steps ("Step 1–3", "Step 2、3", "Step 2/3", "Steps 1-3") is now
+    "第 1–3 步", "第 2、3 步", "第 2/3 步". English sentences and code are
+    left as written.
+  - *A step's number is kept whole in a plan with phases.* "Step 0.1"
+    and "Step 1.10" came out as "第 0 步：1" and "第 1 步：10": the
+    full stop inside the number was read as the end of the label. They
+    are now "第 0.1 步" and "第 1.10 步", "Step 1.x" is "第 1.x 步", and
+    indented "Step 1.2: …" lines become list items like the others.
+    Found by running the page's cleaning over the answers of 13 real
+    tasks.
+  - *A page of another site can no longer open a WebSocket to the
+    backend.* The rule that only this machine's own pages may call the
+    API was a CORS rule, and CORS does not cover WebSockets: a browser
+    opens one to `127.0.0.1` from any website without asking first. On
+    a backend started without `AGENT_TEAM_API_TOKEN` (the CLI's and a
+    developer's default; the desktop app always sets a token) a page
+    the user happened to visit could have opened `/ws` and run the
+    team, or opened a task's stream and answered its question. Both
+    WebSocket routes now refuse a connection whose `Origin` is not this
+    machine or the desktop shell (HTTP 403 at the handshake). A client
+    that is not a browser sends no `Origin` and connects as before.
+  - *What the backend refuses is said in Chinese.* "Folder not found:
+    …", "Task is still running" and the other fixed refusals were shown
+    in English in the Chinese interface. Eight of them are now
+    translated, with their values; one the page does not know is shown
+    as it is.
+  - *The top bar at 640–760 px with large text.* The base branch's name
+    was drawn under the chip that counts the changes, and at 640 px the
+    chip's deletions were cut off. The branches are now clipped where
+    they end, and the search box narrows before a chip is cut.
+  - *A client that vanished is not an error in the backend's log.*
+    When a finished task's stream was closed and the page was already
+    gone without saying so (the app was quit, the connection dropped),
+    the backend logged "Exception in ASGI application" with a long
+    traceback. It is now treated as the ordinary end of the stream.
+    The same when a client connects and goes before giving its token.
+  - *An agent's own "other" choice is dropped in Chinese too.* Agents
+    are told not to add an "Other" option, because the question window
+    always offers "其他，我自己写". One added "其他方式（请直接输入）"
+    anyway, and it was shown beside the page's own: the filter ended in
+    `\b`, which never matches between two Chinese characters. The
+    filter now knows the bare placeholders in both languages ("Other
+    (please specify)", "其他方式（…）", "其他，请说明"), and keeps an
+    answer that only starts that way ("Other files too",
+    "其他文件也一起改"), which the old one dropped in English.
+  - *No marker flashes by while an agent is still typing it.* The
+    lines agents write for the app (`---HANDOFF---`, `---QUESTIONS---`,
+    `--- FILE: … ---`, `--- END FILE ---`) are taken out once whole,
+    but for the moment one was half typed ("---HAND", "--- FIL") it was
+    drawn as text, and a line of dashes under a paragraph is Markdown
+    for a heading, so the paragraph above it flashed large. The half
+    typed last line is now held back until it is whole. Checked by
+    replaying 160 stored answers of real runs one character at a time
+    (420,577 frames): none shows a half marker.
+
 - **What the fourth regression of 24 December found.**
   - *The access token now guards the older endpoints too.* With
     `AGENT_TEAM_API_TOKEN` set, `/ask`, `/chat`, `/ws`,

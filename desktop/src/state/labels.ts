@@ -142,12 +142,23 @@ const IMPORT_DETAILS_ZH: Record<string, string> = {
 const FIELD_LABEL = /^([ \t]*-[ \t]+\*\*)(Status|Summary|Quality)([:：]\*\*)/gm;
 // "(MODIFY)", and with a remark: "(MODIFY, append only)", "(MODIFY: 追加 2 条说明)".
 const FILE_MARK = /\((MODIFY|CREATE|DELETE)(?:[ \t]*[,，:：][ \t]*([^()\n]{1,80}))?\)/g;
+// A step's number as plans write it: "3", and "1.2" or "1.x" in a plan with phases.
+const STEP_NO = String.raw`\d+(?:\.(?:\d+|x\b))*`;
 // A plan's steps: "Step 3: …", also as a list item or in bold.
-const STEP = /^([ \t]*(?:(?:[-*]|\d+[.)])[ \t]+)?(?:\*\*)?)Step (\d+)[ \t]*[:：.][ \t]*/gm;
-// A step named inside a sentence: "回到 Step 1 或 Step 2 修正". Only in a line that
-// is written in Chinese, so an English sentence is not left half translated.
-const STEP_NAMED = /\bStep (\d+)\b/g;
+const STEP = new RegExp(String.raw`^([ \t]*(?:(?:[-*]|\d+[.)])[ \t]+)?(?:\*\*)?)Step (${STEP_NO})[ \t]*(?:[:：]|\.(?![\dx]))[ \t]*`, "gm");
+// A step named inside a sentence: "回到 Step 1 或 Step 2 修正", and several at once:
+// "Step 1–3", "Step 2、3", "Step 2/3". Only in a line that is written in Chinese,
+// so an English sentence is not left half translated.
+const STEP_NAMED = new RegExp(String.raw`\bSteps? (${STEP_NO}(?:(?:[-–—~/]|[ \t]*、[ \t]*)${STEP_NO})*)`, "g");
 const CHINESE = /[\u4e00-\u9fff]/;
+
+/** A `code` span on one line, as agents write names in a sentence. */
+export const CODE_SPAN = /`([^`\n]+)`/;
+
+/** The text without the marks around its `code`, for places that show plain text only. */
+export function withoutCodeMarks(text: string): string {
+  return text.replace(new RegExp(CODE_SPAN.source, "g"), "$1");
+}
 
 /** Runs a change over the lines outside code fences. */
 export function outsideFences(text: string, change: (prose: string) => string): string {
@@ -196,7 +207,7 @@ function lineLabel(line: string): string {
   return `${before}${LINE_LABELS_ZH[label]}${after}${value}`;
 }
 
-/** "Step 2" inside a Chinese sentence, leaving `code` alone. */
+/** "Step 2" and "Step 1–3" inside a Chinese sentence, leaving `code` alone. */
 function stepsNamed(line: string): string {
   return line.split(/(`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(STEP_NAMED, "第 $1 步"))).join("");
 }
@@ -223,6 +234,31 @@ const NOTES_ZH: [RegExp, (...found: string[]) => string][] = [
     (who, what, why, next) => `${who} ${what === "stopped partway" ? "答到一半停了" : "没能回答"}（${why}）。换用 ${next}。`],
   [/^Rate limited, waiting (\d+)s\.\.\. \((\d+)\/(\d+)\)$/, (wait, n, of) => `被限流，等 ${wait} 秒（第 ${n} / ${of} 次）。`],
 ];
+
+/**
+ * What the backend says when it refuses something the page asked for: fixed
+ * English sentences, like its notes. One this does not know is shown as it is.
+ */
+const REFUSALS_ZH: [RegExp, (...found: string[]) => string][] = [
+  [/^Folder not found: (.+)$/, (path) => `找不到文件夹：${path}`],
+  [/^Not a folder: (.+)$/, (path) => `这不是文件夹：${path}`],
+  [/^Task \S+ is already working in (.+)$/, (path) => `已经有任务在 ${path} 里写文件，等它结束再开始。`],
+  [/^Task is not waiting for a reply$/, () => "这个任务现在没有在等回答。"],
+  [/^Task is still running$/, () => "任务还在运行。"],
+  [/^Task has no changes waiting for review$/, () => "这个任务没有待审的改动。"],
+  [/^Task is not running$/, () => "任务已经不在运行了。"],
+  [/^The task's worktree no longer exists\.$/, () => "这个任务的工作文件夹已经不存在了。"],
+];
+
+export function localRefusal(text: string, language: string | undefined): string {
+  if (!language?.toLowerCase().startsWith("zh")) return text;
+  const line = text.trim();
+  for (const [pattern, say] of REFUSALS_ZH) {
+    const found = pattern.exec(line);
+    if (found) return say(...found.slice(1));
+  }
+  return text;
+}
 
 export function localNote(text: string, language: string | undefined): string {
   if (!language?.toLowerCase().startsWith("zh")) return text;

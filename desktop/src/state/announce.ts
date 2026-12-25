@@ -1,6 +1,7 @@
 import i18n from "i18next";
 import { setDockBadge, systemNotify } from "../platform";
 import type { Task } from "../types";
+import { withoutCodeMarks } from "./labels";
 import { loadPrefs, noticesFor, oneLine, waitingCount, worthSending, type Notice } from "./notify";
 
 const sent = new Set<string>();
@@ -11,7 +12,7 @@ function wording(notice: Notice): { title: string; body: string } {
   if (notice.kind === "question") {
     return {
       title: t("notify.questionTitle", { title: task.title, agent: task.pending_question?.agent || t("notify.anAgent") }),
-      body: oneLine(task.pending_question?.question ?? ""),
+      body: oneLine(withoutCodeMarks(task.pending_question?.question ?? "")),
     };
   }
   if (notice.kind === "review") {

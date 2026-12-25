@@ -1,4 +1,5 @@
 """HTTP + WebSocket tests for the Tasks API, using a fake pipeline."""
+import asyncio
 import time
 from contextlib import asynccontextmanager
 
@@ -7,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from agent_team.server.tasks_api import API_TOKEN_ENV, router
+from agent_team.server.tasks_api import API_TOKEN_ENV, router, stream_task
 from agent_team.tasks import TaskManager, TaskStore
 
 
@@ -201,6 +202,87 @@ class TestStream:
             with pytest.raises(WebSocketDisconnect) as exc:
                 ws.receive_json()
         assert exc.value.code == 4404
+
+    def test_a_client_that_vanished_is_not_an_error_when_the_stream_ends(self, client):
+        """A finished task's stream ends by closing; a client gone without a
+        close frame (the app was quit, the network dropped) is nothing to log."""
+        task = client.post("/tasks", json={"prompt": "no question", "plan_only": True}).json()
+        _wait_status(client, task["id"], "completed")
+        sent = []
+
+        class Gone:
+            headers = {}
+            app = client.app
+
+            async def accept(self):
+                pass
+
+            async def send_json(self, event):
+                sent.append(event)
+
+            async def receive_text(self):
+                await asyncio.sleep(3600)
+
+            async def close(self, code=1000):
+                raise WebSocketDisconnect(code=1006)
+
+        # Raised nothing: uvicorn would log "Exception in ASGI application".
+        client.portal.call(stream_task, Gone(), task["id"], 0)
+        assert "complete" in [event["type"] for event in sent]
+
+    def test_a_client_that_vanished_before_giving_its_token_is_not_an_error(self, client, monkeypatch):
+        task = client.post("/tasks", json={"prompt": "no question", "plan_only": True}).json()
+        monkeypatch.setenv(API_TOKEN_ENV, "s3cret")
+
+        class Gone:
+            headers = {}
+            app = client.app
+
+            async def accept(self):
+                pass
+
+            async def receive_text(self):
+                raise WebSocketDisconnect(code=1006)
+
+            async def close(self, code=1000):
+                raise RuntimeError("Unexpected ASGI message 'websocket.close'")
+
+        # Raised nothing, and sent nothing: it never said who it was.
+        client.portal.call(stream_task, Gone(), task["id"], 0)
+
+    @pytest.mark.parametrize("origin", [
+        "https://example.com",
+        "http://localhost.example.com",
+        "http://127.0.0.1.example.com:8000",
+        "https://tauri.localhost.example.com",
+        "null",
+    ])
+    def test_a_page_of_another_site_cannot_open_a_stream(self, client, origin):
+        """CORS does not cover WebSockets, so the stream checks the page itself."""
+        task = client.post("/tasks", json={"prompt": "ask me", "plan_only": True}).json()
+        _wait_status(client, task["id"], "waiting_for_user")
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect(
+                f"/tasks/{task['id']}/stream", headers={"origin": origin},
+            ) as ws:
+                # It must not get as far as answering the task's question.
+                ws.send_json({"type": "reply", "content": "yes"})
+                ws.receive_json()
+        assert client.get(f"/tasks/{task['id']}").json()["status"] == "waiting_for_user"
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/ws", headers={"origin": origin}) as ws:
+                ws.receive_text()
+
+    @pytest.mark.parametrize("origin", [
+        "http://127.0.0.1:8000", "http://localhost:5173", "http://[::1]:8000",
+        "tauri://localhost", "https://tauri.localhost", None,
+    ])
+    def test_this_machines_pages_and_other_clients_still_open_a_stream(self, client, origin):
+        task = client.post("/tasks", json={"prompt": "ask me", "plan_only": True}).json()
+        _wait_status(client, task["id"], "waiting_for_user")
+        headers = {"origin": origin} if origin else {}
+        with client.websocket_connect(f"/tasks/{task['id']}/stream", headers=headers) as ws:
+            assert ws.receive_json()["type"]
 
 
 class TestToken:

@@ -2,7 +2,8 @@ import { Check } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AskedQuestion, ReplyAnswer } from "../types";
-import { Button, errorMessage, fieldClass } from "./ui";
+import { withoutCodeMarks } from "../state/labels";
+import { Button, errorMessage, fieldClass, Inline } from "./ui";
 
 interface Draft {
   picked: string[];
@@ -141,7 +142,7 @@ export function QuestionForm({
         <p className="mb-1 text-small text-ink-soft">{t("ask.count", { n: step + 1, total: questions.length })}</p>
       )}
       <fieldset key={question.id} disabled={busy} className="min-w-0">
-        <legend className="whitespace-pre-wrap text-[0.9375rem] font-semibold leading-snug">{question.text}</legend>
+        <legend className="whitespace-pre-wrap text-[0.9375rem] font-semibold leading-snug"><Inline text={question.text} /></legend>
         <p className="mb-2 mt-0.5 text-small text-ink-soft">
           {t(typedOnly ? "ask.write" : question.multi ? "ask.pickAny" : "ask.pickOne")}
         </p>
@@ -152,7 +153,7 @@ export function QuestionForm({
             rows={3}
             value={draft.text}
             onChange={(e) => update({ text: e.target.value })}
-            aria-label={question.text}
+            aria-label={withoutCodeMarks(question.text)}
             className={`${fieldClass} resize-y text-read`}
           />
         ) : (
@@ -162,7 +163,7 @@ export function QuestionForm({
               return (
                 <button key={option} type="button" aria-pressed={on} onClick={() => pick(option)} className={optionClass(on)}>
                   <Mark on={on} multi={question.multi} />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{option}</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]"><Inline text={option} /></span>
                 </button>
               );
             })}

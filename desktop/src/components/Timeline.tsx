@@ -13,6 +13,7 @@ import { shortCount, usedTokens, type Timeline as TimelineState } from "../state
 import type { AskedQuestion, ChangedFile, ReplyAnswer } from "../types";
 import { isActive } from "../types";
 import { QuestionForm } from "./QuestionForm";
+import { Inline } from "./ui";
 
 export { readableText };
 
@@ -146,21 +147,6 @@ function Foldable({ text, live, closeOn }: { text: string; live: boolean; closeO
         >
           {open ? t("task.showLess") : t("task.showAll")}
         </button>
-      )}
-    </>
-  );
-}
-
-/** Plain text with its `code` spans set as code. */
-function Inline({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/`([^`]+)`/).map((part, i) =>
-        i % 2 ? (
-          <code key={i} className="rounded bg-code px-1 font-mono text-[0.9em]">{part}</code>
-        ) : (
-          part
-        ),
       )}
     </>
   );
@@ -479,14 +465,14 @@ function QuestionDialog({
                 item.answers?.length
                   ? item.answers.map((a, i) => (
                       <div key={`${item.id}-${i}`}>
-                        <dt className="whitespace-pre-wrap font-medium">{a.question}</dt>
-                        <dd className="mt-0.5 whitespace-pre-wrap text-ink-soft [overflow-wrap:anywhere]">{a.answer}</dd>
+                        <dt className="whitespace-pre-wrap font-medium"><Inline text={a.question} /></dt>
+                        <dd className="mt-0.5 whitespace-pre-wrap text-ink-soft [overflow-wrap:anywhere]"><Inline text={a.answer} /></dd>
                       </div>
                     ))
                   : [
                       <div key={item.id}>
-                        <dt className="whitespace-pre-wrap font-medium">{item.question}</dt>
-                        <dd className="mt-0.5 whitespace-pre-wrap text-ink-soft [overflow-wrap:anywhere]">{item.answer}</dd>
+                        <dt className="whitespace-pre-wrap font-medium"><Inline text={item.question} /></dt>
+                        <dd className="mt-0.5 whitespace-pre-wrap text-ink-soft [overflow-wrap:anywhere]"><Inline text={item.answer ?? ""} /></dd>
                       </div>,
                     ],
               )}
