@@ -272,6 +272,15 @@
 
 ### Changed
 
+- **Start inside a project** (25 December). A plus beside Discussions
+  and Tasks starts one in that project. The new-task form, and with it
+  the project named in the top bar, now follows the project last worked
+  in, over restarts too; opening another project in the list moves an
+  empty form there, and the list marks the project the form is for.
+  It used to stay on the folder of the last task that was started.
+- **A short README** (25 December). It says what the app is, shows it,
+  and tells how to install it. Everything else moved unchanged to
+  `docs/REFERENCE.md`. The recording is made again with the new list.
 - **The task list shows its levels** (25 December). A project's name is
   set in bold beside a blue folder that opens and closes, with a line
   between projects. What belongs to it hangs off a line under the folder,

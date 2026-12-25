@@ -115,6 +115,7 @@ function ProjectHeading({
   hint,
   tasks,
   open,
+  current,
   onToggle,
 }: {
   path: string;
@@ -123,6 +124,8 @@ function ProjectHeading({
   hint?: string;
   tasks: Task[];
   open: boolean;
+  /** The new-task form is in view and this is the project it is for. */
+  current: boolean;
   onToggle: () => void;
 }) {
   const { t } = useTranslation();
@@ -135,9 +138,12 @@ function ProjectHeading({
       <button
         type="button"
         aria-expanded={open}
+        aria-current={current ? "true" : undefined}
         title={[path, t(open ? "list.collapse" : "list.expand")].filter(Boolean).join("\n")}
         onClick={onToggle}
-        className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left hover:bg-hover"
+        className={`flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left ${
+          current ? "bg-accent-wash" : "hover:bg-hover"
+        }`}
       >
         <Icon size={15} aria-hidden className={`shrink-0 ${path ? "text-accent" : "text-ink-faint"}`} />
         <span className={`truncate font-semibold ${path ? "text-ink" : "text-ink-soft"}`}>{label}</span>
@@ -234,6 +240,8 @@ function SectionHeading({
   open,
   controls,
   onToggle,
+  addLabel,
+  onAdd,
   children,
 }: {
   label: string;
@@ -241,25 +249,33 @@ function SectionHeading({
   open: boolean;
   controls: string;
   onToggle: () => void;
+  /** What the plus beside the name does, for a tooltip and a screen reader. */
+  addLabel: string;
+  onAdd: () => void;
   /** Said only while folded: what inside still needs the user. */
   children?: ReactNode;
 }) {
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
-    <h4 className="pt-1.5">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? controls : undefined}
-        onClick={onToggle}
-        className="flex h-6 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-small font-medium text-ink-soft hover:bg-hover hover:text-ink"
-      >
-        <Chevron size={13} aria-hidden className="shrink-0 text-ink-faint" />
-        <span className="truncate">{label}</span>
-        <span className="shrink-0 font-normal">{count}</span>
-        {!open && children && <span className="ml-auto shrink-0">{children}</span>}
-      </button>
-    </h4>
+    <div className="flex items-center gap-0.5 pt-1.5">
+      <h4 className="min-w-0 flex-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? controls : undefined}
+          onClick={onToggle}
+          className="flex h-6 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-small font-medium text-ink-soft hover:bg-hover hover:text-ink"
+        >
+          <Chevron size={13} aria-hidden className="shrink-0 text-ink-faint" />
+          <span className="truncate">{label}</span>
+          <span className="shrink-0 font-normal">{count}</span>
+          {!open && children && <span className="ml-auto shrink-0">{children}</span>}
+        </button>
+      </h4>
+      <IconButton label={addLabel} data-add onClick={onAdd} className="size-6 shrink-0">
+        <Plus size={14} aria-hidden />
+      </IconButton>
+    </div>
   );
 }
 
@@ -375,6 +391,7 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
   const select = useStore((s) => s.select);
   const collapsed = useStore((s) => s.collapsedSections);
   const toggleSection = useStore((s) => s.toggleSection);
+  const newTask = useStore((s) => s.newTask);
   const [all, setAll] = useState(false);
 
   const isOpen = (section: ProjectSection) => !collapsed.includes(sectionKey(group.path, section));
@@ -411,6 +428,8 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
           open={isOpen("discussions")}
           controls={`${id}-d`}
           onToggle={() => toggleSection(group.path, "discussions")}
+          addLabel={t("project.addDiscussion", { project: project.name })}
+          onAdd={() => go(() => show({ kind: "newDiscussion", project: project.id }))}
         />
         {isOpen("discussions") && (
           <div id={`${id}-d`}>
@@ -435,15 +454,6 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
                 {all ? t("project.showFewer") : t("project.showAll", { count: group.discussions.length })}
               </button>
             )}
-            {group.discussions.length === 0 && (
-              <button
-                type="button"
-                onClick={() => go(() => show({ kind: "newDiscussion", project: project.id }))}
-                className={`h-6 w-full cursor-pointer rounded-md pr-2 text-left text-small text-ink-soft hover:bg-hover hover:text-ink ${IN_LIST}`}
-              >
-                {t("project.startDiscussion")}
-              </button>
-            )}
           </div>
         )}
       </div>
@@ -455,6 +465,8 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
           open={isOpen("tasks")}
           controls={`${id}-t`}
           onToggle={() => toggleSection(group.path, "tasks")}
+          addLabel={t("project.addTask", { project: project.name })}
+          onAdd={() => go(() => newTask(project.id))}
         >
           {inside.waiting > 0 ? (
             <span className="font-medium text-wait">{t("project.waitingInside", { count: inside.waiting })}</span>
@@ -561,6 +573,8 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
   const setLayout = useStore((s) => s.setLayout);
   // The project the window is on: a discussion started from the menu belongs to it.
   const here = useStore((s) => pageProject(s) ?? s.tasks.find((task) => task.id === s.selected)?.project_id ?? null);
+  // While the new-task form is in view, the project it is for is marked in the list.
+  const composeIn = useStore((s) => (s.page || s.selected ? null : s.composeFolder.trim()));
   const go = (act: () => void) => {
     act();
     onNavigate();
@@ -575,7 +589,7 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
           <MessageCircle size={15} aria-hidden />
         </IconButton>
         <NewMenu
-          onTask={() => go(newTask)}
+          onTask={() => go(() => newTask())}
           onDiscussion={() => go(() => show({ kind: "newDiscussion", project: here }))}
           onImport={() => go(() => setImportOpen(true))}
         />
@@ -596,6 +610,7 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
                 hint={group.project ? projectHint(group.project, projects) : undefined}
                 tasks={group.tasks}
                 open={open}
+                current={composeIn !== null && group.path !== "" && group.path === composeIn}
                 onToggle={() => toggleProject(group.path)}
               />
               {open &&

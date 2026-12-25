@@ -25,6 +25,7 @@ const WATCH_MAX_MS = 8000;
 /** Every this many readings of the task list, the projects are read again too (their counts move). */
 const PROJECTS_EVERY = 5;
 const RECENT_KEY = "matAgent.recentFolders";
+const COMPOSE_KEY = "matAgent.composeFolder";
 const TABS_KEY = "matAgent.tabs";
 const LAYOUT_KEY = "matAgent.layout";
 const COLLAPSED_KEY = "matAgent.collapsedProjects";
@@ -175,7 +176,11 @@ interface State {
    * The new-task form. Started while a project is in view (one of its pages,
    * discussions or tasks), it is already in that project's folder.
    */
-  newTask: () => void;
+  /** Opens the new-task form, for one project or else for the one in view. */
+  newTask: (project?: string) => void;
+  /** Whether something is written in the new-task form: its folder is then left alone. */
+  composing: boolean;
+  setComposing: (composing: boolean) => void;
   /** Goes up each time the backend is reached again after being away: what failed meanwhile is read again. */
   reconnects: number;
   /** What has been typed and not sent, by where: a discussion's id, or the key of a form that starts one. */
@@ -221,10 +226,28 @@ function loadRecent(): string[] {
   return Array.isArray(saved) ? saved.filter((p) => typeof p === "string") : [];
 }
 
+/** The folder a new task starts in: the project last worked in, over restarts too. */
+function loadComposeFolder(): string {
+  const saved = loadJson(COMPOSE_KEY);
+  return typeof saved === "string" && saved ? saved : (loadRecent()[0] ?? "");
+}
+
 /** False until the task list has been read once from the current backend. */
 let listed = false;
 
 export const useStore = create<State>((set, get) => {
+  /** The next new task belongs to this project, as the top bar says while the form is in view. */
+  const composeIn = (root: string | undefined) => {
+    if (!root) return;
+    localStorage.setItem(COMPOSE_KEY, JSON.stringify(root));
+    if (get().composeFolder !== root) set({ composeFolder: root });
+  };
+  /** The folder of the project the window is on, if it is on one. */
+  const rootInView = () => {
+    const s = get();
+    const here = pageProject(s) ?? s.tasks.find((task) => task.id === s.selected)?.project_id ?? null;
+    return s.projects.find((p) => p.id === here)?.root;
+  };
   const follow = (id: string) => {
     if (streams.has(id)) return;
     const { backend, timelines } = get();
@@ -447,7 +470,9 @@ export const useStore = create<State>((set, get) => {
     timelines: {},
     streamStates: {},
     recentFolders: loadRecent(),
-    composeFolder: loadRecent()[0] ?? "",
+    composeFolder: loadComposeFolder(),
+    composing: false,
+    setComposing: (composing) => set({ composing }),
     tabs: loadTabs(),
     layout: loadLayout(),
     collapsedProjects: loadCollapsed(),
@@ -456,6 +481,10 @@ export const useStore = create<State>((set, get) => {
       const collapsedProjects = now.includes(path) ? now.filter((p) => p !== path) : [...now, path];
       localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsedProjects));
       set({ collapsedProjects });
+      // Opening a project beside an empty form is choosing where to work.
+      const s = get();
+      const opened = now.includes(path);
+      if (opened && !s.selected && !s.page && !s.composing) composeIn(s.projects.find((p) => p.root === path)?.root);
     },
     collapsedSections: loadSections(),
     toggleSection: (path, section) => {
@@ -539,6 +568,7 @@ export const useStore = create<State>((set, get) => {
       if (key && !get().tabs.includes(key)) setTabs([...get().tabs, key]);
       if (task) follow(task);
       if (view.kind === "discussion") void get().loadDiscussion(view.id).catch(() => {});
+      if (view.kind !== "compose") composeIn(rootInView());
     },
 
     openProject: (id, page) => get().show({ kind: "project", id, page }),
@@ -666,11 +696,8 @@ export const useStore = create<State>((set, get) => {
 
     setComposeFolder: (composeFolder) => set({ composeFolder }),
 
-    newTask: () => {
-      const s = get();
-      const here = pageProject(s) ?? s.tasks.find((task) => task.id === s.selected)?.project_id ?? null;
-      const root = s.projects.find((p) => p.id === here)?.root;
-      if (root) set({ composeFolder: root });
+    newTask: (project) => {
+      composeIn(project ? get().projects.find((p) => p.id === project)?.root : rootInView());
       get().show({ kind: "compose" });
     },
 

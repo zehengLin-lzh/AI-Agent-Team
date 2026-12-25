@@ -180,9 +180,8 @@ try {
   const recorder = record();
   await sleep(1400);
 
-  // A new task: where, then what.
-  await clickField(`document.querySelector("#project-folder")`, "the folder field");
-  await type("shop-api");
+  // A new task in the project, from the plus beside its tasks.
+  await click(`document.querySelector('[data-section="tasks"] [data-add]')`, "the plus beside Tasks");
   await sleep(900);
   await clickField(`document.querySelector("main textarea")`, "the prompt box");
   await type("Add discount codes to checkout");

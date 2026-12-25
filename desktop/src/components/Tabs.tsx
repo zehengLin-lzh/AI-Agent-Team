@@ -131,7 +131,7 @@ export function Tabs() {
       )}
       {view.kind !== "compose" && (
         <span className="flex shrink-0 items-center px-1">
-          <IconButton label={t("nav.newTask")} role="tab" aria-selected={false} onClick={newTask}>
+          <IconButton label={t("nav.newTask")} role="tab" aria-selected={false} onClick={() => newTask()}>
             <Plus size={15} aria-hidden />
           </IconButton>
         </span>

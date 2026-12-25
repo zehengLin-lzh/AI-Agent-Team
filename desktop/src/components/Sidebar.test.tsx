@@ -259,6 +259,27 @@ describe("a project in the list", () => {
     expect(control.className).toContain("[@media(hover:none)]:opacity-100");
   });
 
+  it("starts a discussion or a task in the project from the plus beside each heading", async () => {
+    const newTask = vi.fn();
+    await act(async () => useStore.setState({ newTask }));
+    const plus = (name: string) => section(name).querySelector<HTMLButtonElement>("[data-add]")!;
+    expect(plus("discussions").getAttribute("aria-label")).toMatch(/^Start a discussion in /);
+    expect(plus("tasks").getAttribute("aria-label")).toMatch(/^New task in /);
+    await click(plus("discussions"));
+    expect(show).toHaveBeenLastCalledWith({ kind: "newDiscussion", project: "p1" });
+    await click(plus("tasks"));
+    expect(newTask).toHaveBeenCalledWith("p1");
+  });
+
+  it("marks the project the new-task form is for, only while the form is in view", async () => {
+    const marked = () => page.host.querySelectorAll("h3 button[aria-current]").length;
+    const root = useStore.getState().projects.find((p) => p.id === "p1")!.root;
+    await act(async () => useStore.setState({ page: null, selected: null, composeFolder: root }));
+    expect(marked()).toBe(1);
+    await act(async () => useStore.setState({ page: { kind: "project", id: "p1", page: "rules" } }));
+    expect(marked()).toBe(0);
+  });
+
   it("starts a new task through the store, which knows the project in view", async () => {
     const newTask = vi.fn();
     await act(async () => useStore.setState({ newTask }));
