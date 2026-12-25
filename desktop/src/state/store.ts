@@ -384,6 +384,10 @@ export const useStore = create<State>((set, get) => {
       }
       set((s) => ({ tasks: [created, ...s.tasks] }));
       get().select(created.id);
+      // The answer was written before the task took its run slot, so it says
+      // "queued". Read the list again now rather than at the next poll, or the
+      // list and the status bar call a task that is at work queued for two seconds.
+      void get().refresh();
     },
 
     reply: async (id, content, answers) => {

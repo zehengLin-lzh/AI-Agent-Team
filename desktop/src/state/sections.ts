@@ -1,7 +1,7 @@
 import i18n from "i18next";
 import { isActive } from "../types";
 import type { ChangedFile } from "../types";
-import { localLabels } from "./labels";
+import { localLabels, outsideFences } from "./labels";
 import { agentName, type Timeline, type TimelineItem } from "./timeline";
 
 /**
@@ -181,6 +181,10 @@ const QUESTIONS = /-{3}\s*QUESTIONS\s*-{3}[\s\S]*?(-{3}\s*END_QUESTIONS\s*-{3}|$
 const WAITING = /^WAITING_FOR_USER:[\s\S]*?(\n\n|$)/gm;
 // "Routing to: PLANNER", with or without an arrow, tells the pipeline who is next.
 const ROUTING = /^[ \t]*(?:(?:->|→)[ \t]*)?Routing to[ \t]*[:：].*$/gm;
+// A line of the executor's import map: "todo.py imports: (none)". Written one
+// under the other with no list marks, they would run into one paragraph.
+const IMPORT_LINE = /^[ \t]*(`?[\w./-]+\.[A-Za-z0-9]{1,8}`? imports[ \t]*[:：].*)$/gm;
+const importsAsList = (text: string) => outsideFences(text, (part) => part.replace(IMPORT_LINE, "- $1"));
 // Between the files it writes, the executor says which comes next: "Next: tests/test_x.py",
 // and "Next: all files complete" after the last. The files themselves are on the page.
 const NEXT_FILE = /^[ \t]*Next[ \t]*[:：][ \t]*(?:all files complete|[^\s:：]+\.[A-Za-z0-9]{1,8})[ \t]*\.?[ \t]*$/gim;
@@ -289,12 +293,13 @@ export function readableText(text: string, language: string | undefined = i18n.l
     files.push(fileAsCode(path, content));
     return `\n\n\u0000${files.length - 1}\u0000\n\n`;
   });
-  return localLabels(namedAgents(reportsAsLists(withoutClosing(prose
+  const forReaders = prose
     .replace(HANDOFF, "")
     .replace(QUESTIONS, "")
     .replace(WAITING, "")
     .replace(ROUTING, "")
-    .replace(NEXT_FILE, "")
+    .replace(NEXT_FILE, "");
+  return localLabels(namedAgents(reportsAsLists(withoutClosing(importsAsList(forReaders)
     .replace(OWN_NAME, "")
     .replace(LONE_LABEL, "#### $1")))), language)
     .replace(/\n{3,}/g, "\n\n")

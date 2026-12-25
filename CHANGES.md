@@ -347,10 +347,21 @@
     "Completeness check", "Self-verification" and "Findings (each with
     its evidence)", verdict words (MET, COMPLETE), `(MODIFY)` marks,
     also with a remark, and "Step 3" are shown in Chinese, and THINKER
-    is shown as Soren. The backend's own notes on a stage ("Read the
-    project: 4 files…", "The review asked for changes…", a switch of
-    source) are shown in Chinese as well. The English interface and the
-    stored text are unchanged.
+    is shown as Soren. So are the verdicts in their other forms
+    ("PARTIALLY MET", "-- met", "none found", also when the line goes
+    on), the labels that carry their value on the same line
+    ("Understanding:", "Kind of work:", "Context used: none",
+    "Strength of argument: MODERATE") and the lines of the import map
+    ("todo.py imports: (none, pure standard library)"). The backend's
+    own notes on a stage ("Read the project: 4 files…", "The review
+    asked for changes…", a switch of source) are shown in Chinese as
+    well. The English interface and the stored text are unchanged.
+  - *The import map is a list.* Its lines, one file under the other
+    with no list marks, ran into one paragraph on the page.
+  - *A new task is not called queued while it is at work.* The list
+    and the status bar kept the "queued" the backend answers a new
+    task with until the next reading of the list, up to two seconds
+    later. The list is now read again right after a task is created.
   - *Two more lines of pipeline talk are off the page:* "Routing to:
     PLANNER" without an arrow, and the "Next: <file>" lines the
     executor writes between files.

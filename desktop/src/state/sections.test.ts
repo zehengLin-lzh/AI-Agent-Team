@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "../types";
 import { buildSections, parseBrief, readableText, resultOf, secondsBetween, stageOf, tabsOf, workedSeconds } from "./sections";
-import { localNote } from "./labels";
+import { localLabels, localNote } from "./labels";
 import { agentName, applyEvents, emptyTimeline, usedTokens } from "./timeline";
 
 describe("stageOf", () => {
@@ -561,6 +561,52 @@ describe("the fixed labels of an agent's format, for a reader of the Chinese int
     expect(brief?.understanding).toBe("加一个函数");
     expect(brief?.kind).toBe("coding");
     expect(brief?.rest).toContain("还不清楚的地方");
+  });
+
+  it("translates a label that has its value on the same line", () => {
+    expect(localLabels("Understanding: 你想要一个待办功能。", "zh")).toBe("理解: 你想要一个待办功能。");
+    expect(localLabels("Kind of work: 小型 Python 功能", "zh")).toBe("工作类型: 小型 Python 功能");
+    expect(localLabels("Context used: none。当前目录不是 git 仓库。", "zh")).toBe("用到的上下文: 无。当前目录不是 git 仓库。");
+    expect(localLabels("Dependencies: none", "zh")).toBe("依赖关系: 无");
+    expect(localLabels("Best practices notes: none.", "zh")).toBe("最佳实践说明: 无.");
+    expect(localLabels("- **Confirmed approach**: 加一个只读函数", "zh")).toBe("- **确定的做法**: 加一个只读函数");
+    expect(localLabels("Strength of argument: MODERATE(内容正确)", "zh")).toBe("论证强度: 中等(内容正确)");
+    expect(localLabels("Strength of argument: STRONG", "zh")).toBe("论证强度: 强");
+  });
+
+  it("leaves a label alone in an agent's own prose and in the English interface", () => {
+    expect(localLabels("mode: coding", "zh")).toBe("mode: coding");
+    expect(localLabels("The Summary: line is last", "zh")).toBe("The Summary: line is last");
+    expect(localLabels("Dependencies: nonexistent-lib", "zh")).toBe("依赖关系: nonexistent-lib");
+    expect(localLabels("Understanding: 你想要一个待办功能。", "en")).toBe("Understanding: 你想要一个待办功能。");
+    expect(localLabels("```\nMode: fast\ntodo.py imports: (none)\n```", "zh")).toBe("```\nMode: fast\ntodo.py imports: (none)\n```");
+  });
+
+  it("translates \"none found\" when the line goes on", () => {
+    expect(localLabels("- none found。代码和计划里没有 `[UNVERIFIED]` 标记。", "zh")).toBe("- 没有发现。代码和计划里没有 `[UNVERIFIED]` 标记。");
+    expect(localLabels("- none found", "zh")).toBe("- 没有发现");
+    expect(localLabels("none found.", "zh")).toBe("没有发现.");
+    expect(localLabels("- none foundation needed", "zh")).toBe("- none foundation needed");
+  });
+
+  it("translates the lines of the import map", () => {
+    expect(localLabels("todo.py imports: (none, pure standard library)", "zh")).toBe("todo.py 导入：（无，只用标准库）");
+    expect(localLabels("  todo.py imports: (none)", "zh")).toBe("  todo.py 导入：（无）");
+    expect(localLabels("config.py imports: none", "zh")).toBe("config.py 导入：（无）");
+    expect(localLabels("tests/test_todo.py imports: todo (todo.add, todo.clear)", "zh"))
+      .toBe("tests/test_todo.py 导入：todo (todo.add, todo.clear)");
+    expect(localLabels("- `main.py` imports: database.get_db", "zh")).toBe("- `main.py` 导入：database.get_db");
+    expect(localLabels("This module imports: nothing odd", "zh")).toBe("This module imports: nothing odd");
+  });
+
+  it("lists the import map one file to a line, in either language", () => {
+    const map = "Import map:\n  todo.py imports: (none, pure standard library)\n  tests/test_todo.py imports: todo (todo.add, todo.clear)\n\nDone.";
+    expect(readableText(map, "zh")).toBe(
+      "#### 导入关系\n- todo.py 导入：（无，只用标准库）\n- tests/test_todo.py 导入：todo (todo.add, todo.clear)\n\nDone.");
+    expect(readableText(map, "en")).toBe(
+      "#### Import map\n- todo.py imports: (none, pure standard library)\n- tests/test_todo.py imports: todo (todo.add, todo.clear)\n\nDone.");
+    expect(readableText("- `main.py` imports: database.get_db", "en")).toBe("- `main.py` imports: database.get_db");
+    expect(readableText("```\na.py imports: b\n```", "en")).toBe("```\na.py imports: b\n```");
   });
 });
 

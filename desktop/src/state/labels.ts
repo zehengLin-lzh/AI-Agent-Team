@@ -95,8 +95,41 @@ const MARKED = /(--[ \t]*)(partially met|not met|met)(?=[ \t]*(?:$|[:：.。,，
 // What a "partially met" goes on to name: "-- missing: <what>".
 const MISSING = /(部分满足[ \t]*--[ \t]*)missing(?=[ \t]*[:：])/gi;
 const MARKED_ZH: Record<string, string> = { "partially met": "部分满足", "not met": "未满足", "met": "满足" };
-// "- none found": what a check says when it has nothing to list.
-const NOTHING = /^([ \t]*(?:[-*][ \t]+)?)none found[ \t]*\.?[ \t]*$/gim;
+// "- none found": what a check says when it has nothing to list. It may go on:
+// "- none found。代码和计划里没有 …".
+const NOTHING = /^([ \t]*(?:[-*][ \t]+)?)none found(?=[ \t]*(?:$|[.。,，;；:：(（]))/gim;
+// A label of a format with its value on the same line: "Understanding: 你想要 …",
+// "Context used: none", "Strength of argument: MODERATE". Written as the prompts
+// write them, capital first: "mode: x" in an agent's own prose is left alone.
+const LINE_LABELS_ZH: Record<string, string> = {
+  "Best practices notes": "最佳实践说明",
+  "Confirmed approach": "确定的做法",
+  "Context used": "用到的上下文",
+  "Dependencies": "依赖关系",
+  "Kind of work": "工作类型",
+  "Mode": "模式",
+  "Quality": "质量",
+  "Status": "状态",
+  "Strength of argument": "论证强度",
+  "Summary": "总结",
+  "Understanding": "理解",
+  "Unknowns": "还不清楚的地方",
+};
+const LINE_LABEL = new RegExp(
+  `^([ \\t]*(?:[-*][ \\t]+)?(?:\\*\\*)?)(${Object.keys(LINE_LABELS_ZH).join("|")})((?:\\*\\*)?[ \\t]*[:：](?:\\*\\*)?[ \\t]*)(?=\\S)`,
+);
+// The value such a label has when there is nothing to say: "none", "none.", "none。…".
+const NO_VALUE = /^none(?=[ \t]*(?:$|[.。,，;；(（]))/i;
+const STRENGTHS_ZH: Record<string, string> = { STRONG: "强", MODERATE: "中等", WEAK: "弱" };
+const STRENGTH = /^(STRONG|MODERATE|WEAK)\b/;
+// A line of the import map: "todo.py imports: (none, pure standard library)",
+// "tests/test_todo.py imports: todo (todo.add, todo.clear)".
+const IMPORTS = /^([ \t]*(?:[-*][ \t]+)?`?[\w./-]+\.[A-Za-z0-9]{1,8}`?) imports[ \t]*[:：][ \t]*(?:\(none(?:,[ \t]*([^()\n]{1,60}))?\)|none(?=[ \t]*$))?/gm;
+const IMPORT_DETAILS_ZH: Record<string, string> = {
+  "pure standard library": "只用标准库",
+  "standard library only": "只用标准库",
+  "no imports": "没有导入",
+};
 const FIELD_LABEL = /^([ \t]*-[ \t]+\*\*)(Status|Summary|Quality)([:：]\*\*)/gm;
 // "(MODIFY)", and with a remark: "(MODIFY, append only)", "(MODIFY: 追加 2 条说明)".
 const FILE_MARK = /\((MODIFY|CREATE|DELETE)(?:[ \t]*[,，:：][ \t]*([^()\n]{1,80}))?\)/g;
@@ -108,7 +141,7 @@ const STEP_NAMED = /\bStep (\d+)\b/g;
 const CHINESE = /[\u4e00-\u9fff]/;
 
 /** Runs a change over the lines outside code fences. */
-function outsideFences(text: string, change: (prose: string) => string): string {
+export function outsideFences(text: string, change: (prose: string) => string): string {
   return text
     .split(/(^[ \t]*(?:```|~~~)[^\n]*\n[\s\S]*?^[ \t]*(?:```|~~~)[ \t]*$)/m)
     .map((part, i) => (i % 2 ? part : change(part)))
@@ -127,14 +160,30 @@ export function localLabels(text: string, language: string | undefined): string 
       .replace(MARKED, (_m, before: string, word: string) => `${before}${MARKED_ZH[word.toLowerCase()]}`)
       .replace(MISSING, "$1缺少")
       .replace(NOTHING, (_m, before: string) => `${before}没有发现`)
+      .replace(IMPORTS, (found: string, file: string, detail?: string) => {
+        if (!/\bnone\b/.test(found.slice(file.length))) return `${file} 导入：`;
+        const said = detail?.trim();
+        return `${file} 导入：（无${said ? `，${IMPORT_DETAILS_ZH[said.toLowerCase()] ?? said}` : ""}）`;
+      })
       .replace(FIELD_LABEL, (_m, before: string, label: string, after: string) => `${before}${FIELDS_ZH[label]}${after}`)
       .replace(FILE_MARK, (_m, mark: string, detail?: string) =>
         `（${MARKS_ZH[mark]}${detail ? `，${MARK_DETAILS_ZH[detail.trim().toLowerCase()] ?? detail.trim()}` : ""}）`)
       .replace(STEP, (_m, before: string, n: string) => `${before}第 ${n} 步：`)
       .split("\n")
-      .map((line) => (CHINESE.test(line) ? stepsNamed(line) : line))
+      .map((line) => lineLabel(CHINESE.test(line) ? stepsNamed(line) : line))
       .join("\n"),
   );
+}
+
+/** "Context used: none" → "用到的上下文: 无". The value itself is the agent's and stays. */
+function lineLabel(line: string): string {
+  const found = LINE_LABEL.exec(line);
+  if (!found) return line;
+  const [all, before, label, after] = found;
+  let value = line.slice(all.length);
+  if (NO_VALUE.test(value)) value = value.replace(NO_VALUE, "无");
+  else if (label === "Strength of argument") value = value.replace(STRENGTH, (word) => STRENGTHS_ZH[word]);
+  return `${before}${LINE_LABELS_ZH[label]}${after}${value}`;
 }
 
 /** "Step 2" inside a Chinese sentence, leaving `code` alone. */
