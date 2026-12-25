@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { makeTask } from "../testing";
-import { currentStatus, groupSignal, groupTasks, isCatchingUp, matchesQuery, projectName, taskLine } from "./tasks";
+import { makeDiscussion, makeProject, makeTask } from "../testing";
+import {
+  currentStatus, groupProjects, groupSignal, groupTasks, isCatchingUp, matchesQuery, projectName, taskLine, waitingInside,
+} from "./tasks";
 import { activeAgent, applyEvents, emptyTimeline } from "./timeline";
 
 describe("groupTasks", () => {
@@ -22,6 +24,70 @@ describe("groupTasks", () => {
   it("names a project by its last folder", () => {
     expect(projectName("/work/shop/")).toBe("shop");
     expect(projectName("C:\\work\\shop")).toBe("shop");
+  });
+});
+
+describe("groupProjects", () => {
+  const shop = makeProject({ id: "p1", name: "shop", root: "/work/shop", created_at: "2026-01-01T00:00:00" });
+  const api = makeProject({ id: "p2", name: "api", root: "/work/api", created_at: "2026-01-05T00:00:00" });
+
+  it("groups by folder exactly as before when the backend knows no projects", () => {
+    const tasks = [
+      makeTask({ id: "a", repo_path: "/work/shop" }),
+      makeTask({ id: "b", repo_path: "/work/blog" }),
+      makeTask({ id: "c", repo_path: null, execution_path: null }),
+    ];
+    const groups = groupProjects(tasks, [], []);
+    expect(groups.map((g) => [g.path, g.project, g.tasks.map((t) => t.id)])).toEqual(
+      groupTasks(tasks).map((g) => [g.path, undefined, g.tasks.map((t) => t.id)]),
+    );
+  });
+
+  it("puts a task under its project by id, whatever folder inside it the task named", () => {
+    const groups = groupProjects(
+      [makeTask({ id: "a", project_id: "p1", repo_path: null, execution_path: "/work/shop/docs", isolated: false })],
+      [shop], [],
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({ path: "/work/shop", project: shop });
+  });
+
+  it("lists a project that has no tasks yet, with its discussions", () => {
+    const groups = groupProjects(
+      [makeTask({ id: "a", project_id: "p1" })],
+      [shop, api],
+      [makeDiscussion({ id: "d1", project_id: "p2" }), makeDiscussion({ id: "d2", project_id: "gone" })],
+    );
+    // Just imported, so it comes before a project whose last task is older.
+    expect(groups.map((g) => g.project?.id)).toEqual(["p2", "p1"]);
+    expect(groups[0].tasks).toEqual([]);
+    expect(groups[0].discussions.map((d) => d.id)).toEqual(["d1"]);
+  });
+
+  it("still lifts a project with a question waiting above a newer one", () => {
+    const groups = groupProjects(
+      [makeTask({ id: "a", project_id: "p1", status: "waiting_for_user" }), makeTask({ id: "e", project_id: null, repo_path: null, execution_path: null })],
+      [shop, api], [],
+    );
+    expect(groups.map((g) => g.path)).toEqual(["/work/shop", "/work/api", ""]);
+  });
+
+  it("attaches a project to tasks from before projects, by their folder", () => {
+    const groups = groupProjects([makeTask({ id: "a", repo_path: "/work/shop" })], [shop], []);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].project).toBe(shop);
+  });
+});
+
+describe("waitingInside", () => {
+  it("counts the tasks that wait for an answer and those that wait for a review", () => {
+    expect(waitingInside([
+      makeTask({ status: "waiting_for_user" }),
+      makeTask({ status: "completed", review: "pending", review_files: 2 }),
+      makeTask({ status: "completed", review: "pending", review_files: 1 }),
+      makeTask({ status: "running" }),
+      makeTask({ status: "completed", review: "merged" }),
+    ])).toEqual({ waiting: 1, review: 2 });
   });
 });
 

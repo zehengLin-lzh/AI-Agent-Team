@@ -251,3 +251,51 @@ describe("timeline", () => {
     expect(JSON.stringify(a)).toBe(snapshot);
   });
 });
+
+describe("the project rules a run carried", () => {
+  it("is nothing until the backend says", () => {
+    expect(emptyTimeline().projectContext).toBeNull();
+  });
+
+  it("keeps the rules, how many there were to choose from, and whether the brief was read", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("user_message", { content: "add search" }),
+      stored("project_context", {
+        rules: [{ id: "r1", text: "Run npm test", origin: "extracted", stages: ["executor", "reviewer"] }],
+        available: 6,
+        brief: true,
+      }),
+    ]);
+    expect(tl.projectContext).toEqual({
+      rules: [{ id: "r1", text: "Run npm test", origin: "extracted", stages: ["executor", "reviewer"] }],
+      available: 6,
+      brief: true,
+    });
+    // It is said beside the run, not as a step of it.
+    expect(tl.items).toHaveLength(1);
+  });
+
+  it("lists a rule once when it is reported again, with every stage that got it", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [
+      stored("project_context", { rules: [{ id: "r1", text: "Run npm test", origin: "extracted", stages: ["planner"] }], available: 4, brief: true }),
+      stored("project_context", {
+        rules: [
+          { id: "r1", text: "Run npm test", origin: "extracted", stages: ["planner", "reviewer"] },
+          { id: "r2", text: "No lock files", origin: "extracted", stages: [] },
+        ],
+        available: 4,
+        brief: false,
+      }),
+    ]);
+    expect(tl.projectContext?.rules.map((rule) => [rule.id, rule.stages])).toEqual([["r1", ["planner", "reviewer"]], ["r2", []]]);
+    expect(tl.projectContext?.brief).toBe(true);
+  });
+
+  it("puts up with a payload that is not what was promised", () => {
+    seq = 0;
+    const tl = applyEvents(emptyTimeline(), [stored("project_context", { rules: "none", available: "many" })]);
+    expect(tl.projectContext).toEqual({ rules: [], available: 0, brief: false });
+  });
+});

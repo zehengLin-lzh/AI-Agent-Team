@@ -34,7 +34,11 @@ export function tidy(text: string): string {
     .join("\n");
 }
 
-function Prose({ text }: { text: string }) {
+/**
+ * Markdown as the app shows it. `plain` skips the tidying of a plan's "Step N:"
+ * lines: a document or a reply is shown as it was written.
+ */
+export function Prose({ text, plain = false }: { text: string; plain?: boolean }) {
   return (
     <div className="prose-agent">
       <Markdown
@@ -43,7 +47,7 @@ function Prose({ text }: { text: string }) {
           a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
         }}
       >
-        {tidy(text)}
+        {plain ? text : tidy(text)}
       </Markdown>
     </div>
   );

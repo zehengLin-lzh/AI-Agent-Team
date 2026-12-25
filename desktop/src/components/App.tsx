@@ -3,7 +3,10 @@ import { useTranslation } from "react-i18next";
 import { isDesktopApp } from "../platform";
 import { LAYOUT_LIMITS, useStore } from "../state/store";
 import { Composer } from "./Composer";
+import { DiscussionPage } from "./DiscussionPage";
+import { ImportDialog } from "./ImportDialog";
 import { JumpPalette } from "./JumpPalette";
+import { ProjectView } from "./ProjectView";
 import { Rail } from "./Rail";
 import { Resizer } from "./Resizer";
 import { ReviewPanel } from "./ReviewPanel";
@@ -120,6 +123,9 @@ export function App() {
   const { t } = useTranslation();
   const init = useStore((s) => s.init);
   const selected = useStore((s) => s.selected);
+  const page = useStore((s) => s.page);
+  const importOpen = useStore((s) => s.importOpen);
+  const setImportOpen = useStore((s) => s.setImportOpen);
   const task = useStore((s) => s.tasks.find((x) => x.id === s.selected));
   const failed = useStore((s) => s.connection === "failed");
   const preparing = useStore((s) => s.connection === "connecting" && s.startup?.step === "preparing");
@@ -236,6 +242,12 @@ export function App() {
               <StartupFailure />
             ) : preparing ? (
               <StartupPreparing />
+            ) : page?.kind === "project" ? (
+              <ProjectView key={`${page.id}:${page.page}`} id={page.id} page={page.page} />
+            ) : page?.kind === "discussion" ? (
+              <DiscussionPage key={page.id} id={page.id} />
+            ) : page?.kind === "newDiscussion" ? (
+              <DiscussionPage key={`new:${page.project}`} project={page.project} />
             ) : selected ? (
               <TaskView key={selected} taskId={selected} />
             ) : (
@@ -265,6 +277,7 @@ export function App() {
       <StatusBar />
 
       <JumpPalette open={jumpOpen} onClose={() => setJumpOpen(false)} />
+      <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
       <SettingsDialog
         open={settingsOpen}
         onClose={() => {

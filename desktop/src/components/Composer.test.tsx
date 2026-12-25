@@ -63,12 +63,30 @@ describe("the new task form", () => {
     expect(start().disabled).toBe(true);
   });
 
-  it("says so for a plan too, which would read the folder", async () => {
-    repoStatus.mockResolvedValue(missing);
+  it("starts tasks that write: there is no plan-only choice, and talking it through is a discussion", async () => {
+    repoStatus.mockResolvedValue(plain);
+    const createTask = vi.fn(async () => {});
+    useStore.setState({
+      createTask,
+      meta: { name: "", version: "", modes: ["thinking", "coding", "brainstorming", "architecture"], token_required: false },
+    } as never);
     await show();
-    await act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
-    expect(host.textContent).toContain("This folder does not exist.");
-    expect(start().disabled).toBe(true);
+    expect(host.querySelector("input[type=checkbox]")).toBeNull();
+    expect([...host.querySelectorAll("option")].map((o) => o.value)).toEqual(["thinking", "coding", "architecture"]);
+
+    await act(async () => start().click());
+    expect(createTask).toHaveBeenCalledWith({
+      prompt: "write hello.txt", mode: "coding", execution_path: "/projects/gone", plan_only: false,
+    });
+  });
+
+  it("asks for a folder before it starts", async () => {
+    const createTask = vi.fn(async () => {});
+    useStore.setState({ createTask, composeFolder: "" } as never);
+    await show();
+    await act(async () => start().click());
+    expect(createTask).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Choose a project folder.");
   });
 
   it("looks again when the window comes back, so a folder that reappeared can be used", async () => {
@@ -85,12 +103,10 @@ describe("the new task form", () => {
     expect(start().disabled).toBe(false);
   });
 
-  it("starts in a folder that exists, and keeps the folder note to runs that write", async () => {
+  it("starts in a folder that exists, and says what will happen to it", async () => {
     repoStatus.mockResolvedValue(plain);
     await show();
     expect(start().disabled).toBe(false);
     expect(host.textContent).toContain("Not a git repository");
-    await act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
-    expect(host.textContent).not.toContain("Not a git repository");
   });
 });

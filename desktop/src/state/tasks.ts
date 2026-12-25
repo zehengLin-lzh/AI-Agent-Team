@@ -1,5 +1,5 @@
 import type { StreamState } from "../api/stream";
-import type { Task, TaskStatus } from "../types";
+import type { DiscussionSummary, Project, Task, TaskStatus } from "../types";
 import { isActive } from "../types";
 
 /** The folder a task belongs to: its repository if isolated, else the chosen folder. */
@@ -36,6 +36,54 @@ export function groupTasks(tasks: Task[]): TaskGroup[] {
     else groups.set(path, [task]);
   }
   return [...groups].map(([path, list]) => ({ path, tasks: list }));
+}
+
+export interface ProjectGroup extends TaskGroup {
+  /** The project as the backend knows it; absent for tasks with no folder, and on an older backend. */
+  project?: Project;
+  /** The project's discussions, most recently updated first. */
+  discussions: DiscussionSummary[];
+}
+
+/**
+ * The list's groups: the backend's projects, each with its tasks and
+ * discussions, and beside them the tasks that belong to no project (grouped
+ * by folder, as before projects existed). A project with a question waiting
+ * comes first; the rest follow by what happened in them most recently, so a
+ * project just imported is at the top and not below every older one.
+ */
+export function groupProjects(tasks: Task[], projects: Project[], discussions: DiscussionSummary[]): ProjectGroup[] {
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const groups = new Map<string, ProjectGroup>();
+  const groupAt = (path: string, project?: Project) => {
+    let group = groups.get(path);
+    if (!group) groups.set(path, (group = { path, tasks: [], discussions: [], project }));
+    group.project ??= project;
+    return group;
+  };
+  for (const task of orderTasks(tasks)) {
+    const project = task.project_id ? byId.get(task.project_id) : undefined;
+    groupAt(project?.root ?? projectPath(task), project).tasks.push(task);
+  }
+  for (const project of projects) groupAt(project.root, project);
+  for (const discussion of discussions) {
+    const project = byId.get(discussion.project_id);
+    if (project) groupAt(project.root, project).discussions.push(discussion);
+  }
+  const latest = (group: ProjectGroup) =>
+    [group.project?.created_at ?? "", ...group.tasks.map((t) => t.created_at), ...group.discussions.map((d) => d.updated_at)]
+      .reduce((a, b) => (a > b ? a : b));
+  const waits = (group: ProjectGroup) => group.tasks.some((t) => t.status === "waiting_for_user");
+  // The sort is stable: groups that tie keep the order their tasks came in.
+  return [...groups.values()].sort(
+    (a, b) => Number(waits(b)) - Number(waits(a)) || latest(b).localeCompare(latest(a)),
+  );
+}
+
+/** What a folded list of tasks still has to say: how many wait for an answer, how many for a review. */
+export function waitingInside(tasks: Task[]): { waiting: number; review: number } {
+  const lines = tasks.map((task) => taskLine(task, null).kind);
+  return { waiting: lines.filter((k) => k === "waiting").length, review: lines.filter((k) => k === "review").length };
 }
 
 /**

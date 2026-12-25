@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { parseHash, parseTab, tabKey, viewHash, viewOf, type View } from "./views";
+
+const views: View[] = [
+  { kind: "task", id: "t-1" },
+  { kind: "project", id: "p_1", page: "rules" },
+  { kind: "project", id: "p_1", page: "docs" },
+  { kind: "project", id: "p_1", page: "artifacts" },
+  { kind: "discussion", id: "d1" },
+];
+
+describe("views", () => {
+  it("gives every view that can be returned to an address, and reads it back", () => {
+    expect(views.map(viewHash)).toEqual([
+      "#/task/t-1", "#/project/p_1/rules", "#/project/p_1/docs", "#/project/p_1/artifacts", "#/discussion/d1",
+    ]);
+    for (const view of views) expect(parseHash(viewHash(view))).toEqual(view);
+  });
+
+  it("opens a project at its rules when the address names no page", () => {
+    expect(parseHash("#/project/p1")).toEqual({ kind: "project", id: "p1", page: "rules" });
+  });
+
+  it("reads nothing from an address it does not know", () => {
+    for (const hash of ["", "#/", "#/project/p1/settings", "#/discussion/", "#/task/a/b", "#/elsewhere/x"]) {
+      expect(parseHash(hash)).toBeNull();
+    }
+  });
+
+  it("keeps a task's tab under its bare id, so tabs saved before projects still open", () => {
+    expect(tabKey({ kind: "task", id: "t1" })).toBe("t1");
+    expect(parseTab("t1")).toEqual({ kind: "task", id: "t1" });
+    for (const view of views) expect(parseTab(tabKey(view)!)).toEqual(view);
+  });
+
+  it("does not keep the two forms that start something as tabs, nor give them an address", () => {
+    expect(tabKey({ kind: "compose" })).toBeNull();
+    expect(tabKey({ kind: "newDiscussion", project: "p1" })).toBeNull();
+    expect(viewHash({ kind: "newDiscussion", project: "p1" })).toBe("#/");
+  });
+
+  it("shows the page when there is one, else the selected task, else the new-task form", () => {
+    expect(viewOf({ selected: null, page: null })).toEqual({ kind: "compose" });
+    expect(viewOf({ selected: "t1", page: null })).toEqual({ kind: "task", id: "t1" });
+    expect(viewOf({ selected: null, page: { kind: "discussion", id: "d1" } })).toEqual({ kind: "discussion", id: "d1" });
+  });
+});

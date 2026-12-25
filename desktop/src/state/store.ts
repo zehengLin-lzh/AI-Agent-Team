@@ -1,23 +1,35 @@
 import { create } from "zustand";
-import { ApiClient, ApiError, OfflineError, type NewTask } from "../api/client";
+import { ApiClient, ApiError, OfflineError, type NewProject, type NewTask } from "../api/client";
 import { TaskStream, type StreamState } from "../api/stream";
 import { backendProgress, isDesktopApp, resolveBackend, restartBackend, saveBackend } from "../platform";
 import { announce } from "./announce";
 import { batch, type Batch } from "./batch";
 import type {
-  Backend, ChangedFile, Meta, ModelInfo, ReplyAnswer, SetupStatus, StartupProgress, Task, TaskEvent,
+  Backend, ChangedFile, Discussion, DiscussionSummary, Meta, ModelInfo, Project, ReplyAnswer, SetupStatus,
+  StartupProgress, Task, TaskEvent,
 } from "../types";
-import { isActive } from "../types";
+import { analysisRunning, isActive } from "../types";
 import { applyEvents, emptyTimeline, type Timeline } from "./timeline";
+import { parseHash, parseTab, tabKey, viewHash, viewOf, type Page, type ProjectPage, type View } from "./views";
 
 /** "failed": the desktop shell could not start the backend at all. */
 export type Connection = "connecting" | "ok" | "offline" | "unauthorized" | "failed";
 
 const POLL_MS = 2000;
+/** How often a project is asked how far its analysis has got, and a discussion whether its reply has come. */
+const ANALYSIS_POLL_MS = 1500;
+const REPLY_POLL_MS = 1000;
+/** Every this many readings of the task list, the projects are read again too (their counts move). */
+const PROJECTS_EVERY = 5;
 const RECENT_KEY = "matAgent.recentFolders";
 const TABS_KEY = "matAgent.tabs";
 const LAYOUT_KEY = "matAgent.layout";
 const COLLAPSED_KEY = "matAgent.collapsedProjects";
+const SECTIONS_KEY = "matAgent.collapsedSections";
+
+/** The two lists under a project that fold on their own. */
+export type ProjectSection = "discussions" | "tasks";
+export const sectionKey = (path: string, section: ProjectSection) => `${path}\n${section}`;
 
 export interface Layout {
   /** Width of the task list, in pixels. */
@@ -49,6 +61,11 @@ function loadCollapsed(): string[] {
   return Array.isArray(saved) ? saved.filter((path): path is string => typeof path === "string") : [];
 }
 
+function loadSections(): string[] {
+  const saved = loadJson(SECTIONS_KEY);
+  return Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : [];
+}
+
 function loadLayout(): Layout {
   const saved = loadJson(LAYOUT_KEY) as Partial<Layout> | null;
   return {
@@ -77,14 +94,28 @@ interface State {
   meta: Meta | null;
   model: ModelInfo | null;
   tasks: Task[];
-  /** Task being viewed; null shows the new-task screen. */
+  /** Projects the backend knows; empty on a backend from before projects. */
+  projects: Project[];
+  /** Every project's discussions, most recently updated first. */
+  discussions: DiscussionSummary[];
+  /** Discussions that have been opened, in full. */
+  threads: Record<string, Discussion>;
+  /** Task being viewed; null shows the new-task screen, or `page` when that is set. */
   selected: string | null;
-  /** Tasks open as tabs, in tab order. */
+  /** A project page or a discussion in view, in place of a task. */
+  page: Page | null;
+  /** What is open as tabs, in tab order: task ids, and the keys of pages (see views.ts). */
   tabs: string[];
   layout: Layout;
   /** Projects whose tasks are hidden in the list, by folder path. */
   collapsedProjects: string[];
   toggleProject: (path: string) => void;
+  /** Lists folded inside a project (see sectionKey). */
+  collapsedSections: string[];
+  toggleSection: (path: string, section: ProjectSection) => void;
+  /** Whether the dialog that adds a project is open. */
+  importOpen: boolean;
+  setImportOpen: (open: boolean) => void;
   /** Changed files per isolated task, as last fetched. */
   changes: Record<string, ChangedFile[]>;
   /** A changed file the task page asked the changes panel to show. */
@@ -103,6 +134,24 @@ interface State {
   refreshModel: () => Promise<void>;
   refreshSetup: () => Promise<void>;
   select: (id: string | null) => void;
+  /** Go to any view: a task, the new-task form, a project page, a discussion. */
+  show: (view: View) => void;
+  openProject: (id: string, page: ProjectPage) => void;
+  openDiscussion: (id: string) => void;
+  /** Read the projects and their discussions again. */
+  refreshProjects: () => Promise<void>;
+  /** Read one project again, e.g. after its rules changed. */
+  refreshProject: (id: string) => Promise<void>;
+  importProject: (project: NewProject) => Promise<Project>;
+  /** Have Carma Doc read the project (again). */
+  analyze: (id: string) => Promise<void>;
+  loadDiscussion: (id: string) => Promise<void>;
+  /** Start a discussion with its first message, and open it. */
+  startDiscussion: (project: string, content: string) => Promise<void>;
+  /** Say something in a discussion; with `team` the whole team answers instead of one agent. */
+  sendMessage: (id: string, content: string, team?: boolean) => Promise<void>;
+  /** Start the task that carries out a discussion's plan, and open it. */
+  implementPlan: (id: string) => Promise<void>;
   closeTab: (id: string) => void;
   setLayout: (patch: Partial<Layout>) => void;
   setComposeFolder: (path: string) => void;
@@ -121,6 +170,16 @@ interface State {
 const streams = new Map<string, TaskStream>();
 const batches = new Map<string, Batch<TaskEvent>>();
 let poller: ReturnType<typeof setInterval> | null = null;
+/** One timer per project being analysed ("p:<id>") or discussion awaiting its reply ("d:<id>"). */
+const watches = new Map<string, ReturnType<typeof setInterval>>();
+const unwatch = (key: string) => {
+  const timer = watches.get(key);
+  if (timer) clearInterval(timer);
+  watches.delete(key);
+};
+/** False once the backend has said it has no projects (an older one): it is not asked again. */
+let projectsSupported = true;
+let readings = 0;
 
 function loadRecent(): string[] {
   const saved = loadJson(RECENT_KEY);
@@ -159,6 +218,8 @@ export const useStore = create<State>((set, get) => {
           streams.delete(id);
           batches.delete(id);
           void get().refresh();
+          // A finished task may have left artifacts, and used rules.
+          void get().refreshProjects();
         }
         if (state === "unauthorized") set({ connection: "unauthorized" });
       },
@@ -174,6 +235,59 @@ export const useStore = create<State>((set, get) => {
 
   const replaceTask = (task: Task) =>
     set((s) => ({ tasks: s.tasks.map((t) => (t.id === task.id ? task : t)) }));
+
+  /** Keep asking about something until `done` says so; one question at a time per key. */
+  const watch = (key: string, everyMs: number, ask: () => Promise<boolean>) => {
+    if (watches.has(key)) return;
+    watches.set(
+      key,
+      setInterval(() => {
+        // Whatever goes wrong, stop: the next reading of the list starts the watch again if it is still due.
+        ask().then((done) => done && unwatch(key), () => unwatch(key));
+      }, everyMs),
+    );
+  };
+
+  const putProject = (project: Project) => {
+    set((s) => ({
+      projects: s.projects.some((p) => p.id === project.id)
+        ? s.projects.map((p) => (p.id === project.id ? project : p))
+        : [project, ...s.projects],
+    }));
+    if (analysisRunning(project.analysis)) {
+      watch(`p:${project.id}`, ANALYSIS_POLL_MS, async () => {
+        const fresh = await get().api!.getProject(project.id);
+        putProject(fresh);
+        return !analysisRunning(fresh.analysis);
+      });
+    }
+  };
+
+  const putThread = (thread: Discussion) => {
+    const { messages: _m, plan: _p, conventions: _c, pending_note: _n, error: _e, ...summary } = thread;
+    set((s) => ({
+      threads: { ...s.threads, [thread.id]: thread },
+      // The one just written in comes first, as the backend lists them.
+      discussions: [summary, ...s.discussions.filter((d) => d.id !== thread.id)]
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
+    }));
+    if (thread.pending) {
+      watch(`d:${thread.id}`, REPLY_POLL_MS, async () => {
+        const fresh = await get().api!.getDiscussion(thread.id);
+        putThread(fresh);
+        return !fresh.pending;
+      });
+    }
+  };
+
+  /** Whether a view still names something this backend has. */
+  const exists = (view: View): boolean => {
+    const s = get();
+    if (view.kind === "task") return s.tasks.some((t) => t.id === view.id);
+    if (view.kind === "project") return s.projects.some((p) => p.id === view.id);
+    if (view.kind === "discussion") return s.discussions.some((d) => d.id === view.id);
+    return true;
+  };
 
   /** Fetch events recorded after a task's stream ended, such as the outcome of a review. */
   const catchUp = async (id: string) => {
@@ -194,11 +308,14 @@ export const useStore = create<State>((set, get) => {
     streams.clear();
     for (const waiting of batches.values()) waiting.cancel();
     batches.clear();
+    for (const key of [...watches.keys()]) unwatch(key);
     listed = false;
+    projectsSupported = true;
+    readings = 0;
     set({
       backend, api: new ApiClient(backend), connection: "connecting",
-      meta: null, model: null, tasks: [], selected: null, timelines: {}, streamStates: {},
-      changes: {}, pickedFile: null, setup: null,
+      meta: null, model: null, tasks: [], selected: null, page: null, timelines: {}, streamStates: {},
+      changes: {}, pickedFile: null, setup: null, projects: [], discussions: [], threads: {},
     });
     try {
       set({ meta: await get().api!.meta() });
@@ -206,16 +323,16 @@ export const useStore = create<State>((set, get) => {
       /* refresh() below reports the connection state */
     }
     await get().refresh();
+    await get().refreshProjects();
     void get().refreshModel();
     void get().refreshSetup();
     if (get().connection === "ok") {
-      // Tabs for tasks this backend no longer has are dropped.
-      const known = new Set(get().tasks.map((t) => t.id));
-      setTabs(get().tabs.filter((id) => known.has(id)));
+      // Tabs for tasks, projects and discussions this backend no longer has are dropped.
+      setTabs(get().tabs.filter((key) => exists(parseTab(key))));
     }
-    // Return to the task named in the address, e.g. after a reload.
-    const fromHash = location.hash.match(/^#\/task\/([\w-]+)$/)?.[1];
-    if (fromHash && get().tasks.some((t) => t.id === fromHash)) get().select(fromHash);
+    // Return to what the address names, e.g. after a reload.
+    const fromHash = parseHash(location.hash);
+    if (fromHash && exists(fromHash)) get().show(fromHash);
   };
 
   const open = async (locate: () => Promise<Backend>) => {
@@ -250,7 +367,11 @@ export const useStore = create<State>((set, get) => {
     meta: null,
     model: null,
     tasks: [],
+    projects: [],
+    discussions: [],
+    threads: {},
     selected: null,
+    page: null,
     timelines: {},
     streamStates: {},
     recentFolders: loadRecent(),
@@ -264,6 +385,16 @@ export const useStore = create<State>((set, get) => {
       localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsedProjects));
       set({ collapsedProjects });
     },
+    collapsedSections: loadSections(),
+    toggleSection: (path, section) => {
+      const key = sectionKey(path, section);
+      const now = get().collapsedSections;
+      const collapsedSections = now.includes(key) ? now.filter((k) => k !== key) : [...now, key];
+      localStorage.setItem(SECTIONS_KEY, JSON.stringify(collapsedSections));
+      set({ collapsedSections });
+    },
+    importOpen: false,
+    setImportOpen: (importOpen) => set({ importOpen }),
     changes: {},
     pickedFile: null,
 
@@ -291,6 +422,12 @@ export const useStore = create<State>((set, get) => {
         set({ tasks, connection: "ok" });
         // Following every active task lets the list say which agent is at work.
         for (const task of tasks) if (isActive(task.status)) follow(task.id);
+        // A task in a folder not seen before has made a project; and now and
+        // then the projects are read again anyway, since their counts move.
+        const known = get().projects;
+        const unknown = tasks.some((t) => t.project_id && !known.some((p) => p.id === t.project_id));
+        readings += 1;
+        if (unknown || readings % PROJECTS_EVERY === 0) void get().refreshProjects();
         if (wasDown) {
           if (!get().meta) set({ meta: await api.meta() });
           void get().refreshModel();
@@ -318,24 +455,90 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
-    select: (id) => {
-      set({ selected: id });
-      const hash = id ? `#/task/${id}` : "#/";
+    select: (id) => get().show(id ? { kind: "task", id } : { kind: "compose" }),
+
+    show: (view) => {
+      const task = view.kind === "task" ? view.id : null;
+      set({ selected: task, page: view.kind === "task" || view.kind === "compose" ? null : view });
+      const hash = viewHash(view);
       if (location.hash !== hash) history.replaceState(null, "", hash);
-      if (id) {
-        if (!get().tabs.includes(id)) setTabs([...get().tabs, id]);
-        follow(id);
+      const key = tabKey(view);
+      if (key && !get().tabs.includes(key)) setTabs([...get().tabs, key]);
+      if (task) follow(task);
+      if (view.kind === "discussion") void get().loadDiscussion(view.id).catch(() => {});
+    },
+
+    openProject: (id, page) => get().show({ kind: "project", id, page }),
+    openDiscussion: (id) => get().show({ kind: "discussion", id }),
+
+    refreshProjects: async () => {
+      const { api } = get();
+      if (!api || !projectsSupported) return;
+      try {
+        const [projects, discussions] = await Promise.all([api.listProjects(), api.listDiscussions()]);
+        set({ projects, discussions });
+        for (const project of projects) if (analysisRunning(project.analysis)) putProject(project);
+        // A reply that is still being written is followed only where it is read.
+        for (const d of discussions) if (d.pending && get().threads[d.id]) void get().loadDiscussion(d.id).catch(() => {});
+      } catch (error) {
+        // A backend from before projects: the list works as it did, by folder.
+        if (error instanceof ApiError && (error.status === 404 || error.status === 405)) projectsSupported = false;
       }
     },
 
-    closeTab: (id) => {
-      const { tabs, selected } = get();
-      const index = tabs.indexOf(id);
+    refreshProject: async (id) => {
+      try {
+        putProject(await get().api!.getProject(id));
+      } catch {
+        /* the next reading of the list brings it */
+      }
+    },
+
+    importProject: async (project) => {
+      const created = await get().api!.createProject(project);
+      putProject(created);
+      return created;
+    },
+
+    analyze: async (id) => {
+      putProject(await get().api!.analyzeProject(id));
+    },
+
+    loadDiscussion: async (id) => {
+      putThread(await get().api!.getDiscussion(id));
+    },
+
+    startDiscussion: async (project, content) => {
+      const thread = await get().api!.createDiscussion(project, content);
+      putThread(thread);
+      get().openDiscussion(thread.id);
+      void get().refreshProject(project);
+    },
+
+    sendMessage: async (id, content, team = false) => {
+      putThread(await get().api!.postMessage(id, content, team));
+    },
+
+    implementPlan: async (id) => {
+      const { task, discussion } = await get().api!.implementDiscussion(id);
+      putThread(discussion);
+      set((s) => ({ tasks: [task, ...s.tasks.filter((t) => t.id !== task.id)] }));
+      get().select(task.id);
+      // Its conventions are now suggested rules, and its plan an artifact.
+      void get().refreshProject(discussion.project_id);
+    },
+
+    closeTab: (key) => {
+      const { tabs } = get();
+      const index = tabs.indexOf(key);
       if (index < 0) return;
-      const rest = tabs.filter((t) => t !== id);
+      const rest = tabs.filter((t) => t !== key);
       setTabs(rest);
       // Closing the tab in view moves to its neighbour, like a browser.
-      if (selected === id) get().select(rest[Math.min(index, rest.length - 1)] ?? null);
+      if (tabKey(viewOf(get())) === key) {
+        const next = rest[Math.min(index, rest.length - 1)];
+        get().show(next ? parseTab(next) : { kind: "compose" });
+      }
     },
 
     setLayout: (patch) => {

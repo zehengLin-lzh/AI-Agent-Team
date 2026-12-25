@@ -56,6 +56,10 @@ export interface Task {
   review: Review;
   /** Changed files waiting for review. */
   review_files: number;
+  /** The project the task belongs to; null for a task with no folder. Absent on an older backend. */
+  project_id?: string | null;
+  /** The discussion whose plan this task carries out, when it was started from one. */
+  discussion_id?: string | null;
 }
 
 /** Where an isolated task's changes stand with the user. */
@@ -155,4 +159,174 @@ export interface SetupStatus {
   has_any_key: boolean;
   /** Whether the active source is one that takes an API key. Absent on an older backend. */
   needs_key?: boolean;
+}
+
+// ── Projects ────────────────────────────────────────────────────────────────
+
+export type AnalysisStatus = "none" | "queued" | "running" | "done" | "failed" | "interrupted";
+
+/** Carma Doc's understanding of a project: docs, diagrams, suggested rules. */
+export interface AnalysisState {
+  status: AnalysisStatus;
+  /** 0..total while it runs. */
+  step: number;
+  total: number;
+  /** What it is doing now, in English ("Writing Architecture"). */
+  message: string;
+  /** HEAD the finished docs describe; null when never run or not a repository. */
+  commit: string | null;
+  finished_at: string | null;
+  error: string | null;
+}
+
+export function analysisRunning(analysis: AnalysisState): boolean {
+  return analysis.status === "queued" || analysis.status === "running";
+}
+
+export interface Project {
+  id: string;
+  /** Folder name. */
+  name: string;
+  /** Absolute path: the git top level, or the folder itself. */
+  root: string;
+  is_repo: boolean;
+  source: "local" | "git";
+  git_url: string | null;
+  created_at: string;
+  /** Current HEAD, short. */
+  head: string | null;
+  /** Docs exist and HEAD has moved since they were written. */
+  stale: boolean;
+  languages: string[];
+  /** Tracked files. */
+  files: number;
+  analysis: AnalysisState;
+  counts: { rules_active: number; rules_proposed: number; artifacts: number; discussions: number };
+}
+
+export type RuleOrigin = "repo" | "extracted" | "carma" | "discussion" | "user";
+export type RuleStatus = "active" | "proposed" | "off" | "ignored";
+
+export interface Rule {
+  id: string;
+  project_id: string;
+  /** "repo" is a rule file in the repository itself, which the app only reads. */
+  origin: RuleOrigin;
+  /** proposed: waits for the user; off: switched off; ignored: dismissed. */
+  status: RuleStatus;
+  /** One line. */
+  text: string;
+  detail: string;
+  /** Globs from the project root; none means the rule always applies. */
+  paths: string[];
+  /** Which of planner, executor, reviewer get it; none means all three. */
+  stages: string[];
+  /** Files it was read from. */
+  evidence: string[];
+  /** How it was checked. */
+  check: string;
+  /** Tasks that carried it. */
+  used_by: number;
+  discussion_id: string | null;
+  editable: boolean;
+  created_at: string;
+}
+
+export type ArtifactKind = "plan" | "answer" | "document" | "query";
+
+export interface ArtifactSummary {
+  id: string;
+  project_id: string;
+  task_id: string | null;
+  discussion_id: string | null;
+  kind: ArtifactKind;
+  title: string;
+  /** Display name of who wrote it, e.g. "Atlas". */
+  agent: string;
+  created_at: string;
+}
+
+export interface Artifact extends ArtifactSummary {
+  /** Markdown, or SQL for a query. */
+  content: string;
+}
+
+export type DocGroup = "onboarding" | "architecture" | "context";
+
+export interface DocSection {
+  key: string;
+  group: DocGroup;
+  title: string;
+  markdown: string;
+}
+
+export interface DocDiagram {
+  key: string;
+  title: string;
+  mermaid: string;
+}
+
+export interface ProjectDocs {
+  analysis: AnalysisState;
+  /** 0 when never written. */
+  version: number;
+  generated_at: string | null;
+  sections: DocSection[];
+  /** Diagrams belong to the architecture group. */
+  diagrams: DocDiagram[];
+  warnings: string[];
+  /** Files the docs were written from. */
+  sources: string[];
+}
+
+export interface DiscussionSummary {
+  id: string;
+  project_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  /** A reply is being written. */
+  pending: boolean;
+  /** The task that carries out its plan, once started. */
+  task_id: string | null;
+}
+
+export interface DiscussionMessage {
+  id: string;
+  role: "user" | "assistant";
+  /** "" for the user; "Atlas"; "Team" for a round of the whole team. */
+  agent: string;
+  kind: "reply" | "team";
+  /** Markdown. */
+  content: string;
+  /** Project files the agent was shown for this reply. */
+  read: string[];
+  created_at: string;
+}
+
+export interface DiscussionPlan {
+  title: string;
+  steps: string[];
+  files: string[];
+  markdown: string;
+}
+
+export interface Discussion extends DiscussionSummary {
+  messages: DiscussionMessage[];
+  plan: DiscussionPlan | null;
+  /** Agreed in the discussion; they become suggested rules when the plan is carried out. */
+  conventions: string[];
+  /** Progress line while a reply is pending. */
+  pending_note: string;
+  /** Why the last reply failed. */
+  error: string | null;
+}
+
+/** Which project rules a task's agents carried, from its `project_context` event. */
+export interface ProjectContext {
+  rules: { id: string; text: string; origin: RuleOrigin; stages: string[] }[];
+  /** Active rules the project had when the task ran. */
+  available: number;
+  /** Whether the planner was given the project brief. */
+  brief: boolean;
 }

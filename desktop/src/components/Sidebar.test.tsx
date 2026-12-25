@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../i18n";
 import { useStore } from "../state/store";
-import { makeTask } from "../testing";
+import { click, makeProject, makeTask, mount, withText } from "../testing";
 import { Sidebar } from "./Sidebar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -95,5 +95,136 @@ describe("projects in the task list", () => {
 
     expect(select).toHaveBeenCalledWith("b");
     expect(heading("blog").getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("a project in the list", () => {
+  let page: Awaited<ReturnType<typeof mount>>;
+  const show = vi.fn();
+  const talk = (n: number) => ({
+    id: `d${n}`, project_id: "p1", title: `Talk ${n}`, created_at: "2026-01-01T00:00:00",
+    updated_at: `2026-01-0${n}T00:00:00`, pending: false, task_id: null,
+  });
+  const section = (name: string) => page.host.querySelector<HTMLElement>(`[data-section=${name}]`)!;
+  const entry = (name: string) => page.host.querySelector<HTMLElement>(`[data-page=${name}]`)!;
+
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    localStorage.clear();
+    show.mockClear();
+    useStore.setState({
+      show,
+      projects: [
+        makeProject({ id: "p1", name: "shop", root: "/work/shop", counts: { rules_active: 5, rules_proposed: 3, artifacts: 8, discussions: 7 } }),
+      ],
+      discussions: [7, 6, 5, 4, 3, 2, 1].map(talk),
+      tasks: [
+        makeTask({ id: "a", title: "Fix rounding", project_id: "p1", status: "completed", review: "pending", review_files: 2 }),
+        makeTask({ id: "b", title: "Add codes", project_id: "p1", status: "waiting_for_user" }),
+        makeTask({ id: "d", title: "Explain tuples", repo_path: null, execution_path: null, isolated: false, project_id: null }),
+      ],
+      timelines: {}, selected: null, page: null, collapsedProjects: [], collapsedSections: [], importOpen: false,
+    });
+    page = await mount(<Sidebar onNavigate={() => {}} />);
+  });
+  afterEach(() => page.unmount());
+
+  it("has its three pages first, each saying what waits there", async () => {
+    expect([...page.host.querySelectorAll("[data-page]")].map((el) => el.getAttribute("data-page"))).toEqual(["rules", "docs", "artifacts"]);
+    expect(entry("rules").textContent).toContain("3 to accept");
+    expect(entry("docs").textContent).toContain("Not written");
+    expect(entry("artifacts").textContent).toContain("8");
+
+    await click(entry("docs"));
+    expect(show).toHaveBeenCalledWith({ kind: "project", id: "p1", page: "docs" });
+  });
+
+  it("says how far the docs have got while they are written, and counts rules when none wait", async () => {
+    await act(async () => {
+      useStore.setState({
+        projects: [makeProject({
+          id: "p1", root: "/work/shop",
+          counts: { rules_active: 5, rules_proposed: 0, artifacts: 0, discussions: 0 },
+          analysis: { status: "running", step: 4, total: 10, message: "", commit: null, finished_at: null, error: null },
+        })],
+      });
+    });
+    expect(entry("docs").textContent).toContain("4/10");
+    expect(entry("rules").textContent).toBe("Rules5");
+  });
+
+  it("marks the page that is open", async () => {
+    await act(async () => useStore.setState({ page: { kind: "project", id: "p1", page: "rules" } }));
+    expect(entry("rules").getAttribute("aria-current")).toBe("page");
+    expect(entry("docs").getAttribute("aria-current")).toBeNull();
+  });
+
+  it("shows the five latest discussions and the rest on request", async () => {
+    const titles = () => [...section("discussions").querySelectorAll("li")].map((li) => li.querySelector("span")?.textContent);
+    expect(titles()).toEqual(["Talk 7", "Talk 6", "Talk 5", "Talk 4", "Talk 3"]);
+
+    await click(withText(section("discussions"), "button", "Show all 7"));
+    expect(titles()).toHaveLength(7);
+
+    await click(withText(section("discussions"), "li button", "Talk 1"));
+    expect(show).toHaveBeenCalledWith({ kind: "discussion", id: "d1" });
+  });
+
+  it("folds discussions and tasks each by itself, and remembers it for the project", async () => {
+    const heading = (name: string) => section(name).querySelector<HTMLButtonElement>("h4 button")!;
+    expect(heading("tasks").textContent).toContain("2");
+    expect(heading("tasks").textContent).not.toContain("waiting");
+
+    await click(heading("tasks"));
+    expect(section("tasks").querySelectorAll("li")).toHaveLength(0);
+    expect(heading("tasks").getAttribute("aria-expanded")).toBe("false");
+    // Folded, it still says that a task inside waits for the user.
+    expect(heading("tasks").textContent).toContain("1 waiting for you");
+    expect(section("discussions").querySelectorAll("li")).toHaveLength(5);
+    expect(JSON.parse(localStorage.getItem("matAgent.collapsedSections")!)).toEqual(["/work/shop\ntasks"]);
+
+    await click(heading("discussions"));
+    expect(section("discussions").querySelectorAll("li")).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem("matAgent.collapsedSections")!)).toEqual(["/work/shop\ntasks", "/work/shop\ndiscussions"]);
+
+    await click(heading("tasks"));
+    expect(section("tasks").querySelectorAll("li")).toHaveLength(2);
+  });
+
+  it("says on folded tasks that changes wait for review when no question does", async () => {
+    await act(async () => {
+      useStore.setState({ tasks: useStore.getState().tasks.filter((task) => task.id !== "b") });
+    });
+    await click(section("tasks").querySelector("h4 button"));
+    expect(section("tasks").textContent).toContain("1 to review");
+  });
+
+  it("still folds the whole project from its heading", async () => {
+    await click(withText(page.host, "h3 button", "shop"));
+    expect(page.host.querySelector("[data-page]")).toBeNull();
+    expect(page.host.querySelector("[data-section]")).toBeNull();
+    // Tasks with no folder are a group of plain rows, as before.
+    expect(withText(page.host, "li button", "Explain tuples")).toBeDefined();
+  });
+
+  it("offers a new task, a new discussion and an import from the plus", async () => {
+    const plus = page.host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!;
+    await click(plus);
+    const items = () => [...page.host.querySelectorAll<HTMLElement>("[role=menuitem]")];
+    expect(items().map((el) => el.textContent)).toEqual(["New task", "New discussion", "Import project…"]);
+
+    await click(items()[1]);
+    expect(show).toHaveBeenCalledWith({ kind: "newDiscussion", project: null });
+    expect(page.host.querySelector("[role=menu]")).toBeNull();
+
+    // From inside a project, the discussion is that project's.
+    await act(async () => useStore.setState({ page: { kind: "project", id: "p1", page: "rules" } }));
+    await click(plus);
+    await click(items()[1]);
+    expect(show).toHaveBeenLastCalledWith({ kind: "newDiscussion", project: "p1" });
+
+    await click(plus);
+    await click(items()[2]);
+    expect(useStore.getState().importOpen).toBe(true);
   });
 });

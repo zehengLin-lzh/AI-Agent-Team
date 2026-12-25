@@ -1,0 +1,237 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ApiClient } from "../api/client";
+import { makeDiscussion, makeProject, makeTask } from "../testing";
+import type { AnalysisState } from "../types";
+import { useStore } from "./store";
+
+const running: AnalysisState = { status: "running", step: 2, total: 10, message: "", commit: null, finished_at: null, error: null };
+const done: AnalysisState = { ...running, status: "done", step: 10, finished_at: "2026-01-02T00:00:00" };
+
+describe("where the window is", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    history.replaceState(null, "", "#/");
+    useStore.setState({
+      backend: null, api: { getDiscussion: vi.fn(async () => makeDiscussion()) } as unknown as ApiClient,
+      tasks: [makeTask({ id: "t1" }), makeTask({ id: "t2" })],
+      projects: [makeProject({ id: "p1" })], discussions: [makeDiscussion({ id: "d1" })], threads: {},
+      selected: null, page: null, tabs: [],
+    });
+  });
+
+  it("opens a project's page in place of a task, with an address and a tab of its own", () => {
+    useStore.getState().select("t1");
+    useStore.getState().openProject("p1", "docs");
+    let state = useStore.getState();
+    expect(state.page).toEqual({ kind: "project", id: "p1", page: "docs" });
+    // No task is in view while a page is: the changes panel and the token count go with the task.
+    expect(state.selected).toBeNull();
+    expect(location.hash).toBe("#/project/p1/docs");
+    expect(state.tabs).toEqual(["t1", "project:p1:docs"]);
+    expect(JSON.parse(localStorage.getItem("matAgent.tabs")!)).toEqual(["t1", "project:p1:docs"]);
+
+    useStore.getState().select("t1");
+    state = useStore.getState();
+    expect(state.selected).toBe("t1");
+    expect(state.page).toBeNull();
+    expect(location.hash).toBe("#/task/t1");
+    expect(state.tabs).toEqual(["t1", "project:p1:docs"]);
+  });
+
+  it("opens a discussion, reading it in full", async () => {
+    useStore.getState().openDiscussion("d1");
+    expect(useStore.getState().page).toEqual({ kind: "discussion", id: "d1" });
+    expect(location.hash).toBe("#/discussion/d1");
+    expect(useStore.getState().tabs).toEqual(["discussion:d1"]);
+    await vi.waitFor(() => expect(useStore.getState().threads.d1).toBeDefined());
+  });
+
+  it("keeps a discussion not yet started out of the tabs and the address", () => {
+    useStore.getState().show({ kind: "newDiscussion", project: "p1" });
+    expect(useStore.getState().page).toEqual({ kind: "newDiscussion", project: "p1" });
+    expect(useStore.getState().tabs).toEqual([]);
+    expect(location.hash).toBe("#/");
+  });
+
+  it("goes back to the new-task form", () => {
+    useStore.getState().openProject("p1", "rules");
+    useStore.getState().select(null);
+    expect(useStore.getState().page).toBeNull();
+    expect(useStore.getState().selected).toBeNull();
+    expect(location.hash).toBe("#/");
+  });
+
+  it("moves to the neighbour when the tab in view is closed, whatever kind it is", () => {
+    const { select, openProject, openDiscussion, closeTab } = useStore.getState();
+    select("t1");
+    openProject("p1", "rules");
+    openDiscussion("d1");
+    expect(useStore.getState().tabs).toEqual(["t1", "project:p1:rules", "discussion:d1"]);
+
+    closeTab("discussion:d1");
+    expect(useStore.getState().page).toEqual({ kind: "project", id: "p1", page: "rules" });
+
+    // Closing a tab that is not in view leaves the view alone.
+    closeTab("t1");
+    expect(useStore.getState().page).toEqual({ kind: "project", id: "p1", page: "rules" });
+    expect(useStore.getState().tabs).toEqual(["project:p1:rules"]);
+
+    closeTab("project:p1:rules");
+    expect(useStore.getState().page).toBeNull();
+    expect(useStore.getState().selected).toBeNull();
+    expect(location.hash).toBe("#/");
+  });
+
+  it("remembers which lists are folded, per project", () => {
+    const { toggleSection } = useStore.getState();
+    toggleSection("/work/shop", "discussions");
+    toggleSection("/work/api", "tasks");
+    expect(JSON.parse(localStorage.getItem("matAgent.collapsedSections")!)).toEqual(["/work/shop\ndiscussions", "/work/api\ntasks"]);
+    toggleSection("/work/shop", "discussions");
+    expect(useStore.getState().collapsedSections).toEqual(["/work/api\ntasks"]);
+  });
+});
+
+describe("following what is under way", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    useStore.setState({ backend: null, tasks: [], projects: [], discussions: [], threads: {}, selected: null, page: null, tabs: [] });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("asks about a project while it is being read, and stops when it is done", async () => {
+    const getProject = vi.fn(async () => makeProject({ id: "p1", analysis: { ...running, step: 5 } }));
+    const createProject = vi.fn(async () => makeProject({ id: "p1", analysis: running }));
+    useStore.setState({ api: { getProject, createProject } as unknown as ApiClient });
+
+    const created = await useStore.getState().importProject({ source: "local", path: "/work/shop", analyze: true });
+    expect(created.id).toBe("p1");
+    expect(useStore.getState().projects.map((p) => p.id)).toEqual(["p1"]);
+
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(getProject).toHaveBeenCalledTimes(1);
+    expect(useStore.getState().projects[0].analysis.step).toBe(5);
+
+    getProject.mockResolvedValue(makeProject({ id: "p1", analysis: done }));
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(useStore.getState().projects[0].analysis.status).toBe("done");
+
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(getProject).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask about a project that is not being read", async () => {
+    const getProject = vi.fn();
+    const createProject = vi.fn(async () => makeProject({ id: "p2" }));
+    useStore.setState({ api: { getProject, createProject } as unknown as ApiClient });
+    await useStore.getState().importProject({ source: "local", path: "/work/api", analyze: false });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(getProject).not.toHaveBeenCalled();
+  });
+
+  it("starts asking again when a reading is started later", async () => {
+    const getProject = vi.fn(async () => makeProject({ id: "p3", analysis: done }));
+    const analyzeProject = vi.fn(async () => makeProject({ id: "p3", analysis: { ...running, status: "queued" } }));
+    useStore.setState({ api: { getProject, analyzeProject } as unknown as ApiClient, projects: [makeProject({ id: "p3" })] });
+    await useStore.getState().analyze("p3");
+    expect(useStore.getState().projects[0].analysis.status).toBe("queued");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(useStore.getState().projects[0].analysis.status).toBe("done");
+  });
+
+  it("gives up asking when the backend cannot be reached, without failing", async () => {
+    const getProject = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const createProject = vi.fn(async () => makeProject({ id: "p4", analysis: running }));
+    useStore.setState({ api: { getProject, createProject } as unknown as ApiClient });
+    await useStore.getState().importProject({ source: "local", path: "/work/x", analyze: true });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(getProject).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists a discussion first once something is said in it", async () => {
+    const older = makeDiscussion({ id: "d1", updated_at: "2026-01-01T00:00:00" });
+    const newer = makeDiscussion({ id: "d2", updated_at: "2026-01-02T00:00:00" });
+    const postMessage = vi.fn(async () => ({ ...older, updated_at: "2026-01-03T00:00:00" }));
+    useStore.setState({ api: { postMessage } as unknown as ApiClient, discussions: [newer, older] });
+    await useStore.getState().sendMessage("d1", "hello");
+    expect(postMessage).toHaveBeenCalledWith("d1", "hello", false);
+    expect(useStore.getState().discussions.map((d) => d.id)).toEqual(["d1", "d2"]);
+    expect(useStore.getState().threads.d1.updated_at).toBe("2026-01-03T00:00:00");
+  });
+});
+
+describe("coming back after a reload", () => {
+  const answers: Record<string, unknown> = {
+    "/meta": { name: "x", version: "1", modes: ["coding"], token_required: false },
+    "/tasks": { tasks: [] },
+    "/projects": { projects: [makeProject({ id: "p1" })] },
+    "/discussions": { discussions: [makeDiscussion({ id: "d1" })] },
+    "/discussions/d1": makeDiscussion({ id: "d1" }),
+  };
+  const fetched: string[] = [];
+  const start = async (hash: string, tabs: string[] = []) => {
+    localStorage.setItem("matAgent.backendUrl", "http://backend.test");
+    history.replaceState(null, "", hash);
+    useStore.setState({ tabs });
+    await useStore.getState().init();
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    fetched.length = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const path = new URL(url).pathname;
+      fetched.push(path);
+      const body = answers[path];
+      return new Response(JSON.stringify(body ?? { detail: "Not Found" }), { status: body ? 200 : 404 });
+    }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("returns to the project page the address names", async () => {
+    await start("#/project/p1/artifacts");
+    expect(fetched).toContain("/projects");
+    expect(useStore.getState().page).toEqual({ kind: "project", id: "p1", page: "artifacts" });
+    expect(useStore.getState().tabs).toEqual(["project:p1:artifacts"]);
+  });
+
+  it("returns to the discussion the address names", async () => {
+    await start("#/discussion/d1");
+    expect(useStore.getState().page).toEqual({ kind: "discussion", id: "d1" });
+    await vi.waitFor(() => expect(fetched).toContain("/discussions/d1"));
+  });
+
+  it("stays on the new-task form when the address names something that is gone", async () => {
+    await start("#/project/nope/rules");
+    expect(useStore.getState().page).toBeNull();
+    await start("#/discussion/nope");
+    expect(useStore.getState().page).toBeNull();
+  });
+
+  it("works as before against a backend that has no projects, and stops asking it for them", async () => {
+    const saved = answers["/projects"];
+    delete answers["/projects"];
+    try {
+      await start("#/project/p1/rules");
+      expect(useStore.getState().connection).toBe("ok");
+      expect(useStore.getState().projects).toEqual([]);
+      expect(useStore.getState().page).toBeNull();
+      await useStore.getState().refreshProjects();
+      expect(fetched.filter((path) => path === "/projects")).toHaveLength(1);
+    } finally {
+      answers["/projects"] = saved;
+    }
+  });
+
+  it("drops saved tabs for tasks, projects and discussions that are gone, and keeps the rest", async () => {
+    await start("#/", ["gone-task", "project:p1:rules", "project:nope:docs", "discussion:d1", "discussion:nope"]);
+    expect(useStore.getState().tabs).toEqual(["project:p1:rules", "discussion:d1"]);
+  });
+});

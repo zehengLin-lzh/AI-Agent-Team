@@ -35,14 +35,12 @@ function useFolderStatus(path: string): RepoStatus | null {
 
 /**
  * What will happen to the chosen folder: a git repository is worked on in a
- * branch of its own; anything else is written to directly. A run that only
- * plans writes nothing, so it is told only when the folder is not there.
+ * branch of its own; anything else is written to directly.
  */
-function FolderNote({ status, planOnly }: { status: RepoStatus | null; planOnly: boolean }) {
+function FolderNote({ status }: { status: RepoStatus | null }) {
   const { t } = useTranslation();
   if (!status) return null;
   if (!status.exists) return <p className="text-fail">{t("compose.repo.missing")}</p>;
-  if (planOnly) return null;
   if (!status.can_isolate) return <p className="text-warn">{t("compose.repo.plain")}</p>;
   return (
     <p className="text-ink-soft">
@@ -58,7 +56,8 @@ function FolderNote({ status, planOnly }: { status: RepoStatus | null; planOnly:
 
 export function Composer() {
   const { t } = useTranslation();
-  const modes = useStore((s) => s.meta?.modes) ?? ["coding"];
+  // Talking a thing through without writing code is a discussion now, not a kind of task.
+  const modes = (useStore((s) => s.meta?.modes) ?? ["coding"]).filter((m) => m !== "brainstorming");
   const recentFolders = useStore((s) => s.recentFolders);
   const createTask = useStore((s) => s.createTask);
   const ready = useStore((s) => s.connection === "ok");
@@ -68,7 +67,6 @@ export function Composer() {
   // Kept in the store so the top bar can say which branch the task would start from.
   const folder = useStore((s) => s.composeFolder);
   const setFolder = useStore((s) => s.setComposeFolder);
-  const [planOnly, setPlanOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const folderStatus = useFolderStatus(folder.trim());
@@ -78,14 +76,14 @@ export function Composer() {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const path = folder.trim();
-    if (!path && !planOnly) {
+    if (!path) {
       setError(t("compose.folderNeeded"));
       return;
     }
     setBusy(true);
     setError("");
     try {
-      await createTask({ prompt, mode, execution_path: path || null, plan_only: planOnly });
+      await createTask({ prompt, mode, execution_path: path, plan_only: false });
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
@@ -159,15 +157,6 @@ export function Composer() {
               </option>
             ))}
           </select>
-          <label className="flex cursor-pointer items-center gap-1.5 text-ink-soft">
-            <input
-              type="checkbox"
-              checked={planOnly}
-              onChange={(e) => setPlanOnly(e.target.checked)}
-              className="size-3.5 accent-[var(--accent-solid)]"
-            />
-            {t("compose.planOnly")}
-          </label>
           <Button
             type="submit"
             variant="primary"
@@ -182,7 +171,7 @@ export function Composer() {
       </div>
 
       <div className="min-h-[1.25rem] px-1 text-small">
-        <FolderNote status={folderStatus} planOnly={planOnly} />
+        <FolderNote status={folderStatus} />
       </div>
 
       {error && (
