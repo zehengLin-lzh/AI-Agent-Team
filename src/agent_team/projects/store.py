@@ -102,12 +102,16 @@ CREATE TABLE IF NOT EXISTS discussion_messages (
 CREATE INDEX IF NOT EXISTS discussion_messages_of ON discussion_messages (discussion_id, seq);
 """
 
-_PROJECT_FIELDS = {"name", "is_repo", "source", "git_url", "languages", "files", "docs_version"}
+_PROJECT_FIELDS = {"name", "is_repo", "source", "git_url", "languages", "files", "docs_version",
+                   "run_tests"}
 _ANALYSIS_FIELDS = {"status", "step", "total", "message", "commit", "finished_at", "error"}
 _RULE_FIELDS = {"status", "text", "detail", "paths", "stages", "evidence", "check", "discussion_id",
                 "edited"}
 # Columns added after the first release: (table, column, declaration).
-_ADDED_COLUMNS = (("rules", "edited", "INTEGER NOT NULL DEFAULT 0"),)
+_ADDED_COLUMNS = (
+    ("rules", "edited", "INTEGER NOT NULL DEFAULT 0"),
+    ("projects", "run_tests", "TEXT NOT NULL DEFAULT ''"),
+)
 _DISCUSSION_FIELDS = {"title", "pending", "pending_note", "error", "task_id", "plan", "conventions"}
 
 
@@ -147,7 +151,7 @@ class ProjectStore:
             id=row["id"], name=row["name"], root=row["root"], is_repo=bool(row["is_repo"]),
             created_at=row["created_at"], source=row["source"], git_url=row["git_url"],
             languages=json.loads(row["languages"]), files=row["files"],
-            docs_version=row["docs_version"],
+            docs_version=row["docs_version"], run_tests=row["run_tests"],
             analysis=Analysis(
                 status=AnalysisStatus(row["analysis_status"]), step=row["analysis_step"],
                 total=row["analysis_total"], message=row["analysis_message"],

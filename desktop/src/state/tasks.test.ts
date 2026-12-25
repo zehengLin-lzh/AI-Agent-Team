@@ -118,6 +118,7 @@ describe("groupSignal", () => {
 describe("taskLine", () => {
   it("says what the task needs first", () => {
     expect(taskLine(makeTask({ status: "waiting_for_user" }), "Kai")).toEqual({ kind: "waiting" });
+    expect(taskLine(makeTask({ status: "waiting_for_user", pending_question: { about: "plan" } }), "Atlas")).toEqual({ kind: "waiting", plan: true });
     expect(taskLine(makeTask({ status: "running" }), "Kai")).toEqual({ kind: "running", agent: "Kai" });
     expect(taskLine(makeTask({ status: "queued" }), null)).toEqual({ kind: "status" });
     expect(taskLine(makeTask({ review: "pending", review_files: 3 }), null)).toEqual({ kind: "review", files: 3 });

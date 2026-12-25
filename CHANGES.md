@@ -6,6 +6,19 @@
 
 ### Added
 
+- **The project's tests are run before the review** (25 December). A
+  reviewer can only read, so it returned good work because "the tests
+  were not run". The tests now run on what was written, in a throwaway
+  copy inside a macOS sandbox (no writing elsewhere, no internet, no
+  keys), and the reviewer is given the result. You are asked once per
+  project, since this runs code an agent has just written; the switch
+  is on the project's Rules page. The result is shown over the review
+  and on the result page. Python (pytest, unittest) and JavaScript
+  (`npm test`, `node --test`) are recognised, with the packages the
+  project already has; nothing is installed. What the sandbox refuses,
+  a missing package or a test that never ends is reported as "not run",
+  never as a fault in the work. pytest is now installed with the app.
+
 - **Projects, with their rules, documents and artifacts** (25 December).
   A folder a task runs in is now a project that is kept: `projects`,
   with its own store in `data/projects.db`. Under each project the task
@@ -272,6 +285,31 @@
 
 ### Changed
 
+- **One agent reviews, not two** (25 December). In all 11 stored runs
+  where Quinn and Lena both reviewed, they came to the same verdict,
+  over five calls that were most of the cost of a small task. Quinn now
+  reviews alone, in one call, with the test results and with the user's
+  side of things in her brief.
+
+- **You accept the plan before anything is built** (25 December). When
+  the plan is written the task waits: build it, or say what should change
+  and have it written again, as often as needed. If no plan was written,
+  it asks whether to go on. A plan that came from a discussion was
+  accepted there and is built at once. Over the API this is a
+  `waiting_for_user` event with `"about": "plan"`: reply `Build it`, or
+  with the change. The command line is unchanged.
+- **A stage shows as soon as it starts** (25 December). An agent can think
+  for minutes before its first word; until then the page stayed on the
+  stage before, as if nothing went on.
+- **Start inside a project** (25 December). A plus beside Discussions
+  and Tasks starts one in that project. The new-task form, and with it
+  the project named in the top bar, now follows the project last worked
+  in, over restarts too; opening another project in the list moves an
+  empty form there, and the list marks the project the form is for.
+  It used to stay on the folder of the last task that was started.
+- **A short README** (25 December). It says what the app is, shows it,
+  and tells how to install it. Everything else moved unchanged to
+  `docs/REFERENCE.md`. The recording is made again with the new list.
 - **The task list shows its levels** (25 December). A project's name is
   set in bold beside a blue folder that opens and closes, with a line
   between projects. What belongs to it hangs off a line under the folder,
@@ -368,6 +406,12 @@
 
 ### Fixed
 
+- **A review sees everything that was built** (25 December). A reviewer was
+  shown at most about 96,000 characters of plan and code together. On an app
+  written from nothing it was cut off partway, reported the files after the
+  cut as missing, and a whole round went into writing them again. What was
+  built is now shown whole; a local model still gets what fits, and is told
+  that the rest exists.
 - **The app works with other people's models** (25 December). Until now
   it had only been run with the author's own sources; a colleague's key
   failed on every task.

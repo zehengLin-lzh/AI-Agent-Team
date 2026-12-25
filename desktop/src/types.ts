@@ -30,6 +30,8 @@ export interface ReplyAnswer {
 export interface PendingQuestion {
   question?: string;
   agent?: string;
+  /** "plan": the plan is written, and the task waits for the user to accept it. "tests": may the project's tests be run. */
+  about?: string;
   questions?: AskedQuestion[];
 }
 
@@ -209,6 +211,8 @@ export interface Project {
   languages: string[];
   /** Tracked files. */
   files: number;
+  /** Whether its tests may be run before a review; "" until the user was asked. Absent from an older backend. */
+  run_tests?: "" | "yes" | "no";
   analysis: AnalysisState;
   counts: {
     rules_active: number;

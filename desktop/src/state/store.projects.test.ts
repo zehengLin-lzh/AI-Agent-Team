@@ -54,6 +54,50 @@ describe("where the window is", () => {
     expect(location.hash).toBe("#/project/p1/discussion/new");
   });
 
+  it("keeps the new-task form on the project last worked in, also after a restart", () => {
+    useStore.setState({
+      projects: [makeProject({ id: "p1", root: "/work/shop" }), makeProject({ id: "p2", root: "/work/blog" })],
+      composeFolder: "/elsewhere",
+      tasks: [makeTask({ id: "t2", project_id: null })],
+    });
+    const { openProject, show, select } = useStore.getState();
+    openProject("p2", "rules");
+    show({ kind: "compose" });
+    expect(useStore.getState().composeFolder).toBe("/work/blog");
+    expect(JSON.parse(localStorage.getItem("matAgent.composeFolder")!)).toBe("/work/blog");
+    // A task that belongs to no project says nothing about where the next one goes.
+    select("t2");
+    expect(useStore.getState().composeFolder).toBe("/work/blog");
+  });
+
+  it("starts a new task in the project it is asked for, not the one in view", () => {
+    useStore.setState({
+      projects: [makeProject({ id: "p1", root: "/work/shop" }), makeProject({ id: "p2", root: "/work/blog" })],
+    });
+    useStore.getState().openProject("p1", "docs");
+    useStore.getState().newTask("p2");
+    expect(useStore.getState().page).toBeNull();
+    expect(useStore.getState().composeFolder).toBe("/work/blog");
+  });
+
+  it("moves an empty new-task form to the project opened in the list, and leaves one being written alone", () => {
+    useStore.setState({
+      projects: [makeProject({ id: "p1", root: "/work/shop" }), makeProject({ id: "p2", root: "/work/blog" })],
+      collapsedProjects: ["/work/shop", "/work/blog"], composeFolder: "/elsewhere",
+      selected: null, page: null, composing: false,
+    });
+    const { toggleProject, setComposing } = useStore.getState();
+    toggleProject("/work/shop");
+    expect(useStore.getState().composeFolder).toBe("/work/shop");
+    // Folding it away again is not choosing another one.
+    toggleProject("/work/shop");
+    expect(useStore.getState().composeFolder).toBe("/work/shop");
+    setComposing(true);
+    toggleProject("/work/blog");
+    expect(useStore.getState().composeFolder).toBe("/work/shop");
+    setComposing(false);
+  });
+
   it("starts a new task in the folder of the project in view, whichever of its pages that is", () => {
     const rooted = [makeProject({ id: "p1", root: "/work/shop" }), makeProject({ id: "p2", root: "/work/blog" })];
     useStore.setState({

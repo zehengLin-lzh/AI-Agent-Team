@@ -2,7 +2,7 @@ import { Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
-import { currentStatus, isCatchingUp } from "../state/tasks";
+import { currentStatus, isCatchingUp, waitsForPlan } from "../state/tasks";
 import { emptyTimeline } from "../state/timeline";
 import { isActive } from "../types";
 import { ReviewActions } from "./ReviewPanel";
@@ -71,7 +71,7 @@ export function TaskView({ taskId }: { taskId: string }) {
       {/* The branch and the changes are in the top bar; this strip is about the run itself. */}
       <header className="shrink-0 border-b border-line">
         <div className={`${COLUMN} flex h-8 items-center gap-3 text-small`}>
-          {status && <StatusLabel status={status} className="shrink-0 font-medium" />}
+          {status && <StatusLabel status={status} text={status === "waiting_for_user" && task && waitsForPlan(task) ? t("status.waiting_plan") : undefined} className="shrink-0 font-medium" />}
           {task && (
             <span className="flex min-w-0 flex-1 items-center gap-3 text-ink-soft">
               <span className="shrink-0">{t(`mode.${task.mode}`, task.mode)}</span>

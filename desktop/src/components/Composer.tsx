@@ -81,6 +81,14 @@ export function Composer() {
   // folder or the mode changes, the message no longer applies.
   useEffect(() => setError(""), [prompt, folder, mode]);
 
+  // Said to the list beside the form: opening a project there does not move a task already being written.
+  const setComposing = useStore((s) => s.setComposing);
+  const composing = prompt.trim() !== "";
+  useEffect(() => {
+    setComposing(composing);
+    return () => setComposing(false);
+  }, [composing, setComposing]);
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const path = folder.trim();

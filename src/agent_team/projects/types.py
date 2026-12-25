@@ -68,6 +68,8 @@ class Project:
     files: int = 0
     analysis: Analysis = field(default_factory=Analysis)
     docs_version: int = 0
+    # Whether its tests may be run before a review: "" (not asked yet) | "yes" | "no".
+    run_tests: str = ""
 
 
 @dataclass

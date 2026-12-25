@@ -13,7 +13,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 GIF="$REPO_ROOT/demo/desktop-demo.gif"
 PORT="${DEMO_PORT:-8765}"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/agent-team-demo.XXXXXX")"
+# The project's folder is in the picture, so the path to it is a short one.
+WORK="$(mktemp -d /tmp/demo.XXXXXX)"
 SERVER_PID=""
 
 cleanup() {

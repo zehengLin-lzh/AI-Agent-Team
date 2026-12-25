@@ -180,9 +180,8 @@ try {
   const recorder = record();
   await sleep(1400);
 
-  // A new task: where, then what.
-  await clickField(`document.querySelector("#project-folder")`, "the folder field");
-  await type("shop-api");
+  // A new task in the project, from the plus beside its tasks.
+  await click(`document.querySelector('[data-section="tasks"] [data-add]')`, "the plus beside Tasks");
   await sleep(900);
   await clickField(`document.querySelector("main textarea")`, "the prompt box");
   await type("Add discount codes to checkout");
@@ -197,6 +196,17 @@ try {
   await sleep(900);
   await click(`(${answer}).closest("form").querySelector('button[type="submit"]')`, "the send button");
 
+  // The plan is read and accepted before anything is built.
+  const build = byText("[role=tabpanel] button", "Build this plan");
+  await until(build, "the plan", 60_000);
+  await sleep(1800);
+  await click(build, "the button that starts the build");
+  // Asked once per project: may its tests be run on what the agents write?
+  const tests = byText("button", "Run them");
+  await until(tests, "the question about the tests");
+  await sleep(2200);
+  await click(tests, "the button that allows them");
+  await moveTo(620, 560);
   // It finishes on the result page: what was done, and each file it changed.
   const merge = byText("[role=tabpanel] button", "main");
   await until(merge, "the finished task", 120_000);

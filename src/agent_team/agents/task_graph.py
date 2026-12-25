@@ -124,6 +124,12 @@ class TaskGraph:
                 return node.output
         return ""
 
+    def stage_node(self, stage: str) -> TaskNode | None:
+        """The node whose words are the stage's output (see stage_output)."""
+        done = [n for n in self.nodes.values()
+                if n.config.stage == stage and n.status == NodeStatus.COMPLETED]
+        return next((n for n in done if n.config.is_synthesis), done[-1] if done else None)
+
     def all_outputs(self) -> dict[str, str]:
         """Return all completed node outputs keyed by node ID."""
         return {
@@ -201,12 +207,21 @@ class GraphExecutor:
         if errors:
             raise ValueError(f"Invalid task graph: {'; '.join(errors)}")
 
+        plan_settled = False
         while not self.graph.is_complete():
             ready = self.graph.ready_nodes()
             if not ready:
                 # Deadlock — no nodes are ready but graph isn't complete
                 pending = [n.id for n in self.graph.nodes.values() if n.status == NodeStatus.PENDING]
                 raise RuntimeError(f"Task graph deadlock. Pending nodes: {pending}")
+
+            if not plan_settled and any(node.config.stage == "executor" for node in ready):
+                # Building is the long and costly part: the user reads the plan first.
+                plan_settled = True
+                if hasattr(self.team, "settle_plan"):
+                    await self.team.settle_plan(self.graph)
+                if hasattr(self.team, "settle_tests"):
+                    await self.team.settle_tests()
 
             if len(ready) == 1:
                 await self._execute_node(ready[0])
@@ -223,6 +238,8 @@ class GraphExecutor:
         node.status = NodeStatus.RUNNING
 
         try:
+            if hasattr(self.team, "announce_stage"):
+                await self.team.announce_stage(node.config.stage)
             if node.config.stage == "planner" and hasattr(self.team, "_discover_library_references"):
                 await self.team._discover_library_references()
 
@@ -234,6 +251,9 @@ class GraphExecutor:
                 perspectives = self._peer_perspectives(node)
                 if perspectives:
                     instruction = f"{instruction}\n\nAll perspectives:\n{perspectives}".strip()
+                if node.config.stage == "reviewer" and hasattr(self.team, "check_the_work"):
+                    results = await self.team.check_the_work(self.graph.stage_output("executor"))
+                    instruction = f"{instruction}\n\n{results}".strip()
                 output = await self.team.run_agent(
                     node.config.agent_id,
                     extra_instruction=instruction,

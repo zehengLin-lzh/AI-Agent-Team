@@ -37,6 +37,7 @@ from agent_team.agents.questions import (
     MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
     questions_as_text,
 )
+from agent_team.files.testrun import TestReport, TestRun, for_reviewer, may_have_tests, sandbox_works
 from agent_team.files.writer import (
     extract_and_write_files, extract_run_commands, resolve_inside, _resolve_base_dir,
 )
@@ -133,6 +134,25 @@ class _EmitterCompat:
 # Stages that may stop to ask the user: the ones that settle what to build.
 ASKING_STAGES = ("orchestrator", "planner")
 
+# What the user answers to have a plan built as it stands.
+PLAN_ACCEPTED = "Build it"
+
+_SPEAKS_OF_TESTS = re.compile(r"\btests?\b|测试", re.IGNORECASE)
+
+# What the user answers to have the project's tests run, now and in later tasks.
+TESTS_ALLOWED = "Run them"
+TESTS_REFUSED = "Don't run them"
+
+PLAN_CHANGE_INSTRUCTION = """The user read your plan and wants it changed before anything is built.
+
+YOUR PLAN SO FAR:
+{plan}
+
+WHAT THE USER WANTS CHANGED:
+{wish}
+
+Write the whole plan again with that change made. Leave the rest as it was. Do not ask questions."""
+
 
 class AgentTeam:
     def __init__(
@@ -143,8 +163,16 @@ class AgentTeam:
         reuse_plan: bool = False,
         prior_phase_outputs: dict[str, str] | None = None,
         project=None,
+        confirm_plan: bool = False,
+        tests=None,
     ):
         self.emitter = emitter
+        # projects/service.TestConsent: whether the user lets this project's tests
+        # be run. None for a run with nobody to ask, which never runs them.
+        self.tests = tests
+        self._domain = None
+        # Wait for the user to accept the plan before anything is built.
+        self.confirm_plan = confirm_plan
         # projects/context.ProjectContext: the project's rules and brief, or
         # None for a run that belongs to no project.
         self.project = project
@@ -749,6 +777,7 @@ class AgentTeam:
             patterns_context=self.patterns_context,
             intra_stage_outputs=intra_stage_outputs,
             project_context=self.project_snapshot.text if self.project_snapshot else "",
+            max_work_tokens=self._work_allowance(),
         )
 
         # A review closes with what was done and whether it passed.
@@ -990,8 +1019,10 @@ class AgentTeam:
         fixed = await self.finish_writing(executor, f"{exec_out}\n\n{revision}")
         self.phase_outputs["STAGE_EXECUTOR"] = self.phase_outputs["EXECUTOR"] = fixed
 
+        results = await self.check_the_work(fixed)
         recheck = await self.run_agent(
-            reviewer, extra_instruction=RECHECK_INSTRUCTION.format(review=review, revision=revision),
+            reviewer,
+            extra_instruction=f"{RECHECK_INSTRUCTION.format(review=review, revision=revision)}\n\n{results}".strip(),
         )
         if recheck.strip():
             self.phase_outputs["STAGE_REVIEWER"] = recheck
@@ -1141,6 +1172,121 @@ class AgentTeam:
                 await self.send_status("Got your answers. Continuing with them.", "intake")
         await self.run_agent(agent_name, extra_instruction=extra_instruction)
         return True
+
+    @staticmethod
+    def _work_allowance() -> int:
+        """How much of what was built a reviewer is shown, in (rough) tokens.
+
+        All of it, in practice. A model on this computer has a small window
+        and is kept to what fits.
+        """
+        from agent_team.llm.registry import get_active_provider_name
+        return 24_000 if get_active_provider_name() in ("ollama", "huggingface") else 120_000
+
+    async def announce_stage(self, stage: str) -> None:
+        """Say which stage is at work. A model can think for minutes before its first word."""
+        await self.ws.send_json({"type": "stage", "stage": stage})
+
+    async def settle_plan(self, graph) -> None:
+        """Show the user the plan and wait until they accept it.
+
+        Anything but PLAN_ACCEPTED is what they want changed: the planner
+        writes the plan again with it, and the new plan is shown in turn.
+        """
+        node = graph.stage_node("planner")
+        if not self.confirm_plan or node is None:
+            return
+        while True:
+            plan = (node.output or "").strip()
+            question = "The plan is ready. Build it?" if plan else "No plan was written. Build without one?"
+            asked = [{"id": "q1", "text": question, "multi": False, "options": [PLAN_ACCEPTED]}]
+            await self.ws.send_json({
+                "type": "waiting_for_user",
+                "about": "plan",
+                "question": question,
+                "questions": asked,
+                "agent": node.config.agent_id,
+            })
+            wish = str(json.loads(await self.ws.receive_text()).get("content", "")).strip()
+            if not wish or wish.lower() == PLAN_ACCEPTED.lower():
+                return
+            # Kept with the other answers, so the builder and the reviewer know of it too.
+            self.clarifications.append({
+                "agent": node.config.agent_id,
+                "questions": [{"id": "q1", "text": "What should change in the plan?", "multi": False, "options": []}],
+                "answer": wish,
+            })
+            await self.announce_stage("planner")
+            again = await self.run_agent(
+                node.config.agent_id,
+                extra_instruction=PLAN_CHANGE_INSTRUCTION.format(plan=plan or "(none)", wish=wish),
+            )
+            if again.strip():       # a planner that failed leaves the plan as it was
+                node.output = again
+                for key in ("PLANNER", "STAGE_PLANNER"):
+                    self.phase_outputs[key] = again
+
+    # -- The project's tests, run before the review -----------------------------
+
+    async def settle_tests(self) -> None:
+        """Ask about running the tests while the user is still here to answer.
+
+        Only when there will probably be some; otherwise check_the_work asks
+        if the executor turns out to have written any.
+        """
+        if self.tests is None or self.tests.get() or not sandbox_works():
+            return
+        plan = self.phase_outputs.get("STAGE_PLANNER") or self.phase_outputs.get("PLANNER") or ""
+        likely = bool(_SPEAKS_OF_TESTS.search(f"{self.original_plan}\n{plan}"))
+        if likely or await asyncio.to_thread(may_have_tests, _resolve_base_dir(self.execution_path)):
+            await self._ask_about_tests()
+
+    async def _ask_about_tests(self) -> bool:
+        question = "May this project's tests be run before each review?"
+        await self.ws.send_json({
+            "type": "waiting_for_user",
+            "about": "tests",
+            "question": question,
+            "questions": [{"id": "q1", "text": question, "multi": False,
+                           "options": [TESTS_ALLOWED, TESTS_REFUSED]}],
+            "agent": "REV_QUINN",
+        })
+        answer = str(json.loads(await self.ws.receive_text()).get("content", "")).strip()
+        allowed = answer.lower() == TESTS_ALLOWED.lower()
+        self.tests.set("yes" if allowed else "no")
+        return allowed
+
+    def _artifacts_in(self, output: str) -> list:
+        """What an executor's answer holds: each file once, as last written."""
+        from agent_team.domains.base import latest_of_each_file, with_written_files
+        return latest_of_each_file(with_written_files(self._domain.parse_output(output), output))
+
+    async def check_the_work(self, output: str) -> str:
+        """Run the project's tests on what the executor wrote.
+
+        Returns what the reviewer is told about it: nothing for a run that
+        wrote no files, or that has nobody to ask.
+        """
+        if self.tests is None or self._domain is None or not output:
+            return ""
+        files = {a.file_path: a.content for a in self._artifacts_in(output)
+                 if a.file_path and a.content.strip()}
+        if not files:
+            return ""
+        if not sandbox_works():
+            report = TestReport("not_run", reason="no_sandbox")
+        else:
+            async with TestRun(_resolve_base_dir(self.execution_path), files,
+                               original=self.tests.original) as run:
+                if run.problem is not None:
+                    report = run.problem
+                elif (self.tests.get() or ("yes" if await self._ask_about_tests() else "no")) != "yes":
+                    report = TestReport("not_run", reason="refused")
+                else:
+                    await self.ws.send_json({"type": "tests", "status": "running"})
+                    report = await run.run()
+        await self.ws.send_json({"type": "tests", **report.to_dict()})
+        return for_reviewer(report)
 
     # -- Multi-agent stage methods (MEDIUM/COMPLEX) ----------------------------
 
@@ -1805,7 +1951,7 @@ class AgentTeam:
                 from agent_team.artifacts import ArtifactStore
 
                 # Detect domain and create artifact store
-                domain_plugin = get_domain_for_task(user_plan, mode=self.mode)
+                domain_plugin = self._domain = get_domain_for_task(user_plan, mode=self.mode)
                 artifact_store = self.artifact_store = ArtifactStore()
                 if self.reuse_plan and self.prior_phase_outputs:
                     # The plan was made earlier (in a discussion, or a plan-only
@@ -1863,10 +2009,7 @@ class AgentTeam:
                 if exec_out:
                     exec_out = await self.fix_after_review(graph, exec_out)
                     self.phase_outputs["EXECUTOR"] = exec_out
-                    from agent_team.domains.base import latest_of_each_file, with_written_files
-                    artifacts = latest_of_each_file(
-                        with_written_files(domain_plugin.parse_output(exec_out), exec_out)
-                    )
+                    artifacts = self._artifacts_in(exec_out)
                     for a in artifacts:
                         a.producer = "executor"
                         artifact_store.add(a)

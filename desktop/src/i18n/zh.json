@@ -21,7 +21,8 @@
     "completed": "已完成",
     "failed": "失败",
     "cancelled": "已取消",
-    "interrupted": "已中断"
+    "interrupted": "已中断",
+    "waiting_plan": "等你确认计划"
   },
   "mode": {
     "thinking": "思考",
@@ -253,7 +254,10 @@
     "reviewBody_other": "{{count}} 个文件",
     "failedTitle": "{{title}} 失败了",
     "testTitle": "Mat Agent Team",
-    "testBody": "通知可以正常显示。"
+    "testBody": "通知可以正常显示。",
+    "planTitle": "{{title}}：计划写好了",
+    "planBody": "看过并确认以后，才会开始写代码。",
+    "testsTitle": "{{title}}：可以运行测试吗"
   },
   "git": {
     "label": "Git 状态",
@@ -308,7 +312,8 @@
     "fullText": "查看完整内容",
     "preparing": "正在准备…",
     "and": "、",
-    "notStarted": "这个阶段还没开始。"
+    "notStarted": "这个阶段还没开始。",
+    "thinking": "agent 正在思考，还没开始写。复杂的任务可能要几分钟。"
   },
   "brief": {
     "want": "你要的",
@@ -389,7 +394,8 @@
     "showAll": "显示全部 {{count}} 个",
     "showAll_other": "显示全部 {{count}} 个",
     "showFewer": "只显示最近的",
-    "startDiscussion": "开始一个讨论",
+    "addDiscussion": "在 {{project}} 里开始一个讨论",
+    "addTask": "在 {{project}} 里新建任务",
     "waitingInside": "{{count}} 个等你回答",
     "waitingInside_other": "{{count}} 个等你回答",
     "reviewInside": "{{count}} 个待审查",
@@ -663,5 +669,50 @@
     "model": "{{provider}} 没有这个模型，或你的账户用不了它。在底部状态栏换一个模型。",
     "offline": "连不上{{provider}}。检查网络后再试。",
     "noResult": "「{{stage}}」这一步没有得到任何内容，所以没有结果。"
+  },
+  "plan": {
+    "label": "确认计划",
+    "ready": "计划写好了。你确认以后，才会开始写代码。",
+    "none": "agent 没有写出计划。要不要继续，由你决定。",
+    "build": "按计划开始",
+    "buildWithout": "没有计划也开始",
+    "change": "修改计划",
+    "changeLabel": "计划要改什么",
+    "placeholder": "想改什么？例如：先不做导出功能。",
+    "rewrite": "重写计划",
+    "back": "返回",
+    "asked": "你要求的修改：{{wish}}"
+  },
+  "tests": {
+    "title": "测试",
+    "label": "是否运行测试",
+    "ask": "评审前，可以运行这个项目的测试吗？",
+    "why": "评审自己不能运行代码，只能读。有了真实的测试结果，它判断得更准，也不会因为「没跑过测试」把好的代码打回。",
+    "held": "运行的是 agent 刚写的代码：在一份临时副本里跑，不能改你的文件，不能上网。只问这一次，以后可以在这个项目的 Rules 页里改。",
+    "allow": "可以运行",
+    "refuse": "不运行",
+    "passed": "{{count}} 个全过",
+    "passed_other": "{{count}} 个全过",
+    "passedAll": "全部通过",
+    "failed": "{{count}} 个没过，{{passed}} 个通过",
+    "failed_other": "{{count}} 个没过，{{passed}} 个通过",
+    "failedAll": "没有通过",
+    "running": "正在运行…",
+    "notRun": "没有运行",
+    "output": "查看输出",
+    "failedBefore": "这个项目的测试在这次改动之前就没有全过。",
+    "setting": "评审前运行这个项目的测试",
+    "settingHint": "在一份临时副本里运行，不能改你的文件，不能上网。结果会交给评审。",
+    "settingUnasked": "还没有问过你：下次有任务要写代码时会先问。也可以现在就打开。",
+    "reason": {
+      "no_tests": "这个项目还没有测试。",
+      "no_sandbox": "这台电脑没有可以隔离运行的环境，所以没有运行。",
+      "too_large": "项目文件夹太大，没有复制出来运行。",
+      "refused": "你选择了不运行。",
+      "missing": "这台电脑上没有装测试需要的 {{detail}}。",
+      "blocked": "测试需要上网或用到副本以外的文件，隔离环境不允许。",
+      "timeout": "超过 {{detail}} 秒还没有跑完，已经停止。",
+      "setup": "测试没能启动，可能和项目的设置有关。"
+    }
   }
 }

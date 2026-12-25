@@ -21,6 +21,7 @@ dependencies = [
     "pyyaml>=6.0",
     "rich>=14.3.3",
     "prompt-toolkit>=3.0.52",
+    "pytest>=8",
 ]
 
 [project.optional-dependencies]

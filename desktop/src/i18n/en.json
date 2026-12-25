@@ -21,7 +21,8 @@
     "completed": "Done",
     "failed": "Failed",
     "cancelled": "Cancelled",
-    "interrupted": "Interrupted"
+    "interrupted": "Interrupted",
+    "waiting_plan": "Plan to confirm"
   },
   "mode": {
     "thinking": "Thinking",
@@ -253,7 +254,10 @@
     "reviewBody_other": "{{count}} files",
     "failedTitle": "{{title}} failed",
     "testTitle": "Mat Agent Team",
-    "testBody": "Notifications are working."
+    "testBody": "Notifications are working.",
+    "planTitle": "{{title}}: the plan is ready",
+    "planBody": "Nothing is built until you have read and accepted it.",
+    "testsTitle": "{{title}}: may the tests be run?"
   },
   "git": {
     "label": "Git status",
@@ -309,7 +313,8 @@
     "fullText": "Show the full text",
     "preparing": "Getting ready…",
     "and": ", ",
-    "notStarted": "This stage has not started yet."
+    "notStarted": "This stage has not started yet.",
+    "thinking": "The agent is thinking and has not written anything yet. A complex task can take a few minutes."
   },
   "brief": {
     "want": "You want",
@@ -390,7 +395,8 @@
     "showAll_one": "Show all {{count}}",
     "showAll_other": "Show all {{count}}",
     "showFewer": "Show only the latest",
-    "startDiscussion": "Start a discussion",
+    "addDiscussion": "Start a discussion in {{project}}",
+    "addTask": "New task in {{project}}",
     "waitingInside_one": "{{count}} waiting for you",
     "waitingInside_other": "{{count}} waiting for you",
     "reviewInside_one": "{{count}} to review",
@@ -664,5 +670,50 @@
     "model": "{{provider}} does not have this model, or your account cannot use it. Choose another one in the status bar.",
     "offline": "Could not reach {{provider}}. Check the network and try again.",
     "noResult": "The {{stage}} step produced nothing, so there is no result."
+  },
+  "plan": {
+    "label": "Confirm the plan",
+    "ready": "The plan is ready. Nothing is built until you accept it.",
+    "none": "No plan was written. Whether to go on is up to you.",
+    "build": "Build this plan",
+    "buildWithout": "Build without a plan",
+    "change": "Change the plan",
+    "changeLabel": "What should change in the plan",
+    "placeholder": "What should change? For example: leave out the export for now.",
+    "rewrite": "Write it again",
+    "back": "Back",
+    "asked": "You asked for a change: {{wish}}"
+  },
+  "tests": {
+    "title": "Tests",
+    "label": "Running the tests",
+    "ask": "May this project's tests be run before the review?",
+    "why": "The reviewer cannot run code, only read it. With a real result it judges better, and does not send good work back because the tests were not run.",
+    "held": "This runs code an agent has just written: in a throwaway copy, where it cannot change your files or reach the internet. You are asked once; change it later on this project's Rules page.",
+    "allow": "Run them",
+    "refuse": "Don't run them",
+    "passed_one": "{{count}} passed",
+    "passed_other": "{{count}} passed",
+    "passedAll": "Passed",
+    "failed_one": "{{count}} failed, {{passed}} passed",
+    "failed_other": "{{count}} failed, {{passed}} passed",
+    "failedAll": "Failed",
+    "running": "Running…",
+    "notRun": "Not run",
+    "output": "Show the output",
+    "failedBefore": "This project's tests were already failing before this change.",
+    "setting": "Run this project's tests before a review",
+    "settingHint": "In a throwaway copy, where they cannot change your files or reach the internet. The reviewer is given the result.",
+    "settingUnasked": "You have not been asked yet: the next task that writes code will ask. You can also turn it on now.",
+    "reason": {
+      "no_tests": "This project has no tests yet.",
+      "no_sandbox": "This computer has no way to run them in isolation, so they were not run.",
+      "too_large": "The project folder is too large to copy and run.",
+      "refused": "You chose not to have them run.",
+      "missing": "The tests need {{detail}}, which is not installed on this computer.",
+      "blocked": "The tests need the internet or files outside the copy, which the isolation does not allow.",
+      "timeout": "They had not finished after {{detail}} seconds and were stopped.",
+      "setup": "The tests could not be started, perhaps because of the project's settings."
+    }
   }
 }

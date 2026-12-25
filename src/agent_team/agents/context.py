@@ -15,6 +15,12 @@ def truncate_to_tokens(text: str, max_tokens: int) -> str:
     return text[:max_chars] + "\n... [truncated]"
 
 
+WORK_CUT_NOTE = (
+    "[Only the display was cut here, to fit. The rest was written and is saved: "
+    "do not report anything after this point as missing or incomplete.]"
+)
+
+
 def build_pattern_context(
     patterns: list[dict] | None = None,
     feedback: list[dict] | None = None,
@@ -63,6 +69,7 @@ def build_context_for_agent(
     intra_stage_outputs: dict[str, str] | None = None,
     max_tokens: int = 24000,
     project_context: str = "",
+    max_work_tokens: int = 24000,
 ) -> list[dict]:
     """Build the message history an agent should see, with token budgeting.
 
@@ -70,6 +77,10 @@ def build_context_for_agent(
     For named agents (ORCH_LUMUSI, THINK_SOREN, etc.), uses STAGE_CONTEXT
     for prior-stage outputs and optionally intra_stage_outputs for
     within-stage colleague perspectives.
+
+    What the executor wrote has an allowance of its own, `max_work_tokens`:
+    a reviewer that is shown half of it reports the other half as missing,
+    and a whole round is spent on writing it again.
     """
     messages = []
     token_count = 0
@@ -134,6 +145,11 @@ def build_context_for_agent(
         if prior_key in phase_outputs:
             output = phase_outputs[prior_key]
             output_tokens = estimate_tokens(output)
+            if prior_key in ("STAGE_EXECUTOR", "EXECUTOR"):
+                if output_tokens > max_work_tokens:
+                    output = truncate_to_tokens(output, max_work_tokens) + "\n" + WORK_CUT_NOTE
+                messages.append({"role": "assistant", "content": output})
+                continue
             remaining = max_tokens - token_count
             if remaining <= 0:
                 break

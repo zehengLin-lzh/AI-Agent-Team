@@ -33,6 +33,10 @@ export type TimelineItem =
       agent: string;
       /** The whole ask as plain text. */
       question: string;
+      /** The plan is written and waits to be accepted; answered on the plan's own page. */
+      aboutPlan?: boolean;
+      /** May this project's tests be run; answered on the page, not in the question window. */
+      aboutTests?: boolean;
       /** The same ask one question at a time; empty for an agent that asked in prose. */
       questions: AskedQuestion[];
       answer?: string;
@@ -47,6 +51,20 @@ export type TimelineItem =
       changes?: ReviewedFile[];
     }
   | { kind: "end"; id: string; status: TaskStatus; error?: string };
+
+/** How the project's tests went on the work, the last time they were run. */
+export interface TestResult {
+  status: "running" | "passed" | "failed" | "not_run";
+  command: string;
+  passed: number | null;
+  failed: number | null;
+  output: string;
+  /** Why there is no result, as the backend names it. */
+  reason: string;
+  detail: string;
+  /** They failed without this work as well. */
+  failedBefore: boolean;
+}
 
 /** A file a task changed, as the backend counted it when the run ended. */
 export interface ReviewedFile {
@@ -80,6 +98,9 @@ export interface Timeline {
   status: TaskStatus | null;
   /** The pipeline stages this run goes through, in order, when the backend said. */
   stages: string[];
+  /** The stage that went to work last, and how many items there were then: its agent may not have said a word yet. */
+  working: { stage: string; at: number } | null;
+  tests: TestResult | null;
   totalTokens: number | null;
   /** Tokens of the rounds that have finished so far; stands in while no total has come. */
   spentTokens: number;
@@ -138,7 +159,7 @@ export const shortCount = (count: number) => (count >= 1000 ? `${(count / 1000).
 
 export function emptyTimeline(): Timeline {
   return {
-    items: [], lastSeq: 0, status: null, stages: [], totalTokens: null, spentTokens: 0, outcome: null,
+    items: [], lastSeq: 0, status: null, stages: [], working: null, tests: null, totalTokens: null, spentTokens: 0, outcome: null,
     projectContext: null, startedAt: null, endedAt: null, lastAt: null, askedAt: null, queuedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
   };
 }
@@ -300,12 +321,31 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
       if (Array.isArray(data.stages)) tl.stages = data.stages.map(String);
       break;
 
+    case "stage":
+      if (typeof data.stage === "string") tl.working = { stage: data.stage, at: tl.items.length };
+      break;
+
+    case "tests":
+      tl.tests = {
+        status: (["running", "passed", "failed"] as const).find((s) => s === data.status) ?? "not_run",
+        command: String(data.command ?? ""),
+        passed: typeof data.passed === "number" ? data.passed : null,
+        failed: typeof data.failed === "number" ? data.failed : null,
+        output: String(data.output ?? ""),
+        reason: String(data.reason ?? ""),
+        detail: String(data.detail ?? ""),
+        failedBefore: Boolean(data.failed_before),
+      };
+      break;
+
     case "waiting_for_user": {
       const asked: unknown[] = Array.isArray(data.questions) ? data.questions : [];
       tl.askedAt = event.ts ?? null;
       push({
         kind: "question", id: nextId(), agent,
         question: String(data.question ?? ""),
+        ...(data.about === "plan" ? { aboutPlan: true } : {}),
+        ...(data.about === "tests" ? { aboutTests: true } : {}),
         questions: asked.map((entry, i): AskedQuestion => {
           const q = entry as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
           return {
