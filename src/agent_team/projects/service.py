@@ -35,6 +35,7 @@ TeamRound = Callable[[str, str, Callable[[str], None]], Awaitable[str]]
 
 CLONE_TIMEOUT_S = 900
 EXPORT_FILE = ".claude/rules/agent-team.md"
+EXPORTED_RULE = "repo:" + EXPORT_FILE
 # What `git clone` may be given: a web, ssh or git address, or a folder on this machine.
 _GIT_URL = re.compile(r"^(?:https?://|ssh://|git://|file://|[\w.-]+@[\w.-]+:)\S+$")
 _READ_SHOWN = 6            # files named on a reply as "read"
@@ -164,7 +165,7 @@ class ProjectService:
 
     def _counts(self, project: Project) -> dict:
         counts = self.store.counts(project.id)
-        counts["rules_active"] += len(read_rule_files(project.root))
+        counts["rules_active"] += sum(1 for r in read_rule_files(project.root) if r.id != EXPORTED_RULE)
         return counts
 
     def list(self) -> list[Project]:
@@ -254,6 +255,9 @@ class ProjectService:
         from_files = read_rule_files(project.root)
         for rule in from_files:
             rule.project_id = project.id
+            if rule.id == EXPORTED_RULE:
+                rule.check = ("Exported from the rules below, for other tools. "
+                              "Agents here are given the rules themselves, not this copy.")
         return from_files + self.store.list_rules(project.id)
 
     def _stored_rule(self, project_id: str, rule_id: str) -> Rule:
@@ -326,7 +330,8 @@ class ProjectService:
         lines = [
             "# Project rules",
             "",
-            "Kept by Mat Agent Team. Edit freely: this file is read like any other rule file.",
+            "Exported by Mat Agent Team from this project's rule list, for other tools that read rule",
+            "files. Change the rules in the app and export again: edits made here are not read back.",
             "",
         ]
         for rule in rules:
@@ -451,11 +456,12 @@ class ProjectService:
                 subdir = Path(_normalize(task.execution_path)).relative_to(project.root).as_posix()
             except (ValueError, TypeError):
                 subdir = ""
-        rules = [r for r in self.rules(project.id) if r.status is RuleStatus.ACTIVE or (
+        # The exported file is a copy of rules already in this list: once is enough.
+        rules = [r for r in self.rules(project.id) if r.id != EXPORTED_RULE and (r.status is RuleStatus.ACTIVE or (
             # What was agreed in the discussion this task implements holds for
             # the task even before the user makes it a standing rule.
             r.status is RuleStatus.PROPOSED and task.discussion_id and r.discussion_id == task.discussion_id
-        )]
+        ))]
         return ProjectContext(
             project_id=project.id, root=project.root, rules=rules,
             brief=self.store.get_docs(project.id).brief, subdir="" if subdir == "." else subdir,
@@ -522,12 +528,19 @@ class ProjectService:
         return self.say(discussion.id, content)
 
     def say(self, discussion_id: str, content: str, team: bool = False) -> Discussion:
-        """Add the user's message and start writing the reply in the background."""
+        """Add the user's message and start writing the reply in the background.
+
+        With no content, and a last message that never got its reply, the
+        reply is asked for again without saying the message twice.
+        """
         discussion = self.discussion(discussion_id)
         if discussion.pending:
             raise ProjectConflictError("A reply is still being written.")
         content = (content or "").strip()
-        if not content and not team:
+        unanswered = bool(discussion.messages) and discussion.messages[-1].role == "user"
+        if not content and not team and not unanswered:
+            # Nothing new is fine only when the last message still waits for its
+            # reply (the one before failed): that asks for the reply again.
             raise ProjectInputError("Say something first.")
         if team and self._team_round is None:
             raise ProjectConflictError("The team is not available here.")
@@ -563,7 +576,7 @@ class ProjectService:
         snapshot = await asyncio.to_thread(build_project_snapshot, project.root, asked, talk.FILES_TOKENS)
         rules = [
             f"{r.text} (a rule file in the repository)" if r.origin is RuleOrigin.REPO else r.text
-            for r in self.rules(project.id) if r.status is RuleStatus.ACTIVE
+            for r in self.rules(project.id) if r.status is RuleStatus.ACTIVE and r.id != EXPORTED_RULE
         ]
         system = talk.SYSTEM + "\n\n" + talk.material(
             rules=rules, brief=self.store.get_docs(project.id).brief, files_text=snapshot.text,
@@ -626,8 +639,9 @@ class ProjectService:
             raise ProjectConflictError("Tasks are not available here.")
         project = self.get(discussion.project_id)
         asks = [m.content for m in discussion.messages if m.role == "user"][-6:]
-        prompt = discussion.plan["title"] + "\n\nWhat the user asked for, in their words:\n" + "\n".join(
-            f"- {ask[:800]}" for ask in asks
+        # The title, then what the user said, quoted: the user reads this as the task's request.
+        prompt = discussion.plan["title"] + "\n\n" + "\n".join(
+            "> " + ask[:800].replace("\n", "\n> ") for ask in asks
         )
         task = self.tasks.create(
             prompt, mode="coding", execution_path=project.root,

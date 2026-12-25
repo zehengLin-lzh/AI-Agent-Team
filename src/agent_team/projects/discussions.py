@@ -65,11 +65,17 @@ class Reply:
     conventions: list[str] = field(default_factory=list)
 
 
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+
+
 def plan_markdown(title: str, steps: list[str], files: list[str]) -> str:
-    lines = [f"# {title}", "", "## Steps"]
+    """The plan as a document: for the user to read, and for the task that builds it."""
+    # Headings in the language the plan itself is written in.
+    steps_heading, files_heading = ("步骤", "要改的文件") if _CJK.search(title) else ("Steps", "Files")
+    lines = [f"# {title}", "", f"## {steps_heading}"]
     lines += [f"{number}. {step}" for number, step in enumerate(steps, 1)]
     if files:
-        lines += ["", "## Files", *[f"- `{path}`" for path in files]]
+        lines += ["", f"## {files_heading}", *[f"- `{path}`" for path in files]]
     return "\n".join(lines) + "\n"
 
 

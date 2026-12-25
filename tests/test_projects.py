@@ -470,7 +470,9 @@ class TestReplies:
         assert reply.plan["files"] == ["desktop/src/components/Sidebar.tsx", "desktop/src/i18n.ts"]
         assert reply.conventions == ["Every new string goes through t()"]
         assert reply.plan["markdown"].startswith("# Search the task list\n\n## Steps\n1. Add a search box")
-        assert "- `desktop/src/i18n.ts`" in reply.plan["markdown"]
+        assert "## Files\n- `desktop/src/components/Sidebar.tsx`\n- `desktop/src/i18n.ts`" in reply.plan["markdown"]
+        assert discussions.plan_markdown("给任务列表加搜索", ["加搜索框"], ["a.ts"]) == (
+            "# 给任务列表加搜索\n\n## 步骤\n1. 加搜索框\n\n## 要改的文件\n- `a.ts`\n")
 
     def test_a_message_without_a_plan(self):
         reply = discussions.parse_reply("Which list do you mean?")
@@ -693,8 +695,16 @@ class TestRules:
         assert path == str(repo.resolve() / ".claude" / "rules" / "agent-team.md")
         assert "- Keep handlers thin _(applies to `src/**`)_\n  They are hard to test." in written
         assert "Not this one" not in written and count == written.count("\n- ") + 0
-        # It is now one of the project's rule files, read like any other.
-        assert service.rules(project.id)[0].id == "repo:.claude/rules/agent-team.md"
+        # It is listed as one of the project's rule files, but it is a copy:
+        # it is not counted again, and a task is given each rule once.
+        exported = service.rules(project.id)[0]
+        assert exported.id == "repo:.claude/rules/agent-team.md" and "Exported" in exported.check
+        assert service.describe(service.get(project.id))["counts"]["rules_active"] == count
+        from types import SimpleNamespace
+        context = service.context_for_task(SimpleNamespace(
+            project_id=project.id, repo_path=str(repo), repo_subdir="", execution_path="/tmp/wt", discussion_id=None))
+        assert "repo:.claude/rules/agent-team.md" not in [r.id for r in context.rules]
+        assert context.block("EXEC_KAI").count("Keep handlers thin") == 1
 
     def test_nothing_to_export(self, service, tmp_path):
         project = service.ensure(str(tmp_path))
@@ -841,9 +851,13 @@ class TestDiscussions:
         failed = service.discussion(discussion.id)
         assert (failed.pending, failed.error, len(failed.messages)) == (False, "model is down", 1)
 
-        service.say(discussion.id, "Hello again")
+        # Asking again does not say the message twice.
+        service.say(discussion.id, "")
         await settle(service)
-        assert service.discussion(discussion.id).error is None
+        again = service.discussion(discussion.id)
+        assert again.error is None and [m.content for m in again.messages] == ["Hello", "Back."]
+        with pytest.raises(ProjectInputError):
+            service.say(discussion.id, "")              # answered now: nothing to ask again
 
     @pytest.mark.asyncio
     async def test_asking_the_whole_team(self, service, repo):
@@ -878,7 +892,7 @@ class TestDiscussions:
         (created,) = service.tasks.created
         assert created.mode == "coding" and created.execution_path == str(repo.resolve())
         assert created.prior_plan.startswith("# Add discounts") and created.discussion_id == discussion.id
-        assert created.prompt.startswith("Add discounts") and "Add discount codes" in created.prompt
+        assert created.prompt == "Add discounts\n\n> Add discount codes"
         assert discussion.task_id == task.id
         # The plan is kept, and what was agreed becomes a suggested rule.
         (artifact,) = service.artifacts(project.id)
