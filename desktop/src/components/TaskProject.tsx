@@ -46,7 +46,7 @@ function UsedRules({ context, projectId }: { context: ProjectContext; projectId:
           <ul>
             {context.rules.map((rule) => (
               <li key={rule.id} className="flex flex-wrap items-baseline gap-x-3 border-t border-line px-3 py-1.5">
-                <span className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
+                <span className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere]"><RuleText text={rule.text} origin={rule.origin} /></span>
                 <span className="shrink-0 text-small text-ink-soft">{stageNames(rule.stages)}</span>
               </li>
             ))}

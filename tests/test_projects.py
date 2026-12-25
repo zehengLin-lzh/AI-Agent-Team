@@ -463,6 +463,20 @@ class TestAnalysis:
         result = await analysis.analyse(repo, model, known_rules=["keep cart maths in src/shop/cart.py."])
         assert result.rules == []
 
+    @pytest.mark.asyncio
+    async def test_the_repositorys_rule_files_are_shown_when_rules_are_asked_for(self, repo):
+        asked = []
+        answer = scripted_model({"Mermaid": DIAGRAM, "JSON array": SUGGESTED})
+
+        async def model(system, user):
+            asked.append(system + user)
+            return await answer(system, user)
+
+        await analysis.analyse(repo, model, rule_files=[("CLAUDE.md", "Dates are ISO. " + "x" * 20_000)])
+        [prompt] = [text for text in asked if "Rules the project already has" in text]
+        assert "### CLAUDE.md\nDates are ISO." in prompt
+        assert "x" * analysis.MAX_RULE_FILES_CHARS not in prompt        # long files are cut
+
 
 # ── discussions: what a reply carries ───────────────────────────────────────
 

@@ -2,17 +2,23 @@ import { ChevronDown, ChevronRight, Pencil, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { RulePatch } from "../api/client";
+import { localRule } from "../state/labels";
 import { useStore } from "../state/store";
 import type { Project, Rule, RuleOrigin } from "../types";
 import { analysisRunning } from "../types";
 import { COLUMN, FilterChip, PageHead, Problem, useLoaded } from "./pageParts";
 import { Button, IconButton, chipClass, fieldClass } from "./ui";
 
-/** Rule text with its `code` spans set as code: a rule is one line, so not a whole markdown block. */
-export function RuleText({ text }: { text: string }) {
+/**
+ * Rule text with its `code` spans set as code: a rule is one line, so not a whole markdown block.
+ * A rule the app read from configuration files is worded by the app, so it is said in the reader's language.
+ */
+export function RuleText({ text, origin }: { text: string; origin?: string }) {
+  const { i18n } = useTranslation();
+  const said = origin === "extracted" ? localRule(text, i18n.language) : text;
   return (
     <>
-      {text.split(/(`[^`]+`)/).map((part, i) =>
+      {said.split(/(`[^`]+`)/).map((part, i) =>
         part.length > 2 && part.startsWith("`") && part.endsWith("`") ? (
           <code key={i} className="rounded bg-code px-1 py-px font-mono text-[0.88em]">{part.slice(1, -1)}</code>
         ) : (
@@ -190,7 +196,7 @@ function ActiveRule({
   return (
     <li data-rule={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3 py-2 first:border-t-0">
       <span className={`min-w-0 flex-1 basis-64 [overflow-wrap:anywhere] ${off ? "text-ink-faint line-through" : ""}`}>
-        <RuleText text={rule.text} />
+        <RuleText text={rule.text} origin={rule.origin} />
       </span>
       <Scope paths={rule.paths} />
       {rule.evidence.length > 0 && (
@@ -221,7 +227,7 @@ function IgnoredRule({ rule, onRestore }: { rule: Rule; onRestore: () => void })
   const { t } = useTranslation();
   return (
     <li data-rule={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3 py-2 first:border-t-0">
-      <span className="min-w-0 flex-1 basis-64 text-ink-soft [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
+      <span className="min-w-0 flex-1 basis-64 text-ink-soft [overflow-wrap:anywhere]"><RuleText text={rule.text} origin={rule.origin} /></span>
       <Scope paths={rule.paths} />
       <Button className="h-6" onClick={onRestore}>{t("rules.restore")}</Button>
     </li>
@@ -255,7 +261,7 @@ export function ProposedRule({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="shrink-0 rounded-full border border-wait-line bg-wait-wash px-1.5 text-mini font-medium text-wait">{t("rules.suggestion")}</span>
         {compact || !hasMore ? (
-          <span className="min-w-0 flex-1 basis-64 [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
+          <span className="min-w-0 flex-1 basis-64 [overflow-wrap:anywhere]"><RuleText text={rule.text} origin={rule.origin} /></span>
         ) : (
           <button
             type="button"
@@ -265,7 +271,7 @@ export function ProposedRule({
             className="flex min-w-0 flex-1 basis-64 cursor-pointer items-start gap-1 rounded text-left hover:text-accent"
           >
             <Chevron size={13} aria-hidden className="mt-1 shrink-0 text-ink-faint" />
-            <span className="min-w-0 [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
+            <span className="min-w-0 [overflow-wrap:anywhere]"><RuleText text={rule.text} origin={rule.origin} /></span>
           </button>
         )}
         {!compact && <Scope paths={rule.paths} />}

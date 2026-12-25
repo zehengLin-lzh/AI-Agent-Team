@@ -66,6 +66,17 @@ describe("a project's rules", () => {
     expect(page.host.textContent).not.toContain("Dismissed earlier");
   });
 
+  it("says a rule read from configuration in the interface's language, and leaves the others as written", async () => {
+    stored = [
+      makeRule({ id: "x1", origin: "extracted", text: "Run the Go tests with `go test ./...`" }),
+      makeRule({ id: "u1", origin: "user", text: "Run the Go tests with `go test ./...`", evidence: [] }),
+    ];
+    await i18n.changeLanguage("zh");
+    await show();
+    expect(row("x1")!.textContent).toContain("用 go test ./... 运行 Go 测试");
+    expect(row("u1")!.textContent).toContain("Run the Go tests with go test ./...");
+  });
+
   it("filters to the rules in force, or to the ones waiting", async () => {
     await show();
     const chip = (text: string) => withText(page.host, "button[aria-pressed]", text)!;

@@ -363,6 +363,14 @@ class TestForReaders:
         assert for_readers("The plan.\n\n--- HANDOFF ---\n{}\n--- END_HANDOFF ---\nAfter.") == "The plan.\n\n\nAfter."
         assert for_readers("Before.\n---QUESTIONS---\nQ: Which?\n- a\n- b\n---END_QUESTIONS---") == "Before."
 
+    def test_drops_the_line_that_says_who_works_next(self):
+        from agent_team.agents.questions import for_readers
+
+        assert for_readers("The plan.\n\n-> Routing to: EXECUTOR\n") == "The plan."
+        assert for_readers("The plan.\n→ Routing to：EXECUTOR\n\nAfter.") == "The plan.\n\nAfter."
+        kept = "Requests are sent on by `router.py`, Routing to: the nearest host."
+        assert for_readers(kept) == kept
+
     @pytest.mark.parametrize("text", [
         "[x] done\n[ ] not done",                       # a checklist is not a name
         "[Read more](https://example.com) first",       # nor is a link

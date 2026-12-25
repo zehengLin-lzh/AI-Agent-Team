@@ -454,6 +454,9 @@ class ProjectService:
         self.read_configuration(project, await asyncio.to_thread(self.scan, project.root))
         known = [r.text for r in self.store.list_rules(project_id) if r.status is not RuleStatus.PROPOSED]
 
+        # The exported file is a copy of the rules already named above.
+        rule_files = [(r.text, r.detail) for r in read_rule_files(project.root) if r.id != EXPORTED_RULE]
+
         async def model(system: str, user: str) -> str:
             return await self._llm(system, [{"role": "user", "content": user}], 0.2)
 
@@ -461,7 +464,7 @@ class ProjectService:
             self.store.set_analysis(project_id, step=step, total=total, message=message)
 
         result = await analyse_commit(project.root, info.head, model, language=language,
-                                      progress=progress, known_rules=known)
+                                      progress=progress, known_rules=known, rule_files=rule_files)
         if self.store.get_project(project_id) is None:
             return                              # removed while it was being analysed
         self._keep(project, info.head, result)

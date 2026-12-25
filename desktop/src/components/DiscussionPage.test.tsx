@@ -161,6 +161,35 @@ describe("a discussion", () => {
     expect(page.host.querySelector("[role=status]")?.textContent).toContain("Soren正在思考…");
   });
 
+  it("names an agent of the short route by the name it has elsewhere, not by its role", async () => {
+    await show({ ...open, pending: true, pending_note: "ORCHESTRATOR" });
+    expect(page.host.querySelector("[role=status]")?.textContent).toContain("Lumusi is thinking…");
+    page.unmount();
+    await show({ ...open, pending: true, pending_note: "PLANNER" });
+    expect(page.host.querySelector("[role=status]")?.textContent).toContain("Atlas is thinking…");
+  });
+
+  it("shows a reply taller than the page from its first line, and a short one at the end", async () => {
+    // jsdom lays nothing out: the page is 400 px high, the reply `tall` px, the whole talk 2000 px.
+    let tall = 900;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { top: this.matches("[data-scroll]") ? 0 : 400 - tall } as DOMRect;
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(2000);
+    try {
+      const answered = { ...open, pending: false, messages: [...open.messages, { ...open.messages.findLast((m) => m.role === "assistant")!, id: "long" }] };
+      await show(answered);
+      expect(page.host.querySelector("[data-scroll]")!.scrollTop).toBe(2000 - 516);
+      page.unmount();
+      tall = 200;
+      await show(answered);
+      expect(page.host.querySelector("[data-scroll]")!.scrollTop).toBe(2000);
+    } finally {
+      rect.mockRestore();
+      height.mockRestore();
+    }
+  });
+
   it("says a reply is being written when no agent is named, and shows a sentence as it came", async () => {
     await show({ ...open, pending: true, pending_note: "" });
     expect(page.host.querySelector("[role=status]")?.textContent).toContain("Writing a reply…");
