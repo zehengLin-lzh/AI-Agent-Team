@@ -3,6 +3,8 @@ name = "ai-agent-team"
 version = "8.0.0"
 description = "Self-learning local AI agent team for coding, thinking, brainstorming, architecture, and execution"
 requires-python = ">=3.12"
+license = "BUSL-1.1"
+license-files = ["LICENSE"]
 dependencies = [
     "fastapi==0.115.5",
     "uvicorn[standard]==0.32.1",

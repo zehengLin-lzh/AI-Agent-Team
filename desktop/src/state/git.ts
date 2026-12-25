@@ -3,6 +3,7 @@ import type { ChangeStats, RepoStatus, Task } from "../types";
 import { isActive } from "../types";
 import { useStore } from "./store";
 import { projectPath } from "./tasks";
+import { pageProject } from "./views";
 
 const REPO_POLL_MS = 5000;
 const STATS_POLL_MS = 4000;
@@ -69,9 +70,13 @@ export function useChangeStats(task: Task | undefined): ChangeStats | null {
   return has && found && found.id === id ? found.stats : null;
 }
 
+export { pageProject };
+
 /** The project the window is about: the task in view, or the folder being typed for a new one. */
 export function useProjectPath(): string {
   return useStore((s) => {
+    // A project's page, or a discussion, is about that project.
+    if (s.page) return s.projects.find((p) => p.id === pageProject(s))?.root ?? "";
     const task = s.selected ? s.tasks.find((t) => t.id === s.selected) : undefined;
     return task ? projectPath(task) : s.selected ? "" : s.composeFolder.trim();
   });

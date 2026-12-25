@@ -1,17 +1,26 @@
 import type {
+  Artifact,
+  ArtifactSummary,
   Backend,
   ChangeStats,
   ChangedFile,
+  Discussion,
+  DiscussionSummary,
   KeyStatus,
   Meta,
   ModelInfo,
+  Project,
+  ProjectDocs,
   ProviderInfo,
   ReplyAnswer,
   RepoStatus,
+  Rule,
+  RuleStatus,
   SetupStatus,
   Task,
   TaskEvent,
 } from "../types";
+import i18n from "../i18n";
 
 export class ApiError extends Error {
   constructor(
@@ -36,11 +45,24 @@ export interface NewTask {
   plan_only: boolean;
 }
 
+/** A project to add: a folder already on this machine, or a repository to clone. */
+export type NewProject =
+  | { source: "local"; path: string; analyze: boolean }
+  | { source: "git"; url: string; dest: string; analyze: boolean };
+
+export interface RulePatch {
+  status?: RuleStatus;
+  text?: string;
+  paths?: string[];
+  detail?: string;
+}
+
 export class ApiClient {
   constructor(private backend: Backend) {}
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = {};
+    // The backend words its refusals, and writes a project's docs, in the interface's language.
+    const headers: Record<string, string> = { "Accept-Language": i18n.language?.startsWith("zh") ? "zh" : "en" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (this.backend.token) headers["Authorization"] = `Bearer ${this.backend.token}`;
 
@@ -107,6 +129,52 @@ export class ApiClient {
     (await this.request<{ providers: ProviderInfo[] }>("GET", "/providers")).providers;
   switchProvider = (provider: string) =>
     this.request<unknown>("POST", "/providers/switch", { provider });
+
+  // Projects
+  listProjects = async () => (await this.request<{ projects: Project[] }>("GET", "/projects")).projects;
+  getProject = (id: string) => this.request<Project>("GET", `/projects/${id}`);
+  createProject = (project: NewProject) => this.request<Project>("POST", "/projects", project);
+  deleteProject = (id: string) => this.request<null>("DELETE", `/projects/${id}`);
+  analyzeProject = (id: string) => this.request<Project>("POST", `/projects/${id}/analysis`);
+  projectDocs = (id: string) => this.request<ProjectDocs>("GET", `/projects/${id}/docs`);
+
+  rules = async (project: string) =>
+    (await this.request<{ rules: Rule[] }>("GET", `/projects/${project}/rules`)).rules;
+  addRule = (project: string, rule: { text: string; paths?: string[]; detail?: string }) =>
+    this.request<Rule>("POST", `/projects/${project}/rules`, rule);
+  patchRule = (project: string, rule: string, patch: RulePatch) =>
+    this.request<Rule>("PATCH", `/projects/${project}/rules/${encodeURIComponent(rule)}`, patch);
+  deleteRule = (project: string, rule: string) =>
+    this.request<null>("DELETE", `/projects/${project}/rules/${encodeURIComponent(rule)}`);
+  acceptAllRules = async (project: string, discussion?: string) =>
+    (await this.request<{ rules: Rule[] }>(
+      "POST", `/projects/${project}/rules/accept-all`, discussion ? { discussion_id: discussion } : {},
+    )).rules;
+  exportRules = (project: string) =>
+    this.request<{ path: string; rules: number }>("POST", `/projects/${project}/rules/export`);
+
+  artifacts = async (project: string) =>
+    (await this.request<{ artifacts: ArtifactSummary[] }>("GET", `/projects/${project}/artifacts`)).artifacts;
+  artifact = (project: string, id: string) =>
+    this.request<Artifact>("GET", `/projects/${project}/artifacts/${id}`);
+
+  // Discussions
+  listDiscussions = async () =>
+    (await this.request<{ discussions: DiscussionSummary[] }>("GET", "/discussions")).discussions;
+  createDiscussion = (project: string, content: string) =>
+    this.request<Discussion>("POST", `/projects/${project}/discussions`, { content });
+  /** Start a chat that belongs to no project. */
+  createChat = (content: string) => this.request<Discussion>("POST", "/discussions", { content });
+  getDiscussion = (id: string) => this.request<Discussion>("GET", `/discussions/${id}`);
+  postMessage = (id: string, content: string, team = false) =>
+    this.request<Discussion>("POST", `/discussions/${id}/messages`, team ? { content, team } : { content });
+  /** `project` says where a chat that belongs to no project is carried out; a project's discussion needs none. */
+  implementDiscussion = (id: string, project?: string) =>
+    this.request<{ task: Task; discussion: Discussion }>(
+      "POST", `/discussions/${id}/implement`, project ? { project_id: project } : undefined,
+    );
+  savePlan = (id: string) => this.request<Artifact>("POST", `/discussions/${id}/save-plan`);
+  deleteDiscussion = (id: string) => this.request<null>("DELETE", `/discussions/${id}`);
 
   keys = async () => (await this.request<{ keys: KeyStatus[] }>("GET", "/keys")).keys;
   setKey = async (provider: string, key: string) =>

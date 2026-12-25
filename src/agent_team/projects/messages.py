@@ -1,0 +1,65 @@
+"""The words the project code says to the user, in the user's language.
+
+Errors and the short notes kept on a rule are written by the backend, so
+they are worded here rather than in the interface. The English sentence is
+the key; a sentence with no translation is said in English.
+"""
+from __future__ import annotations
+
+from contextvars import ContextVar
+
+# The language of the request being served. The routes set it; a job started
+# by a request (an analysis, a reply) keeps the language it was started in.
+LANGUAGE: ContextVar[str] = ContextVar("agent_team_language", default="en")
+
+ZH = {
+    # errors
+    "Not found": "找不到",
+    "Choose a folder.": "请选择一个文件夹。",
+    "Folder not found: {path}": "找不到文件夹：{path}",
+    "Not a folder: {path}": "这不是文件夹：{path}",
+    "That is not a git address.": "这不是一个 git 地址。",
+    "Choose where to clone it.": "请选择克隆到哪里。",
+    "{path} already exists and is not empty.": "{path} 已经存在，而且不是空的。",
+    "Could not run git: {reason}": "无法运行 git：{reason}",
+    "The clone took too long and was stopped.": "克隆用时太长，已停止。",
+    "git clone failed: {reason}": "git clone 失败：{reason}",
+    "A task of this project is still running.": "这个项目还有任务在运行。",
+    "Rule files are changed in the repository, not here.": "规则文件要在仓库里改，不能在这里改。",
+    "A rule needs some text.": "规则不能为空。",
+    "That is already one of this project's rules.": "这个项目已经有这条规则了。",
+    "Unknown rule status: {status}": "未知的规则状态：{status}",
+    "Only a suggestion can wait to be accepted.": "只有建议规则才能处于“待接受”。",
+    "This rule is read from the project's files. Switch it off instead.":
+        "这条规则是从项目文件里读出来的，不能删除，可以把它关掉。",
+    "There are no active rules to export.": "没有生效的规则可以导出。",
+    "The project is already being analysed.": "这个项目正在分析中。",
+    "Say what you want to discuss.": "请先说说想讨论什么。",
+    "Say what you want to talk about.": "请先说说想聊什么。",
+    "Say something first.": "请先输入内容。",
+    "That message is too long (at most {limit} characters).": "这条消息太长了（最多 {limit} 个字符）。",
+    "That rule is too long (at most {limit} characters).": "这条规则太长了（最多 {limit} 个字符）。",
+    "A reply is still being written.": "上一条回复还没写完。",
+    "The team is not available here.": "这里没有可用的团队。",
+    "This discussion has no plan yet.": "这个讨论还没有计划。",
+    "This chat belongs to no project, so there is nowhere to keep its plan.":
+        "这个聊天不属于任何项目，计划没有地方可存。",
+    "Tasks are not available here.": "这里不能创建任务。",
+    "Choose the project to build this in.": "请选择在哪个项目里实现。",
+    "The task this plan started is still running.": "这份计划启动的任务还在运行。",
+    "That text has characters that cannot be stored.": "这段文字里有无法保存的字符。",
+    # notes kept on rules
+    "Exported from the rules below, for other tools. Agents here are given the rules themselves, not this copy.":
+        "由下面的规则导出，给其他工具读。这里的 agent 拿到的是规则本身，不是这份副本。",
+    "Agreed in the discussion “{title}”": "在讨论“{title}”里定下的",
+    "Agreed in the chat “{title}”": "在聊天“{title}”里定下的",
+    "The project has no files to read.": "这个项目没有可读的文件。",
+}
+
+
+def say(template: str, language: str | None = None, **params) -> str:
+    """One sentence in the language asked for, or in the request's."""
+    language = (language or LANGUAGE.get() or "en").lower()
+    if language.startswith("zh"):
+        template = ZH.get(template, template)
+    return template.format(**params) if params else template

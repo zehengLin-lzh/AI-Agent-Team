@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import type { ApiClient } from "../api/client";
 import { useStore } from "../state/store";
+import { makeProject } from "../testing";
 import type { RepoStatus } from "../types";
 import { Composer } from "./Composer";
 
@@ -63,12 +64,71 @@ describe("the new task form", () => {
     expect(start().disabled).toBe(true);
   });
 
-  it("says so for a plan too, which would read the folder", async () => {
-    repoStatus.mockResolvedValue(missing);
+  it("starts tasks that write: there is no plan-only choice, and talking it through is a discussion", async () => {
+    repoStatus.mockResolvedValue(plain);
+    const createTask = vi.fn(async () => {});
+    useStore.setState({
+      createTask,
+      meta: { name: "", version: "", modes: ["thinking", "coding", "brainstorming", "architecture"], token_required: false },
+    } as never);
     await show();
-    await act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
-    expect(host.textContent).toContain("This folder does not exist.");
-    expect(start().disabled).toBe(true);
+    expect(host.querySelector("input[type=checkbox]")).toBeNull();
+    expect([...host.querySelectorAll("option")].map((o) => o.value)).toEqual(["thinking", "coding", "architecture"]);
+
+    await act(async () => start().click());
+    expect(createTask).toHaveBeenCalledWith({
+      prompt: "write hello.txt", mode: "coding", execution_path: "/projects/gone", plan_only: false,
+    });
+  });
+
+  it("asks for a folder before it starts", async () => {
+    const createTask = vi.fn(async () => {});
+    useStore.setState({ createTask, composeFolder: "" } as never);
+    await show();
+    await act(async () => start().click());
+    expect(createTask).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Choose a project folder.");
+  });
+
+  it("takes the request for a folder back once one is being typed", async () => {
+    useStore.setState({ createTask: vi.fn(async () => {}), composeFolder: "" } as never);
+    await show();
+    await act(async () => start().click());
+    expect(host.textContent).toContain("Choose a project folder.");
+    const folder = host.querySelector<HTMLInputElement>("#project-folder")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(folder, "/work/shop");
+      folder.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.textContent).not.toContain("Choose a project folder.");
+  });
+
+  it("suggests the projects already known, then other folders used lately, each once", async () => {
+    repoStatus.mockResolvedValue(plain);
+    useStore.setState({
+      projects: [makeProject({ id: "p1", root: "/work/shop" }), makeProject({ id: "p2", root: "/work/blog" })],
+      recentFolders: ["/work/blog", "/tmp/scratch"],
+    });
+    await show();
+    const folder = host.querySelector<HTMLInputElement>("#project-folder")!;
+    const list = host.querySelector(`datalist#${folder.getAttribute("list")}`)!;
+    expect([...list.querySelectorAll("option")].map((o) => o.value)).toEqual(["/work/shop", "/work/blog", "/tmp/scratch"]);
+  });
+
+  it("does not start on Ctrl+Enter while an input method is still composing", async () => {
+    repoStatus.mockResolvedValue(plain);
+    const createTask = vi.fn(async () => {});
+    useStore.setState({ createTask, composeFolder: "/work/shop" } as never);
+    await show();
+    const press = (init: KeyboardEventInit) =>
+      act(async () => {
+        host.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true, ...init }));
+      });
+    await press({ isComposing: true });
+    await press({ keyCode: 229 });
+    expect(createTask).not.toHaveBeenCalled();
+    await press({ keyCode: 13 });
+    expect(createTask).toHaveBeenCalledTimes(1);
   });
 
   it("looks again when the window comes back, so a folder that reappeared can be used", async () => {
@@ -85,13 +145,11 @@ describe("the new task form", () => {
     expect(start().disabled).toBe(false);
   });
 
-  it("starts in a folder that exists, and keeps the folder note to runs that write", async () => {
+  it("starts in a folder that exists, and says what will happen to it", async () => {
     repoStatus.mockResolvedValue(plain);
     await show();
     expect(start().disabled).toBe(false);
     expect(host.textContent).toContain("Not a git repository");
-    await act(async () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
-    expect(host.textContent).not.toContain("Not a git repository");
   });
 
   it("takes back what it refused once the form changes", async () => {

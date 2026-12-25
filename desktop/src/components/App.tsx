@@ -3,7 +3,11 @@ import { useTranslation } from "react-i18next";
 import { isDesktopApp } from "../platform";
 import { LAYOUT_LIMITS, useStore } from "../state/store";
 import { Composer } from "./Composer";
+import { DiscussionPage } from "./DiscussionPage";
+import { ImportDialog } from "./ImportDialog";
+import { ChatsPanel } from "./ChatsPanel";
 import { JumpPalette } from "./JumpPalette";
+import { ProjectView } from "./ProjectView";
 import { Rail } from "./Rail";
 import { Resizer } from "./Resizer";
 import { ReviewPanel } from "./ReviewPanel";
@@ -120,6 +124,9 @@ export function App() {
   const { t } = useTranslation();
   const init = useStore((s) => s.init);
   const selected = useStore((s) => s.selected);
+  const page = useStore((s) => s.page);
+  const importOpen = useStore((s) => s.importOpen);
+  const setImportOpen = useStore((s) => s.setImportOpen);
   const task = useStore((s) => s.tasks.find((x) => x.id === s.selected));
   const failed = useStore((s) => s.connection === "failed");
   const preparing = useStore((s) => s.connection === "connecting" && s.startup?.step === "preparing");
@@ -127,6 +134,7 @@ export function App() {
   const waiting = useStore((s) => s.tasks.filter((x) => x.status === "waiting_for_user").length);
   const layout = useStore((s) => s.layout);
   const setLayout = useStore((s) => s.setLayout);
+  const togglePanel = useStore((s) => s.togglePanel);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
@@ -187,10 +195,10 @@ export function App() {
 
       <div className="flex min-h-0 flex-1">
         <Rail
-          listShown={layout.sidebarOpen}
+          panel={layout.sidebarOpen ? layout.panel : null}
           waiting={waiting}
           review={reviewToggle}
-          onToggleList={() => setLayout({ sidebarOpen: !layout.sidebarOpen })}
+          onPanel={togglePanel}
           onSearch={() => setJumpOpen(true)}
           onSettings={openSettings}
         />
@@ -201,7 +209,11 @@ export function App() {
             menuOpen ? "translate-x-0" : "-translate-x-full"
           } ${layout.sidebarOpen ? "" : "md:hidden"}`}
         >
-          <Sidebar onNavigate={() => setMenuOpen(false)} />
+          {layout.panel === "chats" ? (
+            <ChatsPanel onNavigate={() => setMenuOpen(false)} />
+          ) : (
+            <Sidebar onNavigate={() => setMenuOpen(false)} />
+          )}
         </aside>
         {menuOpen && (
           <button
@@ -236,6 +248,14 @@ export function App() {
               <StartupFailure />
             ) : preparing ? (
               <StartupPreparing />
+            ) : page?.kind === "project" ? (
+              <ProjectView key={`${page.id}:${page.page}`} id={page.id} page={page.page} />
+            ) : page?.kind === "discussion" ? (
+              <DiscussionPage key={page.id} id={page.id} />
+            ) : page?.kind === "newDiscussion" ? (
+              <DiscussionPage key={`new:${page.project}`} project={page.project} />
+            ) : page?.kind === "newChat" ? (
+              <DiscussionPage key="chat:new" free />
             ) : selected ? (
               <TaskView key={selected} taskId={selected} />
             ) : (
@@ -265,6 +285,7 @@ export function App() {
       <StatusBar />
 
       <JumpPalette open={jumpOpen} onClose={() => setJumpOpen(false)} />
+      <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
       <SettingsDialog
         open={settingsOpen}
         onClose={() => {

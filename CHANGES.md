@@ -6,6 +6,47 @@
 
 ### Added
 
+- **Projects, with their rules, documents and artifacts** (25 December).
+  A folder a task runs in is now a project that is kept: `projects`,
+  with its own store in `data/projects.db`. Under each project the task
+  list shows three fixed entries, then its discussions and its tasks,
+  each of which folds away.
+  - *Rules.* What agents must keep to in this project, from four
+    places: the repository's own rule files (`CLAUDE.md`, `AGENTS.md`,
+    `.claude/rules`), what the configuration says (`package.json`
+    scripts, Makefile targets, `pyproject.toml`, lock files), what the
+    analysis suggests, and what you add. Rules read from files are in
+    force at once; suggested ones wait until you accept them, and one
+    you dismiss stays listed under "Ignored" and can be brought back.
+    Rules in force are given to the planner, the executor and the
+    reviewer, chosen by the files a task touches, within a fixed
+    allowance of the prompt. The task page says how many rules a task
+    used. "Export to the repository" writes them to
+    `.claude/rules/agent-team.md`.
+  - *Documents.* A getting-started guide, the architecture with its
+    diagrams, and the project's context, written in the background with
+    the model you have chosen, from the committed state of the folder.
+    Nothing is written into the folder. This is an analyser of this
+    repository's own (`projects/analysis.py`), standing in for
+    Carma Doc's until that can be used as a package.
+  - *Artifacts.* What tasks produced that is not a change to files:
+    plans, answers, documents.
+  - *Import.* "Import project" takes a local folder, or a Git address
+    that is cloned to a place you choose, and asks whether to write the
+    documents now or later.
+- **Discussions, and a plan that becomes a task** (25 December). A
+  discussion belongs to a project, reads its files, rules and documents
+  and writes nothing. One agent answers; "Ask the team" runs the
+  brainstorming round on the question. When a plan takes shape it is
+  shown beside the talk, with what was agreed; "Implement this plan"
+  starts a task that skips planning and goes straight to building and
+  review, and what was agreed arrives as suggested rules.
+- **Chats that belong to no project** (25 December). A second entry in
+  the rail lists conversations that read no folder. A plan reached in
+  one can be implemented in a project you pick.
+- **A licence.** The repository is under the Business Source License
+  1.1 (`LICENSE`); the packaged app carries the file.
+
 - **Projects in the task list fold away** (24 December). Clicking a
   project's name in the task list hides its tasks; clicking it again
   brings them back. The list stays short with many projects. A folded
@@ -231,6 +272,14 @@
 
 ### Changed
 
+- **The new task form starts tasks that write** (25 December). The
+  plan-only choice and the brainstorming mode left the form: talking
+  something through is a discussion or a chat now. A task started from
+  inside a project has its folder filled in.
+- **What the backend refuses is said in the interface's language** for
+  the project, rule and discussion routes: the page sends
+  `Accept-Language` and the backend words its message accordingly.
+
 - **A review that ends in NEEDS WORK is acted on.** The run used to end
   there, with the review's objections handed to the user and nobody
   fixing them. Now the executor gets the review and outputs again the
@@ -313,6 +362,72 @@
   change in behaviour.
 
 ### Fixed
+
+- **What a trial of documents, discussions and chats showed** (25
+  December). All of them run with a real model for the first time.
+  - *Waiting for the team names its agents.* A short round showed
+    "ORCHESTRATOR is thinking…"; it now shows Lumusi and Atlas, as a
+    task's page does.
+  - *The team's reply is written to you.* It could end with an
+    instruction for the next agent ("output the whole file…") and kept
+    "-> Routing to: EXECUTOR" in the stored text. The team is told who
+    reads the answer, and the routing line is dropped when it is kept.
+  - *Suggested rules do not repeat the repository's own.* The analysis
+    was shown the rules kept in the app but not `CLAUDE.md` and the
+    other rule files, so it suggested them again. It is given both.
+  - *More of a review in Chinese.* "Disagreements between the two
+    reviews" was longer than the headings the page looked at, and
+    MINOR ISSUES, NEEDS REVISION, SOUND, WEAK and NOT VERIFIED had no
+    translation.
+  - *Rules read from configuration follow the interface's language.*
+    They were shown in English everywhere. They are still kept, and
+    given to agents, in English.
+  - *A long reply is shown from its first line.* The page went to the
+    end of the conversation, which for a reply taller than the page
+    meant scrolling back up to start reading.
+
+- **What the first real run in a project showed** (25 December). A task
+  run with a real model in the build that has projects, whose review
+  sent the work back once.
+  - *A kept plan reads as a plan.* A project's Artifacts page showed
+    the planner's output as it was stored: its own name on a line on
+    top, `Step 1:` lines run together, `(MODIFY)` and `-> Executor:
+    EXECUTOR`, and the `---HANDOFF---` block it writes for the next
+    stage. The page now reads a plan or an answer as the task's own
+    page does (`readableText`), with its fixed labels in the reader's
+    language, and Copy gives what is read. A document or a query is a
+    file's content and stays as written. New artifacts are also stored
+    without the handoff, the questions block and the name line
+    (`for_readers` in `agents/questions.py`).
+  - *The team's reply in a discussion, the same.* "Ask the team" keeps
+    the planner's text as the team's message, so it carried the same
+    markers. It is cleaned when it is kept, and read as a task's page
+    reads it.
+  - *The note under a review no longer says a round is going on once
+    it is over.* "The review asked for changes. Fixing them (one
+    round)." stayed under the review after the task had finished. The
+    note now says what happened ("…: one more round to fix them."),
+    which is true during the round and after it; tasks that stored the
+    older sentence show the new one.
+  - *A rule has a size.* A rule of any length was accepted, and a
+    rule is handed whole to every agent that works under it. One rule's
+    text, and its detail, may now be 12,000 characters at most, as a
+    rule file is; a longer one is refused when it is added or changed,
+    in the interface's language.
+  - *Buttons have their own colours, sizes and weights.* `styles.css`
+    reset every button to the text around it (`font: inherit; color:
+    inherit`) outside any cascade layer, where it beat every utility
+    class. So the main button had dark text on blue, Discard was not
+    red, a finished stage was not green, and buttons meant to be small
+    were not. The reset is in the base layer now. The task list's
+    headings, which would have turned out the faintest grey, use the
+    more readable one.
+  - *A refused rule says so once.* The rules page showed the same
+    refusal on top of the page and again in the form.
+  - *A task started from a discussion shows its request cleanly.* The
+    request quotes what was said in the discussion ("> …"), and on one
+    line the quote marks ran into the text. The line shows the plan's
+    title; unfolded, the request is all there.
 
 - **What a real run of 25 December showed, and the regression after it.**
   - *Code names in a question read as code.* An agent that wrote

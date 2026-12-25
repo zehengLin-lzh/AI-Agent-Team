@@ -6,6 +6,7 @@ import { currentStatus, isCatchingUp } from "../state/tasks";
 import { emptyTimeline } from "../state/timeline";
 import { isActive } from "../types";
 import { ReviewActions } from "./ReviewPanel";
+import { TaskProject } from "./TaskProject";
 import { Timeline } from "./Timeline";
 import { Button, StatusLabel, errorMessage } from "./ui";
 
@@ -123,6 +124,8 @@ export function TaskView({ taskId }: { taskId: string }) {
           {loading ? (
             <p role="status" className="text-ink-soft">{t("model.loading")}</p>
           ) : (
+            <>
+            {task && <TaskProject task={task} context={timeline.projectContext} />}
             <Timeline
               timeline={timeline.status === status ? timeline : { ...timeline, status: status ?? null }}
               onReply={(content, answers) => reply(taskId, content, answers)}
@@ -131,6 +134,7 @@ export function TaskView({ taskId }: { taskId: string }) {
               onOpenFile={onBranch && !settled ? (path) => openFile(taskId, path) : undefined}
               actions={task && !active && <ReviewActions task={task} />}
             />
+            </>
           )}
         </div>
       </div>

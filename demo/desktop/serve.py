@@ -69,6 +69,29 @@ TEXT = {
         "rounding_kai": "`subtotal` summed floats, so 0.1 + 0.2 came out as 0.30000000000000004. It now adds in cents and converts once at the end. Added a test with that exact case.",
         "tests_kai": "Writing the cases: an empty cart, a cart whose only line has quantity zero, and a missing `items` key.",
         "tests_more": "\n\nRunning them against the current code to see which already hold…",
+        "brief": "shop-api is a small Python library for a shop's cart and checkout.\n\n- `cart.py`: `subtotal(items)` adds up the lines of a cart.\n- `checkout.py`: `checkout(cart)` returns the amount to charge.\n- Tests live in `tests/` and run with `pytest`.",
+        "sections": {
+            "150-250 words": "shop-api works out what a shop should charge for a cart. It has two modules: `cart.py` adds up the lines, and `checkout.py` turns a cart into the amount to charge.\n\nStart with `checkout.py`: it is ten lines and shows how the pieces fit.",
+            "How to install it": "There is nothing to install beyond Python.\n\n```\npython -m pytest\n```\n\nThe project reads no environment variables.",
+            "day to day": "- Tests are in `tests/`, one file per module, and run with `python -m pytest`.\n- Money is rounded once, at the end of `checkout`.\n- No linter or type check is configured.",
+            "main modules": "| Module | Does |\n|---|---|\n| `cart.py` | `subtotal(items)`: price × quantity over every line |\n| `checkout.py` | `checkout(cart)`: the amount to charge |\n| `tests/test_checkout.py` | checks that checkout charges the subtotal |",
+            "typical request": "1. The shop calls `checkout(cart)` in `checkout.py`.\n2. `checkout` asks `subtotal(cart[\"items\"])` in `cart.py`.\n3. The result is rounded to cents and returned.\n\nNothing is stored: every call works from the cart it is given.",
+        },
+        "diagrams": [
+            "flowchart LR\n  shop[The shop] --> checkout[checkout.py]\n  checkout --> cart[cart.py]\n  checkout --> amount[Amount to charge]",
+            "flowchart TD\n  tests[tests/test_checkout.py] --> checkout[checkout.py]\n  checkout --> cart[cart.py]",
+        ],
+        "suggested": [
+            {"text": "Round money once, at the end of checkout, never inside cart.py.", "detail": "`checkout` rounds the subtotal; rounding earlier would lose cents.", "paths": [], "stages": [], "evidence": ["checkout.py", "cart.py"]},
+            {"text": "Every module has a test file of the same name under tests/.", "detail": "", "paths": ["tests/**"], "stages": ["executor", "reviewer"], "evidence": ["tests/test_checkout.py"]},
+        ],
+        "talk_question": "Codes could be a fixed amount or a percentage. `checkout.py` rounds once at the end, so a percentage fits without touching `cart.py`. Should an expired code refuse the order, or charge full price and say so?",
+        "talk_plan": "Then an expired code charges full price and the result says why. That keeps `checkout.py` small.",
+        "plan_title": "Add discount codes to checkout",
+        "plan_steps": ["`discount.py`: the codes, validation and `apply`", "`checkout.py`: take an optional `code`", "Tests for a valid, an unknown and an expired code"],
+        "plan_convention": "An expired or unknown code never fails the order",
+        "team": "**Soren:** a percentage with an expiry date covers every case the shop has today.\n\n**Vera:** the risk is rounding twice; keep it in one place.\n\n**Recommendation:** percentage codes, validated in a new `discount.py`, rounded once in `checkout`.",
+        "chat": "This is the demo, so the answer is a prepared one. With a model connected, Atlas answers your question here directly. A chat belongs to no project: nothing is read and nothing is changed.",
     },
     "zh": {
         "discount_prompt": "给结算加上折扣码功能",
@@ -86,6 +109,29 @@ TEXT = {
         "rounding_kai": "`subtotal` 直接把浮点数相加，所以 0.1 + 0.2 得到 0.30000000000000004。现在按「分」累加，最后只转换一次。并为这个例子加了测试。",
         "tests_kai": "正在写用例：空购物车、唯一一行数量为零的购物车、以及缺少 `items` 的情况。",
         "tests_more": "\n\n先对现有代码跑一遍，看哪些已经成立…",
+        "brief": "shop-api 是一个小型 Python 库，负责商店的购物车和结算。\n\n- `cart.py`：`subtotal(items)` 把购物车每一行加起来。\n- `checkout.py`：`checkout(cart)` 返回应收金额。\n- 测试在 `tests/` 下，用 `pytest` 运行。",
+        "sections": {
+            "150-250 words": "shop-api 用来算出一个购物车应该收多少钱。它有两个模块：`cart.py` 负责把每一行加起来，`checkout.py` 把购物车变成应收金额。\n\n建议从 `checkout.py` 读起：只有十行，能看清各部分怎么配合。",
+            "How to install it": "除了 Python 之外不需要安装任何东西。\n\n```\npython -m pytest\n```\n\n项目不读取任何环境变量。",
+            "day to day": "- 测试在 `tests/` 下，每个模块一个文件，用 `python -m pytest` 运行。\n- 金额只在 `checkout` 的最后舍入一次。\n- 没有配置 linter 或类型检查。",
+            "main modules": "| 模块 | 作用 |\n|---|---|\n| `cart.py` | `subtotal(items)`：每一行的单价 × 数量之和 |\n| `checkout.py` | `checkout(cart)`：应收金额 |\n| `tests/test_checkout.py` | 检查结算收取的是小计 |",
+            "typical request": "1. 商店调用 `checkout.py` 里的 `checkout(cart)`。\n2. `checkout` 调用 `cart.py` 里的 `subtotal(cart[\"items\"])`。\n3. 结果舍入到分后返回。\n\n不保存任何状态：每次调用都只用传进来的购物车。",
+        },
+        "diagrams": [
+            "flowchart LR\n  shop[商店] --> checkout[checkout.py]\n  checkout --> cart[cart.py]\n  checkout --> amount[应收金额]",
+            "flowchart TD\n  tests[tests/test_checkout.py] --> checkout[checkout.py]\n  checkout --> cart[cart.py]",
+        ],
+        "suggested": [
+            {"text": "金额只在 checkout 的最后舍入一次，不要在 cart.py 里舍入。", "detail": "`checkout` 对小计做舍入；提前舍入会丢分。", "paths": [], "stages": [], "evidence": ["checkout.py", "cart.py"]},
+            {"text": "每个模块在 tests/ 下都有一个同名的测试文件。", "detail": "", "paths": ["tests/**"], "stages": ["executor", "reviewer"], "evidence": ["tests/test_checkout.py"]},
+        ],
+        "talk_question": "折扣码可以是固定金额，也可以是百分比。`checkout.py` 只在最后舍入一次，所以用百分比不需要改 `cart.py`。折扣码过期时，是拒绝订单，还是按原价结算并说明原因？",
+        "talk_plan": "那就这样：过期的码按原价结算，结果里写明原因。这样 `checkout.py` 可以保持简短。",
+        "plan_title": "给结算加上折扣码",
+        "plan_steps": ["`discount.py`：折扣码、校验和 `apply`", "`checkout.py`：接收可选的 `code`", "测试：有效的码、不存在的码、过期的码"],
+        "plan_convention": "过期或不存在的折扣码不能让订单失败",
+        "team": "**Soren：** 带过期日期的百分比折扣能覆盖商店现在的所有情况。\n\n**Vera：** 风险在于舍入两次，要只在一个地方做。\n\n**建议：** 用百分比折扣码，在新的 `discount.py` 里校验，在 `checkout` 里只舍入一次。",
+        "chat": "这是演示模式，所以这里的回答是预置的。接上模型后，Atlas 会在这里直接回答你的问题。聊天不属于任何项目：不读任何文件，也不改任何东西。",
     },
 }
 
@@ -190,6 +236,29 @@ def build_pipeline(text: dict, speed: float):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content)
 
+    async def rules_carried(emitter, task, agents) -> None:
+        """Say which of the project's rules this task carried (the real ones, read by the real code)."""
+        from agent_team.server import app as backend
+        context = backend._projects.context_for_task(task) if backend._projects else None
+        if context is None or not context.available:
+            return
+        for agent in agents:
+            context.block(agent)
+        await emitter.emit("project_context", context.report())
+
+    async def planned(emitter, task) -> None:
+        """A task that builds the plan a discussion reached: no question, no planning."""
+        await emitter.emit("status", {"message": text["reading"], "phase": "setup"})
+        await pause(0.6)
+        await emitter.emit("stages", {"stages": ["executor", "reviewer"]})
+        write(task, {"discount.py": DISCOUNT_PY, "checkout.py": CHECKOUT_PY,
+                     "tests/test_discount.py": TEST_DISCOUNT_PY, "tests/test_checkout.py": TEST_CHECKOUT_PY})
+        await say(emitter, "EXEC_KAI", text["kai"])
+        await say(emitter, "REV_QUINN", text["quinn"])
+        await emitter.emit("outcome", {"summary": text["summary"], "verdict": "approved"})
+        await rules_carried(emitter, task, ["EXEC_KAI", "REV_QUINN"])
+        await emitter.emit("complete", {"model": MODEL, "token_summary": {"total": 9120}})
+
     async def discount(emitter, task) -> None:
         await emitter.emit("status", {"message": text["reading"], "phase": "setup"})
         await pause(1.0)
@@ -215,6 +284,7 @@ def build_pipeline(text: dict, speed: float):
         })
         await say(emitter, "REV_QUINN", text["quinn"])
         await emitter.emit("outcome", {"summary": text["summary"], "verdict": "approved"})
+        await rules_carried(emitter, task, ["PLAN_ATLAS", "EXEC_KAI", "REV_QUINN"])
         await emitter.emit("complete", {"model": MODEL, "token_summary": {"total": 18452}})
 
     async def rounding(emitter, task) -> None:
@@ -232,7 +302,9 @@ def build_pipeline(text: dict, speed: float):
         await asyncio.sleep(3600)
 
     async def pipeline(emitter, task) -> None:
-        if task.prompt == text["rounding_prompt"]:
+        if task.prior_plan:
+            await planned(emitter, task)
+        elif task.prompt == text["rounding_prompt"]:
             await rounding(emitter, task)
         elif task.prompt == text["tests_prompt"]:
             await tests(emitter, task)
@@ -240,6 +312,41 @@ def build_pipeline(text: dict, speed: float):
             await discount(emitter, task)
 
     return pipeline
+
+
+def build_project_model(text: dict, speed: float):
+    """Prepared answers for what a project asks a model: its documents, and its discussions."""
+    import json
+
+    async def model(system_prompt: str = "", messages: list | None = None, **_) -> str:
+        await asyncio.sleep(0.5 * speed)
+        asked = (messages or [{}])[-1].get("content", "").rsplit("---", 1)[-1]
+        said = sum(1 for m in messages or [] if m["role"] == "user")
+        if "belongs to no project" in system_prompt and said < 2:
+            return text["chat"]
+        if system_prompt.startswith("You are Atlas"):
+            if said < 2:
+                return text["talk_question"]
+            steps = "\n".join(f"- {step}" for step in text["plan_steps"])
+            return (f"{text['talk_plan']}\n\n<plan>\ntitle: {text['plan_title']}\nsteps:\n{steps}\n"
+                    f"files:\n- discount.py\n- checkout.py\n- tests/test_discount.py\n"
+                    f"conventions:\n- {text['plan_convention']}\n</plan>")
+        if "Mermaid" in system_prompt:
+            return text["diagrams"][0 if "talk to each other" in asked else 1]
+        if "JSON array" in system_prompt:
+            return json.dumps(text["suggested"], ensure_ascii=False)
+        for marker, written in text["sections"].items():
+            if marker in asked:
+                return written
+        return text["brief"]
+
+    async def team_round(request: str, folder: str, on_status) -> str:
+        for agent in ("THINK_SOREN", "PLAN_ATLAS", "REV_QUINN"):
+            on_status(AGENTS[agent][0])       # who is working; the interface words it
+            await asyncio.sleep(0.8 * speed)
+        return text["team"]
+
+    return model, team_round
 
 
 class DemoProvider:
@@ -279,6 +386,9 @@ def main() -> None:
 
     text = TEXT[args.lang]
     backend._run_task_pipeline = build_pipeline(text, args.speed)
+    # Documents and discussions ask the model here, and a team round there.
+    import agent_team.llm as llm
+    llm.call_llm, backend._team_round = build_project_model(text, args.speed)
     backend.get_provider = lambda *_: DemoProvider()
     backend.get_active_provider_name = lambda: "demo"
     backend.get_active_model = lambda: MODEL

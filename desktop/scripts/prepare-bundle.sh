@@ -51,14 +51,14 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cd "$REPO"
 git ls-files -z --cached --others --exclude-standard -- \
-    src/agent_team skills pyproject.toml uv.lock mcp.json.example \
+    src/agent_team skills pyproject.toml uv.lock mcp.json.example LICENSE \
   | while IFS= read -r -d '' file; do
       [[ -f "$file" ]] || continue   # deleted but not yet committed
       mkdir -p "$STAGE/$(dirname "$file")"
       cp "$file" "$STAGE/$file"
     done
 
-for needed in src/agent_team/server/app.py pyproject.toml uv.lock; do
+for needed in src/agent_team/server/app.py pyproject.toml uv.lock LICENSE; do
   [[ -f "$STAGE/$needed" ]] || { echo "Missing $needed in the staged backend." >&2; exit 1; }
 done
 echo "Bundle inputs ready: $(du -sh "$OUT" | cut -f1) in ${OUT#"$REPO"/}"

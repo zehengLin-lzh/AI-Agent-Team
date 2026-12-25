@@ -1,23 +1,38 @@
 import { create } from "zustand";
-import { ApiClient, ApiError, OfflineError, type NewTask } from "../api/client";
+import { ApiClient, ApiError, OfflineError, type NewProject, type NewTask } from "../api/client";
 import { TaskStream, type StreamState } from "../api/stream";
 import { backendProgress, isDesktopApp, resolveBackend, restartBackend, saveBackend } from "../platform";
 import { announce } from "./announce";
 import { batch, type Batch } from "./batch";
 import type {
-  Backend, ChangedFile, Meta, ModelInfo, ReplyAnswer, SetupStatus, StartupProgress, Task, TaskEvent,
+  Backend, ChangedFile, Discussion, DiscussionSummary, Meta, ModelInfo, Project, ReplyAnswer, SetupStatus,
+  StartupProgress, Task, TaskEvent,
+  DiscussionPlan,
 } from "../types";
-import { isActive } from "../types";
+import { analysisRunning, isActive } from "../types";
 import { applyEvents, emptyTimeline, type Timeline } from "./timeline";
+import { pageProject, parseHash, parseTab, tabKey, viewHash, viewOf, type Page, type ProjectPage, type View } from "./views";
 
 /** "failed": the desktop shell could not start the backend at all. */
 export type Connection = "connecting" | "ok" | "offline" | "unauthorized" | "failed";
 
 const POLL_MS = 2000;
+/** How often a project is asked how far its analysis has got, and a discussion whether its reply has come. */
+const ANALYSIS_POLL_MS = 1500;
+const REPLY_POLL_MS = 1000;
+/** A question that keeps failing is asked less and less often, but never less often than this. */
+const WATCH_MAX_MS = 8000;
+/** Every this many readings of the task list, the projects are read again too (their counts move). */
+const PROJECTS_EVERY = 5;
 const RECENT_KEY = "matAgent.recentFolders";
 const TABS_KEY = "matAgent.tabs";
 const LAYOUT_KEY = "matAgent.layout";
 const COLLAPSED_KEY = "matAgent.collapsedProjects";
+const SECTIONS_KEY = "matAgent.collapsedSections";
+
+/** The two lists under a project that fold on their own. */
+export type ProjectSection = "discussions" | "tasks";
+export const sectionKey = (path: string, section: ProjectSection) => `${path}\n${section}`;
 
 export interface Layout {
   /** Width of the task list, in pixels. */
@@ -27,9 +42,12 @@ export interface Layout {
   reviewOpen: boolean;
   /** Whether the task list is shown beside the conversation (wide windows). */
   sidebarOpen: boolean;
+  /** Which list the side panel holds: the projects and their tasks, or the chats that belong to no project. */
+  panel: SidePanel;
 }
+export type SidePanel = "tasks" | "chats";
 export const LAYOUT_LIMITS = { sidebar: [200, 420], review: [320, 760] } as const;
-const DEFAULT_LAYOUT: Layout = { sidebar: 248, review: 460, reviewOpen: true, sidebarOpen: true };
+const DEFAULT_LAYOUT: Layout = { sidebar: 248, review: 460, reviewOpen: true, sidebarOpen: true, panel: "tasks" };
 
 function clamp(value: number, [min, max]: readonly [number, number]): number {
   return Math.min(max, Math.max(min, Math.round(value)));
@@ -49,6 +67,11 @@ function loadCollapsed(): string[] {
   return Array.isArray(saved) ? saved.filter((path): path is string => typeof path === "string") : [];
 }
 
+function loadSections(): string[] {
+  const saved = loadJson(SECTIONS_KEY);
+  return Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : [];
+}
+
 function loadLayout(): Layout {
   const saved = loadJson(LAYOUT_KEY) as Partial<Layout> | null;
   return {
@@ -56,6 +79,7 @@ function loadLayout(): Layout {
     review: clamp(Number(saved?.review) || DEFAULT_LAYOUT.review, LAYOUT_LIMITS.review),
     reviewOpen: saved?.reviewOpen ?? DEFAULT_LAYOUT.reviewOpen,
     sidebarOpen: saved?.sidebarOpen ?? DEFAULT_LAYOUT.sidebarOpen,
+    panel: saved?.panel === "chats" ? "chats" : DEFAULT_LAYOUT.panel,
   };
 }
 
@@ -77,14 +101,28 @@ interface State {
   meta: Meta | null;
   model: ModelInfo | null;
   tasks: Task[];
-  /** Task being viewed; null shows the new-task screen. */
+  /** Projects the backend knows; empty on a backend from before projects. */
+  projects: Project[];
+  /** Every discussion, most recently updated first: the projects' and the chats that belong to none. */
+  discussions: DiscussionSummary[];
+  /** Discussions that have been opened, in full. */
+  threads: Record<string, Discussion>;
+  /** Task being viewed; null shows the new-task screen, or `page` when that is set. */
   selected: string | null;
-  /** Tasks open as tabs, in tab order. */
+  /** A project page or a discussion in view, in place of a task. */
+  page: Page | null;
+  /** What is open as tabs, in tab order: task ids, and the keys of pages (see views.ts). */
   tabs: string[];
   layout: Layout;
   /** Projects whose tasks are hidden in the list, by folder path. */
   collapsedProjects: string[];
   toggleProject: (path: string) => void;
+  /** Lists folded inside a project (see sectionKey). */
+  collapsedSections: string[];
+  toggleSection: (path: string, section: ProjectSection) => void;
+  /** Whether the dialog that adds a project is open. */
+  importOpen: boolean;
+  setImportOpen: (open: boolean) => void;
   /** Changed files per isolated task, as last fetched. */
   changes: Record<string, ChangedFile[]>;
   /** A changed file the task page asked the changes panel to show. */
@@ -103,9 +141,50 @@ interface State {
   refreshModel: () => Promise<void>;
   refreshSetup: () => Promise<void>;
   select: (id: string | null) => void;
+  /** Go to any view: a task, the new-task form, a project page, a discussion. */
+  show: (view: View) => void;
+  openProject: (id: string, page: ProjectPage) => void;
+  openDiscussion: (id: string) => void;
+  /** Read the projects and their discussions again. */
+  refreshProjects: () => Promise<void>;
+  /** Read one project again, e.g. after its rules changed. */
+  refreshProject: (id: string) => Promise<void>;
+  importProject: (project: NewProject) => Promise<Project>;
+  /** Have Carma Doc read the project (again). */
+  analyze: (id: string) => Promise<void>;
+  loadDiscussion: (id: string) => Promise<void>;
+  /** Start a discussion with its first message, and open it. */
+  startDiscussion: (project: string, content: string) => Promise<void>;
+  /** Say something in a discussion; with `team` the whole team answers instead of one agent. */
+  sendMessage: (id: string, content: string, team?: boolean) => Promise<void>;
+  /** Start a chat that belongs to no project with its first message, and open it. */
+  startChat: (content: string) => Promise<void>;
+  /**
+   * Start the task that carries out a discussion's plan, and open it. A chat
+   * that belongs to no project is carried out in the `project` named.
+   */
+  implementPlan: (id: string, project?: string) => Promise<void>;
+  /** Delete a discussion or a chat, and close its tab. */
+  deleteDiscussion: (id: string) => Promise<void>;
+  /** A rail button: show that list, or hide the side panel when it is the one already shown. */
+  togglePanel: (panel: SidePanel) => void;
   closeTab: (id: string) => void;
   setLayout: (patch: Partial<Layout>) => void;
   setComposeFolder: (path: string) => void;
+  /**
+   * The new-task form. Started while a project is in view (one of its pages,
+   * discussions or tasks), it is already in that project's folder.
+   */
+  newTask: () => void;
+  /** Goes up each time the backend is reached again after being away: what failed meanwhile is read again. */
+  reconnects: number;
+  /** What has been typed and not sent, by where: a discussion's id, or the key of a form that starts one. */
+  drafts: Record<string, string>;
+  setDraft: (key: string, text: string) => void;
+  /** The plan last kept in Artifacts, by discussion, as `planKey` gives it: a changed plan can be kept again. */
+  savedPlans: Record<string, string>;
+  /** Keep a discussion's plan in its project's Artifacts. */
+  savePlan: (id: string) => Promise<void>;
   loadChanges: (id: string) => Promise<void>;
   /** Open the changes panel on one file of a task. */
   openFile: (task: string, path: string) => void;
@@ -121,6 +200,21 @@ interface State {
 const streams = new Map<string, TaskStream>();
 const batches = new Map<string, Batch<TaskEvent>>();
 let poller: ReturnType<typeof setInterval> | null = null;
+/** What a plan says, as one string: two plans with the same one need not be kept twice. */
+export function planKey(plan: DiscussionPlan): string {
+  return plan.markdown || JSON.stringify([plan.title, plan.steps, plan.files]);
+}
+
+/** One watch per project being analysed ("p:<id>") or discussion awaiting its reply ("d:<id>"). */
+const watches = new Map<string, { timer: ReturnType<typeof setTimeout> | null }>();
+const unwatch = (key: string) => {
+  const entry = watches.get(key);
+  if (entry?.timer) clearTimeout(entry.timer);
+  watches.delete(key);
+};
+/** False once the backend has said it has no projects (an older one): it is not asked again. */
+let projectsSupported = true;
+let readings = 0;
 
 function loadRecent(): string[] {
   const saved = loadJson(RECENT_KEY);
@@ -166,6 +260,8 @@ export const useStore = create<State>((set, get) => {
           streams.delete(id);
           batches.delete(id);
           void get().refresh();
+          // A finished task may have left artifacts, and used rules.
+          void get().refreshProjects();
         }
         if (state === "unauthorized") set({ connection: "unauthorized" });
       },
@@ -181,6 +277,85 @@ export const useStore = create<State>((set, get) => {
 
   const replaceTask = (task: Task) =>
     set((s) => ({ tasks: s.tasks.map((t) => (t.id === task.id ? task : t)) }));
+
+  /**
+   * Keep asking about something until `ask` says it is settled; one question
+   * at a time per key. A question that fails (the backend restarting, one
+   * dropped request) is asked again, a little later each time: giving up
+   * would leave a page waiting for an answer nobody is fetching. Only a
+   * thing that is gone (404) ends the watch.
+   */
+  const watch = (key: string, everyMs: number, ask: () => Promise<boolean>) => {
+    if (watches.has(key)) return;
+    const entry: { timer: ReturnType<typeof setTimeout> | null } = { timer: null };
+    let failures = 0;
+    const next = () => {
+      entry.timer = setTimeout(async () => {
+        let done: boolean;
+        try {
+          done = await ask();
+          failures = 0;
+        } catch (error) {
+          failures += 1;
+          done = error instanceof ApiError && error.status === 404;
+        }
+        if (watches.get(key) !== entry) return; // unwatched while the question was on its way
+        if (done) unwatch(key);
+        else next();
+      }, Math.min(everyMs * 2 ** Math.min(failures, 3), WATCH_MAX_MS));
+    };
+    watches.set(key, entry);
+    next();
+  };
+
+  const putProject = (project: Project) => {
+    set((s) => ({
+      projects: s.projects.some((p) => p.id === project.id)
+        ? s.projects.map((p) => (p.id === project.id ? project : p))
+        : [project, ...s.projects],
+    }));
+    if (analysisRunning(project.analysis)) {
+      watch(`p:${project.id}`, ANALYSIS_POLL_MS, async () => {
+        const fresh = await get().api!.getProject(project.id);
+        putProject(fresh);
+        return !analysisRunning(fresh.analysis);
+      });
+    }
+  };
+
+  const putThread = (thread: Discussion) => {
+    const { messages: _m, plan: _p, conventions: _c, pending_note: _n, error: _e, ...summary } = thread;
+    set((s) => ({
+      threads: { ...s.threads, [thread.id]: thread },
+      // The one just written in comes first, as the backend lists them.
+      discussions: [summary, ...s.discussions.filter((d) => d.id !== thread.id)]
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
+    }));
+    if (thread.pending) {
+      watch(`d:${thread.id}`, REPLY_POLL_MS, async () => {
+        const fresh = await get().api!.getDiscussion(thread.id);
+        // Deleted while the question was on its way: the answer does not bring it back.
+        if (!get().discussions.some((d) => d.id === thread.id)) return true;
+        putThread(fresh);
+        return !fresh.pending;
+      });
+    }
+  };
+
+  /** Whether a view still names something this backend has. */
+  const exists = (view: View): boolean => {
+    const s = get();
+    if (view.kind === "task") return s.tasks.some((t) => t.id === view.id);
+    if (view.kind === "project") return s.projects.some((p) => p.id === view.id);
+    if (view.kind === "discussion") return s.discussions.some((d) => d.id === view.id);
+    if (view.kind === "newDiscussion") return view.project === null || s.projects.some((p) => p.id === view.project);
+    return true;
+  };
+
+  /** Whether a view is a chat that belongs to no project, started or not. */
+  const isChat = (view: View): boolean =>
+    view.kind === "newChat" ||
+    (view.kind === "discussion" && get().discussions.some((d) => d.id === view.id && d.project_id === null));
 
   /** Fetch events recorded after a task's stream ended, such as the outcome of a review. */
   const catchUp = async (id: string) => {
@@ -201,11 +376,14 @@ export const useStore = create<State>((set, get) => {
     streams.clear();
     for (const waiting of batches.values()) waiting.cancel();
     batches.clear();
+    for (const key of [...watches.keys()]) unwatch(key);
     listed = false;
+    projectsSupported = true;
+    readings = 0;
     set({
       backend, api: new ApiClient(backend), connection: "connecting",
-      meta: null, model: null, tasks: [], selected: null, timelines: {}, streamStates: {},
-      changes: {}, pickedFile: null, setup: null,
+      meta: null, model: null, tasks: [], selected: null, page: null, timelines: {}, streamStates: {},
+      changes: {}, pickedFile: null, setup: null, projects: [], discussions: [], threads: {},
     });
     try {
       set({ meta: await get().api!.meta() });
@@ -213,16 +391,20 @@ export const useStore = create<State>((set, get) => {
       /* refresh() below reports the connection state */
     }
     await get().refresh();
+    await get().refreshProjects();
     void get().refreshModel();
     void get().refreshSetup();
     if (get().connection === "ok") {
-      // Tabs for tasks this backend no longer has are dropped.
-      const known = new Set(get().tasks.map((t) => t.id));
-      setTabs(get().tabs.filter((id) => known.has(id)));
+      // Tabs for tasks, projects and discussions this backend no longer has are dropped.
+      setTabs(get().tabs.filter((key) => exists(parseTab(key))));
     }
-    // Return to the task named in the address, e.g. after a reload.
-    const fromHash = location.hash.match(/^#\/task\/([\w-]+)$/)?.[1];
-    if (fromHash && get().tasks.some((t) => t.id === fromHash)) get().select(fromHash);
+    // Return to what the address names, e.g. after a reload.
+    const fromHash = parseHash(location.hash);
+    if (fromHash && exists(fromHash)) {
+      get().show(fromHash);
+      // A chat is listed in the chats panel: the side panel shows where the window is.
+      if (isChat(fromHash)) get().setLayout({ panel: "chats" });
+    }
   };
 
   const open = async (locate: () => Promise<Backend>) => {
@@ -257,7 +439,11 @@ export const useStore = create<State>((set, get) => {
     meta: null,
     model: null,
     tasks: [],
+    projects: [],
+    discussions: [],
+    threads: {},
     selected: null,
+    page: null,
     timelines: {},
     streamStates: {},
     recentFolders: loadRecent(),
@@ -271,6 +457,16 @@ export const useStore = create<State>((set, get) => {
       localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsedProjects));
       set({ collapsedProjects });
     },
+    collapsedSections: loadSections(),
+    toggleSection: (path, section) => {
+      const key = sectionKey(path, section);
+      const now = get().collapsedSections;
+      const collapsedSections = now.includes(key) ? now.filter((k) => k !== key) : [...now, key];
+      localStorage.setItem(SECTIONS_KEY, JSON.stringify(collapsedSections));
+      set({ collapsedSections });
+    },
+    importOpen: false,
+    setImportOpen: (importOpen) => set({ importOpen }),
     changes: {},
     pickedFile: null,
 
@@ -298,7 +494,14 @@ export const useStore = create<State>((set, get) => {
         set({ tasks, connection: "ok" });
         // Following every active task lets the list say which agent is at work.
         for (const task of tasks) if (isActive(task.status)) follow(task.id);
+        // A task in a folder not seen before has made a project; and now and
+        // then the projects are read again anyway, since their counts move.
+        const known = get().projects;
+        const unknown = tasks.some((t) => t.project_id && !known.some((p) => p.id === t.project_id));
+        readings += 1;
+        if (unknown || readings % PROJECTS_EVERY === 0) void get().refreshProjects();
         if (wasDown) {
+          set((s) => ({ reconnects: s.reconnects + 1 }));
           if (!get().meta) set({ meta: await api.meta() });
           void get().refreshModel();
           void get().refreshSetup();
@@ -325,24 +528,127 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
-    select: (id) => {
-      set({ selected: id });
-      const hash = id ? `#/task/${id}` : "#/";
+    select: (id) => get().show(id ? { kind: "task", id } : { kind: "compose" }),
+
+    show: (view) => {
+      const task = view.kind === "task" ? view.id : null;
+      set({ selected: task, page: view.kind === "task" || view.kind === "compose" ? null : view });
+      const hash = viewHash(view);
       if (location.hash !== hash) history.replaceState(null, "", hash);
-      if (id) {
-        if (!get().tabs.includes(id)) setTabs([...get().tabs, id]);
-        follow(id);
+      const key = tabKey(view);
+      if (key && !get().tabs.includes(key)) setTabs([...get().tabs, key]);
+      if (task) follow(task);
+      if (view.kind === "discussion") void get().loadDiscussion(view.id).catch(() => {});
+    },
+
+    openProject: (id, page) => get().show({ kind: "project", id, page }),
+    openDiscussion: (id) => get().show({ kind: "discussion", id }),
+
+    refreshProjects: async () => {
+      const { api } = get();
+      if (!api || !projectsSupported) return;
+      try {
+        const [projects, discussions] = await Promise.all([api.listProjects(), api.listDiscussions()]);
+        set({ projects, discussions });
+        for (const project of projects) if (analysisRunning(project.analysis)) putProject(project);
+        // A reply that is still being written is followed only where it is read. One
+        // the page still waits for, though the list says it has come, is read again too.
+        for (const d of discussions) {
+          const open = get().threads[d.id];
+          if (open && (d.pending || open.pending)) void get().loadDiscussion(d.id).catch(() => {});
+        }
+      } catch (error) {
+        // A backend from before projects: the list works as it did, by folder.
+        if (error instanceof ApiError && (error.status === 404 || error.status === 405)) projectsSupported = false;
       }
     },
 
-    closeTab: (id) => {
-      const { tabs, selected } = get();
-      const index = tabs.indexOf(id);
+    refreshProject: async (id) => {
+      try {
+        putProject(await get().api!.getProject(id));
+      } catch {
+        /* the next reading of the list brings it */
+      }
+    },
+
+    importProject: async (project) => {
+      const created = await get().api!.createProject(project);
+      putProject(created);
+      return created;
+    },
+
+    analyze: async (id) => {
+      putProject(await get().api!.analyzeProject(id));
+    },
+
+    loadDiscussion: async (id) => {
+      putThread(await get().api!.getDiscussion(id));
+    },
+
+    startDiscussion: async (project, content) => {
+      const thread = await get().api!.createDiscussion(project, content);
+      putThread(thread);
+      get().openDiscussion(thread.id);
+      void get().refreshProject(project);
+    },
+
+    sendMessage: async (id, content, team = false) => {
+      putThread(await get().api!.postMessage(id, content, team));
+    },
+
+    startChat: async (content) => {
+      const thread = await get().api!.createChat(content);
+      putThread(thread);
+      get().openDiscussion(thread.id);
+    },
+
+    implementPlan: async (id, project) => {
+      const api = get().api!;
+      const { task, discussion } = await (project ? api.implementDiscussion(id, project) : api.implementDiscussion(id));
+      putThread(discussion);
+      // Carrying a plan out keeps it in Artifacts too.
+      if (discussion.plan) set((s) => ({ savedPlans: { ...s.savedPlans, [id]: planKey(discussion.plan!) } }));
+      set((s) => ({ tasks: [task, ...s.tasks.filter((t) => t.id !== task.id)] }));
+      get().select(task.id);
+      // Its conventions are now suggested rules, and its plan an artifact, in
+      // its own project or in the one a free chat was carried out in.
+      const where = discussion.project_id ?? project ?? task.project_id;
+      if (where) void get().refreshProject(where);
+    },
+
+    deleteDiscussion: async (id) => {
+      const project = get().discussions.find((d) => d.id === id)?.project_id;
+      await get().api!.deleteDiscussion(id);
+      unwatch(`d:${id}`);
+      const key = tabKey({ kind: "discussion", id })!;
+      const { page } = get();
+      if (get().tabs.includes(key)) get().closeTab(key);
+      else if (page?.kind === "discussion" && page.id === id) get().show({ kind: "compose" });
+      set((s) => {
+        const { [id]: _gone, ...threads } = s.threads;
+        const { [id]: _draft, ...drafts } = s.drafts;
+        return { threads, drafts, discussions: s.discussions.filter((d) => d.id !== id) };
+      });
+      // The project's count of discussions is one fewer.
+      if (project) void get().refreshProject(project);
+    },
+
+    togglePanel: (panel) => {
+      const { layout } = get();
+      get().setLayout(layout.sidebarOpen && layout.panel === panel ? { sidebarOpen: false } : { sidebarOpen: true, panel });
+    },
+
+    closeTab: (key) => {
+      const { tabs } = get();
+      const index = tabs.indexOf(key);
       if (index < 0) return;
-      const rest = tabs.filter((t) => t !== id);
+      const rest = tabs.filter((t) => t !== key);
       setTabs(rest);
       // Closing the tab in view moves to its neighbour, like a browser.
-      if (selected === id) get().select(rest[Math.min(index, rest.length - 1)] ?? null);
+      if (tabKey(viewOf(get())) === key) {
+        const next = rest[Math.min(index, rest.length - 1)];
+        get().show(next ? parseTab(next) : { kind: "compose" });
+      }
     },
 
     setLayout: (patch) => {
@@ -352,12 +658,38 @@ export const useStore = create<State>((set, get) => {
         review: clamp(next.review, LAYOUT_LIMITS.review),
         reviewOpen: next.reviewOpen,
         sidebarOpen: next.sidebarOpen,
+        panel: next.panel === "chats" ? "chats" : "tasks",
       };
       localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
       set({ layout });
     },
 
     setComposeFolder: (composeFolder) => set({ composeFolder }),
+
+    newTask: () => {
+      const s = get();
+      const here = pageProject(s) ?? s.tasks.find((task) => task.id === s.selected)?.project_id ?? null;
+      const root = s.projects.find((p) => p.id === here)?.root;
+      if (root) set({ composeFolder: root });
+      get().show({ kind: "compose" });
+    },
+
+    reconnects: 0,
+    drafts: {},
+    setDraft: (key, text) =>
+      set((s) => {
+        if ((s.drafts[key] ?? "") === text) return s;
+        const { [key]: _old, ...rest } = s.drafts;
+        return { drafts: text ? { ...rest, [key]: text } : rest };
+      }),
+
+    savedPlans: {},
+    savePlan: async (id) => {
+      const thread = get().threads[id];
+      await get().api!.savePlan(id);
+      if (thread?.plan) set((s) => ({ savedPlans: { ...s.savedPlans, [id]: planKey(thread.plan!) } }));
+      if (thread?.project_id) void get().refreshProject(thread.project_id);
+    },
 
     openFile: (task, path) => {
       set({ pickedFile: { task, path } });

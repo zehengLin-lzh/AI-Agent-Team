@@ -2,6 +2,7 @@
 name = "mat-agent-desktop"
 version = "0.2.0"
 description = "Desktop shell for Mat Agent Team"
+license = "BUSL-1.1"
 edition = "2021"
 
 [lib]

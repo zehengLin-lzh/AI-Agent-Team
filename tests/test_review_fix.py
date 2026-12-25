@@ -99,7 +99,7 @@ class TestAReviewThatAsksForChanges:
         }
         # One line for the page, in a phase it shows under the review.
         assert [(s["phase"], s["message"]) for s in client.of("status")] == [
-            ("fix", "The review asked for changes. Fixing them (one round)."),
+            ("fix", "The review asked for changes: one more round to fix them."),
         ]
 
     @pytest.mark.asyncio
@@ -189,7 +189,7 @@ class TestAnAnswerTheReviewSendsBack:
             "summary": "用两句话给出了分阶段建议。", "verdict": "approved",
         }
         assert [(s["phase"], s["message"]) for s in client.of("status")] == [
-            ("fix", "The review asked for changes. Writing the answer again (one round)."),
+            ("fix", "The review asked for changes: the answer is written once more."),
         ]
 
     @pytest.mark.asyncio

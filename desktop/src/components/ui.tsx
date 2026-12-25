@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "i18next";
 import { CODE_SPAN, localRefusal } from "../state/labels";
@@ -44,7 +44,7 @@ export function IconButton({
   className = "",
   children,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; children: ReactNode }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; children: ReactNode; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
       type="button"
@@ -100,6 +100,16 @@ export function PanelHeader({ title, children }: { title: string; children?: Rea
       {children}
     </header>
   );
+}
+
+/**
+ * True for a key press that belongs to an input method, such as the Enter
+ * that picks a candidate while typing Chinese. Chromium says so with
+ * `isComposing`; WebKit ends the composition first and then reports the key
+ * with code 229, so both are asked.
+ */
+export function composingKey(event: { keyCode: number; nativeEvent: { isComposing?: boolean } }): boolean {
+  return Boolean(event.nativeEvent.isComposing) || event.keyCode === 229;
 }
 
 /** An error in words for the user; what the backend refused, in the interface's language. */

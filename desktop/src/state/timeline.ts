@@ -1,4 +1,4 @@
-import type { AskedQuestion, ReplyAnswer, Review, TaskEvent, TaskStatus } from "../types";
+import type { AskedQuestion, ProjectContext, ReplyAnswer, Review, TaskEvent, TaskStatus } from "../types";
 import { isActive } from "../types";
 
 export interface FileChange {
@@ -84,6 +84,8 @@ export interface Timeline {
   /** Tokens of the rounds that have finished so far; stands in while no total has come. */
   spentTokens: number;
   outcome: Outcome | null;
+  /** The project rules the run's agents carried; null when it had none, or the backend did not say. */
+  projectContext: ProjectContext | null;
   /** When the first and the closing event of the run were recorded. */
   startedAt: string | null;
   endedAt: string | null;
@@ -137,7 +139,7 @@ export const shortCount = (count: number) => (count >= 1000 ? `${(count / 1000).
 export function emptyTimeline(): Timeline {
   return {
     items: [], lastSeq: 0, status: null, stages: [], totalTokens: null, spentTokens: 0, outcome: null,
-    startedAt: null, endedAt: null, lastAt: null, askedAt: null, queuedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
+    projectContext: null, startedAt: null, endedAt: null, lastAt: null, askedAt: null, queuedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
   };
 }
 
@@ -406,6 +408,25 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
         }
         push({ kind: "end", id: nextId(), status, error: data.error });
       }
+      break;
+    }
+
+    case "project_context": {
+      // Sent once per stage that carries rules: the page shows each rule once, with every stage it reached.
+      const before = tl.projectContext;
+      const rules = [...(before?.rules ?? [])];
+      for (const rule of Array.isArray(data.rules) ? data.rules : []) {
+        if (!rule || typeof rule.id !== "string") continue;
+        const stages: string[] = Array.isArray(rule.stages) ? rule.stages : [];
+        const at = rules.findIndex((r) => r.id === rule.id);
+        if (at < 0) rules.push({ id: rule.id, text: String(rule.text ?? ""), origin: rule.origin, stages });
+        else rules[at] = { ...rules[at], stages: [...new Set([...rules[at].stages, ...stages])] };
+      }
+      tl.projectContext = {
+        rules,
+        available: Math.max(before?.available ?? 0, Number(data.available) || 0),
+        brief: Boolean(before?.brief) || Boolean(data.brief),
+      };
       break;
     }
 

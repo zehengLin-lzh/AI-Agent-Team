@@ -1301,6 +1301,7 @@ Your job is to synthesize their outputs into a single, unified response that:
 1. Captures the strongest points from each perspective
 2. Resolves any contradictions by choosing the better-reasoned position
 3. Produces ONE coherent output that downstream agents can work from
+4. Keeps the format's own headings, and writes any heading you add in the language of the request
 
 The individual perspectives are shown below. Produce a single synthesized output.
 Do NOT mention the synthesis process — just produce the final combined result."""

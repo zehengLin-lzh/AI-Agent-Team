@@ -42,6 +42,8 @@ class TaskManager:
         self._worktrees_dir = worktrees_dir
         # git does not like two commands changing one repository at once.
         self._repo_locks: dict[str, asyncio.Lock] = {}
+        # Set by the app: finds or makes the project a task's folder belongs to.
+        self.projects = None
 
     def recover(self) -> int:
         """Mark tasks left active by a previous process as interrupted.
@@ -119,8 +121,13 @@ class TaskManager:
     # ── commands ────────────────────────────────────────────────────────
 
     def create(self, prompt: str, mode: str = "coding",
-               execution_path: str | None = None, plan_only: bool = False) -> Task:
-        """Create a task and start it in the background. Needs a running loop."""
+               execution_path: str | None = None, plan_only: bool = False,
+               prior_plan: str | None = None, discussion_id: str | None = None) -> Task:
+        """Create a task and start it in the background. Needs a running loop.
+
+        With `prior_plan` the task builds that plan as it stands instead of
+        planning again; `discussion_id` names the discussion it came from.
+        """
         execution_path = execution_path or None
         target = _normalize_path(execution_path)
         # A folder that is not there used to be swapped for its parent without
@@ -155,6 +162,9 @@ class TaskManager:
             updated_at=now,
             repo_path=repo.root if isolated else None,
             repo_subdir=repo.subdir if isolated else "",
+            project_id=self._project_id(target),
+            discussion_id=discussion_id,
+            prior_plan=prior_plan or None,
         )
         self.store.create_task(task)
         emitter = TaskEmitter(task.id, self.store)
@@ -164,6 +174,15 @@ class TaskManager:
             self._run(task, emitter), name=f"task-{task.id}"
         )
         return task
+
+    def _project_id(self, folder: str | None) -> str | None:
+        if self.projects is None or not folder:
+            return None
+        try:
+            project = self.projects.ensure(folder)
+        except Exception:
+            return None                  # a task must start even if its project cannot be read
+        return project.id if project else None
 
     async def _run(self, task: Task, emitter: TaskEmitter) -> None:
         final, error = TaskStatus.COMPLETED, None

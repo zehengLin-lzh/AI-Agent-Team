@@ -14,7 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 
 from agent_team.config import REPO_ROOT
-from agent_team.agents.runner import AgentTeam
+from agent_team.agents.questions import for_readers
+from agent_team.agents.runner import ASKING_STAGES, AgentTeam
 from agent_team.events import WebSocketEmitter, CallbackEmitter
 from agent_team.llm import get_active_model, set_active_model
 from agent_team.llm.registry import (
@@ -34,6 +35,8 @@ from agent_team.security.validator import validate_plan_input, ValidationError
 from agent_team.server.auth import required_token
 from agent_team.server.settings_api import router as settings_router
 from agent_team.server.tasks_api import repo_router, router as tasks_router
+from agent_team.projects import ProjectService, ProjectStore
+from agent_team.server.projects_api import discussions_router, router as projects_router
 from agent_team.tasks import Task, TaskEmitter, TaskManager, TaskStore
 
 
@@ -46,6 +49,7 @@ async def build_team(
     prior_phase_outputs: dict | None = None,
     session_context: str = "",
     announce_mcp: bool = False,
+    project=None,
 ) -> AgentTeam:
     """Create an AgentTeam and attach MCP tools — shared by /ws, /ask and tasks.
 
@@ -58,6 +62,7 @@ async def build_team(
         plan_only=plan_only,
         reuse_plan=reuse_plan,
         prior_phase_outputs=prior_phase_outputs,
+        project=project,
     )
     if session_context:
         team.session_context = session_context
@@ -92,14 +97,65 @@ async def build_team(
     return team
 
 
+# The app's ProjectService while it runs (set in _lifespan); None in tests
+# that drive the pipeline without the app.
+_projects: ProjectService | None = None
+
+
 async def _run_task_pipeline(emitter: TaskEmitter, task: Task) -> None:
+    projects = _projects
+    if projects and task.project_id:
+        try:
+            # The project's own files may have changed since its rules were read.
+            await projects.refresh(task.project_id)
+        except Exception:
+            pass          # a task must run even if its project cannot be read again
     team = await build_team(
         emitter,
         execution_path=task.execution_path,
         plan_only=task.plan_only,
+        # A plan made in a discussion is built as it stands: no planning stage.
+        reuse_plan=bool(task.prior_plan),
+        prior_phase_outputs=(
+            {"PLANNER": task.prior_plan, "STAGE_PLANNER": task.prior_plan} if task.prior_plan else None
+        ),
         announce_mcp=True,
+        project=projects.context_for_task(task) if projects else None,
     )
-    await team.run(task.prompt, mode=task.mode)
+    try:
+        await team.run(task.prompt, mode=task.mode)
+    finally:
+        if projects:
+            try:
+                projects.record_run(task, team)
+            except Exception:
+                pass          # keeping a record must never fail the task
+
+
+async def _team_round(request: str, folder: str | None, on_status) -> str:
+    """One round by the whole team for a discussion: it plans, and writes nothing.
+
+    `folder` is the discussion's project, or None for a chat that has none.
+    """
+    answer: dict[str, str] = {}
+
+    def follow(event_type: str, data: dict) -> None:
+        if event_type == "agent_start" and data.get("agent"):
+            on_status(data.get("display_name") or data["agent"])   # who is working; the client words it
+        elif event_type == "error":
+            answer["error"] = str(data.get("content") or data.get("message") or "error")
+
+    # Plan-only: the team reads the project and writes nothing into it.
+    team = await build_team(CallbackEmitter(on_event=follow), execution_path=folder, plan_only=True)
+    # Nobody is there to answer a question from inside a team round; the
+    # user answers in the discussion itself.
+    team._asked_stages.update(ASKING_STAGES)
+    await team.run(request, mode="brainstorming")
+    text = team.phase_outputs.get("PLANNER") or team.phase_outputs.get("STAGE_PLANNER") or ""
+    if not text.strip() and answer.get("error"):
+        raise RuntimeError(answer["error"])
+    # The discussion keeps and shows what the team said, not what it wrote for its own next stage.
+    return for_readers(text)
 
 
 PARENT_PID_ENV = "AGENT_TEAM_PARENT_PID"
@@ -129,10 +185,16 @@ async def _exit_when_parent_dies(pid: int, interval: float = 2.0) -> None:
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
+    global _projects
     store = TaskStore()
     manager = TaskManager(store, _run_task_pipeline)
     manager.recover()
     app.state.task_manager = manager
+    project_store = ProjectStore()
+    projects = ProjectService(project_store, manager, team_round=_team_round)
+    manager.projects = projects
+    projects.recover()
+    app.state.projects = _projects = projects
     watchdog = None
     parent = os.environ.get(PARENT_PID_ENV, "")
     if parent.isdigit() and int(parent) > 1:
@@ -143,14 +205,19 @@ async def _lifespan(app: FastAPI):
         if watchdog:
             watchdog.cancel()
         await manager.shutdown()
+        await projects.shutdown()
+        _projects = None
         from agent_team.agents.runner import stop_learning
         await stop_learning()
         store.close()
+        project_store.close()
 
 
 app = FastAPI(title="Mat Agent Team v8.0", lifespan=_lifespan)
 app.include_router(tasks_router)
 app.include_router(repo_router)
+app.include_router(projects_router)
+app.include_router(discussions_router)
 app.include_router(settings_router)
 
 # Browsers may call this API only from a page served by this machine or

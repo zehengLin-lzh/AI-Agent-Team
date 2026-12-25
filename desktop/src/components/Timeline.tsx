@@ -22,7 +22,11 @@ type Stage = Extract<Section, { kind: "stage" }>;
 /** The step lines of a plan as a list: see `stepsAsList`. Text that came through `readableText` already is one. */
 export const tidy = stepsAsList;
 
-function Prose({ text }: { text: string }) {
+/**
+ * Markdown as the app shows it. `plain` skips the tidying of a plan's "Step N:"
+ * lines: a document or a reply is shown as it was written.
+ */
+export function Prose({ text, plain = false }: { text: string; plain?: boolean }) {
   return (
     <div className="prose-agent">
       <Markdown
@@ -31,11 +35,18 @@ function Prose({ text }: { text: string }) {
           a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
         }}
       >
-        {tidy(text)}
+        {plain ? text : tidy(text)}
       </Markdown>
     </div>
   );
 }
+
+/**
+ * A request on one line. A task started from a discussion asks for the plan's
+ * title and then quotes what the user said ("> …"); on one line the quote
+ * marks run into the text, so only what stands before them is shown there.
+ */
+const headline = (request: string) => request.split(/\n\s*\n(?=> )/)[0];
 
 /** "42 s", "1 min 52 s": how long something took. */
 function useSpan() {
@@ -297,7 +308,7 @@ function BriefBar({
         >
           <Chevron size={14} aria-hidden className="shrink-0 text-ink-faint" />
           <span className="shrink-0 text-small text-ink-soft">{t(brief ? "brief.want" : "brief.request")}</span>
-          <span className={open ? "sr-only" : "min-w-0 flex-1 truncate"}><Inline text={brief?.understanding ?? request} /></span>
+          <span className={open ? "sr-only" : "min-w-0 flex-1 truncate"}><Inline text={brief?.understanding ?? (open ? request : headline(request))} /></span>
         </button>
         {pending.length > 0 ? (
           <button
