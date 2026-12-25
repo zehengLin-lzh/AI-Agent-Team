@@ -120,8 +120,9 @@ class ProjectStore:
     def __init__(self, db_path: Path | str | None = None):
         self.db_path = Path(db_path) if db_path else PROJECTS_DB_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        # One thread uses it at a time (the event loop's); relaxed only so
-        # tests and shutdown hooks can close the connection.
+        # Only the event loop's thread uses it (the service reads git and
+        # files in worker threads, never this); relaxed only so tests and
+        # shutdown hooks can close the connection.
         self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")

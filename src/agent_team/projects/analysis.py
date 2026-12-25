@@ -14,7 +14,6 @@ accepts them.
 from __future__ import annotations
 
 import asyncio
-import io
 import json
 import re
 import subprocess
@@ -136,16 +135,35 @@ class AnalysisError(RuntimeError):
     """The project could not be analysed at all (as opposed to one piece failing)."""
 
 
+def is_clean(root: str | Path) -> bool:
+    """Whether the folder holds exactly what its current commit holds."""
+    result = subprocess.run(
+        ["git", "-C", str(root), "status", "--porcelain"], capture_output=True, timeout=ARCHIVE_TIMEOUT_S,
+    )
+    return result.returncode == 0 and not result.stdout.strip()
+
+
 def export_commit(root: str | Path, commit: str, into: str | Path) -> None:
     """Write the files of `commit` into the folder `into`, without touching the repository."""
-    result = subprocess.run(
-        ["git", "-C", str(root), "archive", "--format=tar", commit],
-        capture_output=True, timeout=ARCHIVE_TIMEOUT_S,
-    )
-    if result.returncode != 0:
-        raise AnalysisError(f"Could not read commit {commit[:8]}: {result.stderr.decode(errors='replace').strip()}")
-    with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
-        archive.extractall(str(into), filter="data")
+    into = Path(into)
+    packed = into.parent / (into.name + ".tar")
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "archive", "--format=tar", "-o", str(packed), commit],
+            capture_output=True, timeout=ARCHIVE_TIMEOUT_S,
+        )
+        if result.returncode != 0:
+            raise AnalysisError(
+                f"Could not read commit {commit[:8]}: {result.stderr.decode(errors='replace').strip()}")
+        into.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(packed) as archive:
+            for member in archive:
+                try:
+                    archive.extract(member, str(into), filter="data")
+                except tarfile.FilterError:
+                    continue        # e.g. a link that points outside the repository: not read
+    finally:
+        packed.unlink(missing_ok=True)
 
 
 def _strip_fence(text: str) -> str:
@@ -349,8 +367,10 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
 
 async def analyse_commit(root: str | Path, commit: str | None, model: Model, **options) -> AnalysisResult:
     """Analyse the project as of `commit`; with no commit, the folder as it is."""
-    if not commit:
+    # Nothing uncommitted: the folder is the commit, and copying it would only cost time.
+    if not commit or await asyncio.to_thread(is_clean, root):
         return await analyse(root, model, **options)
     with tempfile.TemporaryDirectory(prefix="agent-team-analysis-") as folder:
-        await asyncio.to_thread(export_commit, root, commit, folder)
-        return await analyse(folder, model, **options)
+        files = Path(folder) / "files"
+        await asyncio.to_thread(export_commit, root, commit, files)
+        return await analyse(files, model, **options)

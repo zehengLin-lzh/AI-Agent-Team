@@ -57,6 +57,7 @@ That's it. `mat-agent-cli` gives you the interactive terminal, `mat-agent` start
 | `src/agent_team/security/` | Command sandbox, input validation, workspace isolation |
 | `src/agent_team/skills/` | Skill registry + SKILL.md loader |
 | `src/agent_team/tasks/` | Background tasks — persisted, resumable pipeline runs |
+| `src/agent_team/projects/` | Projects — rules, documents, artifacts and discussions for a folder |
 | `skills/` | Skill definitions (thinking, coding, brainstorming, architecture, execution) |
 | `data/` | Runtime data — SQLite, sessions (gitignored) |
 | `plans/` | Generated plans (gitignored) |
@@ -446,6 +447,48 @@ curl -X POST localhost:8000/tasks -H 'Content-Type: application/json' \
 - **Where files are written**: API keys (`.env`), `mcp.json`, `data/`, `plans/` and learned skills live in the checkout. Set `AGENT_TEAM_DATA_HOME` to keep them somewhere else; the packaged desktop app does.
 - **Access token** (optional): set `AGENT_TEAM_API_TOKEN` to require `Authorization: Bearer <token>` on every `/tasks` endpoint. A WebSocket client that cannot set headers sends `{"type": "auth", "token": "..."}` as its first message.
 - **Limits**: tasks that were active when the backend stopped are marked `interrupted`, not resumed.
+
+---
+
+## Projects: rules, documents, artifacts, discussions
+
+A folder you work in is a project. A task started anywhere inside a git repository joins the project of that repository; a plain folder is a project of its own. What a project keeps is stored in `data/projects.db`, never in your repository.
+
+**Rules** are what the agents are told about working in the project. They come from five places:
+
+| From | Starts as | Example |
+|---|---|---|
+| Rule files in the repository (`CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`) | active, read-only | your own conventions |
+| The project's configuration, read when it is added (no model, under a second) | active | "Run the tests with `uv run pytest`", "Do not edit `uv.lock` by hand" |
+| Analysis, written by the model | suggested | "Round money once, at the end of checkout" |
+| A discussion, when you state a standing rule in it | suggested | "Every new string goes through `t()`" |
+| You | active | anything |
+
+A suggested rule does nothing until you accept it. Active rules are added to the instructions of the planner, executor and reviewer; a rule with `paths` is given only when the work touches matching files. Rules use at most about 1,200 tokens (400 with a local model), taken out of the allowance for project files rather than added to it. Each task reports which rules it carried in a `project_context` event. Export writes the active rules to `.claude/rules/agent-team.md` in your folder, uncommitted, for you to review.
+
+**Documents** are written on request (`POST /projects/{id}/analysis`, or "Understand this project" when importing): a brief, an overview, setup, development, modules, data flow and two Mermaid diagrams, plus suggested rules. They are written from the committed files (`HEAD`), not from what you are in the middle of editing, by the model you have configured. About ten model calls. What the model writes is checked against the files: a document naming a file that does not exist gets a warning, a diagram that is not a flowchart is dropped, and a suggested rule must point at files that exist. Documents are marked stale when `HEAD` moves on; refreshing is always a button, never automatic.
+
+**Artifacts** are what the project's tasks produced besides code: plans, answers from tasks that only answer, documents and queries.
+
+**Discussions** are for talking work through before anyone writes code. One agent (Atlas) answers each message, having read the project's rules, brief and the files the message is about; it changes nothing. "Ask the team" runs one round of the brainstorming pipeline instead. Once it is clear what to build, the discussion carries a plan, and "Implement this plan" starts a coding task that builds that plan as it stands, skipping the planning stage.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/projects` | Add a project: `{source: "local", path}` or `{source: "git", url, dest}`, with `analyze: true` to write its documents straight away |
+| GET | `/projects`, `/projects/{id}` | Projects with their analysis state and counts (poll while `analysis.status` is `queued` or `running`) |
+| DELETE | `/projects/{id}` | Forget a project. Files on disk are untouched |
+| POST | `/projects/{id}/analysis` | Write or refresh the documents |
+| GET | `/projects/{id}/docs` | Sections, diagrams, warnings |
+| GET, POST | `/projects/{id}/rules` | List, add |
+| PATCH, DELETE | `/projects/{id}/rules/{rule}` | `{status: active\|off\|ignored, text, paths}` |
+| POST | `/projects/{id}/rules/accept-all`, `/rules/export` | Accept every suggestion; write the rule file |
+| GET | `/projects/{id}/artifacts`, `/artifacts/{id}` | What tasks produced |
+| POST | `/projects/{id}/discussions` | Start a discussion: `{content}` |
+| GET | `/discussions`, `/discussions/{id}` | Discussions (poll while `pending`) |
+| POST | `/discussions/{id}/messages` | `{content}`, or `{team: true}` for a round by the whole team |
+| POST | `/discussions/{id}/implement` | Start the coding task; returns `{task, discussion}` |
+
+The analysis is a small in-repo implementation behind one function (`projects/analysis.py: analyse`), so a dedicated analyser can replace it without touching the rest.
 
 ---
 

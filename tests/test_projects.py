@@ -414,6 +414,29 @@ class TestAnalysis:
         assert (repo / "src" / "shop" / "cart.py").read_text() == "UNCOMMITTED = True\n"
 
     @pytest.mark.asyncio
+    async def test_a_clean_folder_is_read_where_it_is(self, repo, monkeypatch):
+        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
+                              capture_output=True, text=True).stdout.strip()
+        monkeypatch.setattr(analysis, "export_commit", lambda *a: pytest.fail("copied a clean folder"))
+        result = await analysis.analyse_commit(repo, head, scripted_model({"Mermaid": DIAGRAM, "JSON array": "[]"}))
+        assert result.sections
+
+    def test_a_link_out_of_the_repository_is_not_followed(self, repo, tmp_path):
+        (tmp_path / "secret.txt").write_text("outside\n")
+        (repo / "escape").symlink_to("../secret.txt")
+        (repo / "inside").symlink_to("README.md")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "links")
+        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
+                              capture_output=True, text=True).stdout.strip()
+
+        analysis.export_commit(repo, head, tmp_path / "out")
+
+        assert (tmp_path / "out" / "README.md").read_text() == "# shop\n\nCart and checkout.\n"
+        assert not (tmp_path / "out" / "escape").exists()
+        assert not (tmp_path / "out.tar").exists()
+
+    @pytest.mark.asyncio
     async def test_a_rule_the_project_already_has_is_not_suggested_again(self, repo):
         model = scripted_model({"Mermaid": DIAGRAM, "JSON array": SUGGESTED})
         result = await analysis.analyse(repo, model, known_rules=["keep cart maths in src/shop/cart.py."])

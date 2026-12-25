@@ -95,8 +95,8 @@ discussions_router = APIRouter(prefix="/discussions", tags=["projects"], depende
 
 
 async def _described(projects: ProjectService, project) -> dict:
-    # Asks git where the repository stands: off the event loop.
-    return await asyncio.to_thread(projects.describe, project)
+    # Git says where the repository stands, off the event loop; the store is read on it.
+    return projects.describe(project, await asyncio.to_thread(projects.head_of, project))
 
 
 # ── projects ────────────────────────────────────────────────────────────
@@ -155,7 +155,8 @@ async def start_analysis(project_id: str, request: Request,
 @router.get("/{project_id}/docs")
 async def get_docs(project_id: str, projects: ProjectService = Depends(get_projects)):
     try:
-        return await asyncio.to_thread(projects.docs, project_id)
+        project = projects.get(project_id)
+        return projects.docs(project_id, await asyncio.to_thread(projects.head_of, project))
     except _HANDLED as exc:
         raise _fail(exc)
 

@@ -100,20 +100,31 @@ class ProjectService:
             self.read_configuration(project)
         return self.get(project.id)
 
-    def read_configuration(self, project: Project) -> None:
-        """Read what the project's own files say: its size, languages and basic rules.
+    @staticmethod
+    def scan(root: str) -> tuple[int, list[str], list[Rule]] | None:
+        """What a folder's own files say: its size, languages and basic rules.
+
+        Reads files and touches nothing else, so it can run off the event loop.
+        """
+        try:
+            files = list_files(root)
+            count, languages = overview(files)
+            return count, languages, extract_rules(root, files)
+        except Exception:
+            return None
+
+    def read_configuration(self, project: Project, scanned=None) -> None:
+        """Keep what the project's own files say: its size, languages and basic rules.
 
         No model is involved, and it takes well under a second, so it runs
         whenever a project is added. Rules found before keep their state
         (switched off stays off); rules whose source is gone are removed.
         """
-        try:
-            files = list_files(project.root)
-        except Exception:
+        scanned = scanned or self.scan(project.root)
+        if scanned is None:
             return
-        count, languages = overview(files)
+        count, languages, found = scanned
         self.store.update_project(project.id, files=count, languages=languages)
-        found = extract_rules(project.root, files)
         keys = set()
         for rule in found:
             keys.add(rule.key)
@@ -128,9 +139,18 @@ class ProjectService:
             if rule.origin is RuleOrigin.EXTRACTED and rule.key not in keys:
                 self.store.delete_rule(rule.id)
 
-    def describe(self, project: Project) -> dict:
-        """The project as clients see it, with where its repository stands now."""
-        head = wt.inspect(project.root).head if project.is_repo else None
+    @staticmethod
+    def head_of(project: Project) -> str | None:
+        """The commit the project's repository is on now. Asks git: call it off the event loop."""
+        return wt.inspect(project.root).head if project.is_repo else None
+
+    def describe(self, project: Project, head: str | None | bool = False) -> dict:
+        """The project as clients see it, with where its repository stands now.
+
+        `head` is what head_of() returned, when the caller already asked.
+        """
+        if head is False:
+            head = self.head_of(project)
         analysis = project.analysis
         return {
             "id": project.id, "name": project.name, "root": project.root, "is_repo": project.is_repo,
@@ -159,9 +179,20 @@ class ProjectService:
             raise ProjectInputError(f"Folder not found: {folder}")
         if not folder.is_dir():
             raise ProjectInputError(f"Not a folder: {folder}")
-        root = (await asyncio.to_thread(wt.inspect, str(folder))).root or _normalize(str(folder))
-        created = self.store.project_at(root) is None
-        project = await asyncio.to_thread(self.ensure, str(folder))
+        # Git and the files are read off the event loop; the store is only touched on it.
+        info = await asyncio.to_thread(wt.inspect, str(folder))
+        root = info.root if info.is_repo and info.root else _normalize(str(folder))
+        project = self.store.project_at(root)
+        created = project is None
+        if created:
+            scanned = await asyncio.to_thread(self.scan, root)
+            project = self.store.project_at(root)            # someone else may have added it meanwhile
+            if project is None:
+                project = Project(id=new_id(), name=Path(root).name or root, root=root,
+                                  is_repo=info.is_repo, created_at=now())
+                self.store.add_project(project)
+                self.read_configuration(project, scanned)
+                project = self.get(project.id)
         if analyze and project.analysis.status not in ANALYSIS_ACTIVE and (created or not project.docs_version):
             self.start_analysis(project.id, language)
         return self.get(project.id), created
@@ -352,7 +383,7 @@ class ProjectService:
         info = await asyncio.to_thread(wt.inspect, project.root)
         if not info.exists:
             raise RuntimeError(f"Folder not found: {project.root}")
-        await asyncio.to_thread(self.read_configuration, project)
+        self.read_configuration(project, await asyncio.to_thread(self.scan, project.root))
         known = [r.text for r in self.store.list_rules(project_id) if r.status is not RuleStatus.PROPOSED]
 
         async def model(system: str, user: str) -> str:
@@ -396,10 +427,10 @@ class ProjectService:
                     and rule.key not in suggested):
                 self.store.delete_rule(rule.id)
 
-    def docs(self, project_id: str) -> dict:
+    def docs(self, project_id: str, head: str | None | bool = False) -> dict:
         project = self.get(project_id)
         docs = self.store.get_docs(project_id)
-        described = self.describe(project)
+        described = self.describe(project, head)
         return {
             "analysis": described["analysis"], "version": docs.version,
             "generated_at": docs.generated_at, "sections": docs.sections, "diagrams": docs.diagrams,
