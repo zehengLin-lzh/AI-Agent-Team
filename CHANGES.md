@@ -416,6 +416,9 @@
 
 ### Fixed
 
+- **A plan's details stand under their step** (25 December). When the
+  planner wrote "Done", "Complexity" and the like as far in as the step
+  itself, the page drew them beside the step instead of under it.
 - **A review sees everything that was built** (25 December). A reviewer was
   shown at most about 96,000 characters of plan and code together. On an app
   written from nothing it was cut off partway, reported the files after the
