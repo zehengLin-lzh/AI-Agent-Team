@@ -232,10 +232,13 @@ function IgnoredRule({ rule, onRestore }: { rule: Rule; onRestore: () => void })
 export function ProposedRule({
   rule,
   onPatch,
+  onEdit,
   compact = false,
 }: {
   rule: Rule;
   onPatch: (patch: RulePatch) => Promise<void>;
+  /** As `onPatch`, but a refusal is thrown: the edit form shows it itself. */
+  onEdit?: (patch: RulePatch) => Promise<void>;
   /** On a task's page: no evidence to unfold, no editing. */
   compact?: boolean;
 }) {
@@ -296,7 +299,7 @@ export function ProposedRule({
           <RuleForm
             initial={{ text: rule.text, paths: rule.paths }}
             submitLabel={t("rules.accept")}
-            onSubmit={(changed) => onPatch({ ...changed, status: "active" })}
+            onSubmit={(changed) => (onEdit ?? onPatch)({ ...changed, status: "active" })}
             onCancel={() => setEditing(false)}
           />
         </div>
@@ -405,17 +408,16 @@ export function RulesPage({ project }: { project: Project }) {
   const count = (status: Rule["status"]) => counted.filter((rule) => rule.status === status).length;
   const shown = filter === "ignored" ? ignored : all.filter((rule) => filter === "all" || rule.status === filter);
 
-  /** Do something to the rules, then show the result: the list here, the counts in the sidebar. */
+  /**
+   * Do something to the rules, then show the result: the list here, the
+   * counts in the sidebar. A refusal goes to whoever asked: a form shows it
+   * by its fields, `quietly` shows it on top of the page. Never both.
+   */
   const change = async (act: () => Promise<Rule[]>) => {
     setError(null);
     setExported(null);
-    try {
-      loaded.set(await act());
-      void refreshProject(project.id);
-    } catch (failure) {
-      setError(failure);
-      throw failure;
-    }
+    loaded.set(await act());
+    void refreshProject(project.id);
   };
   const rules = () => loaded.value ?? [];
   const patch = (rule: Rule, body: RulePatch) =>
@@ -423,7 +425,7 @@ export function RulesPage({ project }: { project: Project }) {
       const fresh = await api!.patchRule(project.id, rule.id, body);
       return rules().map((r) => (r.id === fresh.id ? fresh : r));
     });
-  const quietly = (work: Promise<void>) => void work.catch(() => {});
+  const quietly = (work: Promise<void>) => work.catch(setError);
   /**
    * Accept every suggestion of one group. The backend accepts all of a
    * project's, or all of one discussion's, in one call; when this group is
@@ -518,7 +520,7 @@ export function RulesPage({ project }: { project: Project }) {
                 proposed.length > 1 && (
                   <Button
                     className="h-6"
-                    onClick={() => quietly(acceptGroup(origin, proposed))}
+                    onClick={() => void quietly(acceptGroup(origin, proposed))}
                   >
                     {t("rules.acceptAll")}
                   </Button>
@@ -531,22 +533,22 @@ export function RulesPage({ project }: { project: Project }) {
                 <ul className="rounded-lg border border-line">
                   {mine.map((rule) =>
                     rule.status === "ignored" ? (
-                      <IgnoredRule key={rule.id} rule={rule} onRestore={() => quietly(patch(rule, { status: "proposed" }))} />
+                      <IgnoredRule key={rule.id} rule={rule} onRestore={() => void quietly(patch(rule, { status: "proposed" }))} />
                     ) : rule.status === "proposed" ? (
-                      <ProposedRule key={rule.id} rule={rule} onPatch={(body) => patch(rule, body)} />
+                      <ProposedRule key={rule.id} rule={rule} onPatch={(body) => quietly(patch(rule, body))} onEdit={(changed) => patch(rule, changed)} />
                     ) : (
                       <ActiveRule
                         key={rule.id}
                         rule={rule}
-                        onPatch={(body) => quietly(patch(rule, body))}
+                        onPatch={(body) => void quietly(patch(rule, body))}
                         onEdit={rule.origin === "user" && rule.editable ? (changed) => patch(rule, changed) : undefined}
                         onDelete={
                           rule.origin === "user"
                             ? () =>
-                                change(async () => {
+                                quietly(change(async () => {
                                   await api!.deleteRule(project.id, rule.id);
                                   return rules().filter((r) => r.id !== rule.id);
-                                }).catch(() => {})
+                                }))
                             : undefined
                         }
                       />

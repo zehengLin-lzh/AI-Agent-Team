@@ -186,6 +186,14 @@ describe("a discussion", () => {
     expect(page.host.querySelector("li[data-kind=team]")?.textContent).toContain("Team");
   });
 
+  it("reads the team's reply as on a task's page, and leaves an agent's own reply as written", async () => {
+    const raw = "[Atlas]\n\nWe agree.\n\n---HANDOFF---\n{\"risks\": []}\n---END_HANDOFF---";
+    await show({ ...open, messages: [...open.messages, answered("m3", raw, { agent: "Team", kind: "team" }), answered("m4", "Step 1: as I wrote it")] });
+    const team = page.host.querySelector("li[data-kind=team] .prose-agent")!;
+    expect(team.textContent).toBe("We agree.");
+    expect([...page.host.querySelectorAll("li[data-role=assistant] .prose-agent")].at(-1)!.textContent).toBe("Step 1: as I wrote it");
+  });
+
   it("says why a reply failed, and asks for it again without saying the message twice", async () => {
     const unanswered = { ...open, messages: [...open.messages, said("m3", "And on a phone?")] };
     api.postMessage.mockResolvedValue({ ...unanswered, error: null });

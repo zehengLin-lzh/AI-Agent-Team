@@ -6,6 +6,7 @@ import { projectLabel } from "../state/tasks";
 import type { Discussion, DiscussionMessage, DiscussionPlan } from "../types";
 import { Problem } from "./pageParts";
 import { RuleText } from "./RulesPage";
+import { readableText } from "../state/sections";
 import { Prose } from "./Timeline";
 import { Button, chipClass, composingKey, selectClass } from "./ui";
 
@@ -13,7 +14,7 @@ import { Button, chipClass, composingKey, selectClass } from "./ui";
 const COLUMN = "mx-auto w-full max-w-[46rem] px-5";
 
 function Message({ message, free }: { message: DiscussionMessage; free: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   if (message.role === "user") {
     return (
       <li data-role="user" className="ml-auto max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-accent-wash px-3 py-2">
@@ -35,7 +36,12 @@ function Message({ message, free }: { message: DiscussionMessage; free: boolean 
           </span>
         )}
       </p>
-      <Prose plain text={message.content} />
+      {message.kind === "team" ? (
+        // The team's reply is its planner's own text: read as on a task's page.
+        <Prose text={readableText(message.content, i18n.language)} />
+      ) : (
+        <Prose plain text={message.content} />
+      )}
     </li>
   );
 }

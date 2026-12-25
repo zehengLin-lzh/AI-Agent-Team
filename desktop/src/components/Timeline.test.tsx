@@ -176,6 +176,14 @@ describe("the task page", () => {
       expect(panel().querySelector("[role=alert]")!.textContent).toBe("API error (404)");
     });
 
+    it("shows a discussion's plan title on the one line, and what was said there when unfolded", () => {
+      const asked = "Add discount codes\n\n> Talk about codes first\n> Full price when expired";
+      render([ev("user_message", { content: asked }), ev("task_status", { status: "running" })]);
+      expect(brief().textContent).toBe("You askedAdd discount codes");
+      act(() => brief().click());
+      expect(host.textContent).toContain("Full price when expired");
+    });
+
     it("says it is getting ready before the first agent speaks", () => {
       render([ev("user_message", { content: "Hi" }), ev("task_status", { status: "running" })]);
       expect(host.textContent).toBe("You askedHiGetting ready…");

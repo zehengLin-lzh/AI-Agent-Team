@@ -206,6 +206,34 @@ describe("a project's rules", () => {
     expect(api.rules).toHaveBeenCalledTimes(2);
   });
 
+  it("says why a new rule was refused once, in the form, and keeps what was typed", async () => {
+    await show();
+    api.addRule.mockRejectedValueOnce(new ApiError(422, "That rule is too long"));
+    await click(withText(page.host, "button", "Add rule"));
+    const form = page.host.querySelector("form")!;
+    await typeInto(form.querySelectorAll("input")[0], "A very long rule");
+    await click(withText(form, "button", "Add rule"));
+    const alerts = [...page.host.querySelectorAll("[role=alert]")];
+    expect(alerts.map((a) => a.textContent)).toEqual(["That rule is too long"]);
+    expect(form.contains(alerts[0])).toBe(true);
+    expect(form.querySelectorAll("input")[0].value).toBe("A very long rule");
+  });
+
+  it("says why a suggestion could not be accepted, once: on the page, or in its form", async () => {
+    await show();
+    api.patchRule.mockRejectedValueOnce(new ApiError(409, "Changed elsewhere"));
+    await click(withText(row("c1")!, "button", "Accept"));
+    expect([...page.host.querySelectorAll("[role=alert]")].map((a) => a.textContent)).toEqual(["Changed elsewhere"]);
+
+    api.patchRule.mockRejectedValueOnce(new ApiError(422, "That rule is too long"));
+    await click(withText(row("c1")!, "button", "Edit, then accept"));
+    const form = row("c1")!.querySelector("form")!;
+    await click(withText(form, "button", "Accept"));
+    expect(form.querySelectorAll("[role=alert]")).toHaveLength(1);
+    expect(form.querySelector("[role=alert]")!.textContent).toBe("That rule is too long");
+    expect(page.host.querySelectorAll("[role=alert]")).toHaveLength(1);
+  });
+
   it("says why a change was refused and leaves the rule as it was", async () => {
     await show();
     api.patchRule.mockRejectedValueOnce(new ApiError(422, "repository rules are read-only"));

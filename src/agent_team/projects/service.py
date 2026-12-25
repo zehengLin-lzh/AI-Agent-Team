@@ -16,6 +16,7 @@ import subprocess
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+from agent_team.agents.questions import for_readers
 from agent_team.files.snapshot import build_project_snapshot
 from agent_team.projects import discussions as talk
 from agent_team.projects.analysis import TOTAL_STEPS, WORDS, AnalysisResult, analyse_commit
@@ -541,7 +542,8 @@ class ProjectService:
         if not task.project_id or self.store.get_project(task.project_id) is None:
             return
         named = getattr(getattr(team, "complexity", None), "value", "") != "simple"
-        plan = (team.phase_outputs.get("PLANNER") or "").strip()
+        # Kept as a person reads it: the planner's handoff to the executor is not part of the plan.
+        plan = for_readers(team.phase_outputs.get("PLANNER") or "")
         if plan and not getattr(team, "reuse_plan", False):
             self.store.add_artifact(ArtifactRecord(
                 id="", project_id=task.project_id, task_id=task.id, created_at="",

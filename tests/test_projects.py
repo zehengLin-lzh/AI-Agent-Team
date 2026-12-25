@@ -1300,6 +1300,26 @@ class TestWhatARunIsToldAndLeaves:
         kinds = [(a.kind, a.task_id) for a in service.artifacts(project.id)]
         assert ("answer", "t2") in kinds and not any(task_id == "t3" for _, task_id in kinds)
 
+    def test_a_kept_plan_is_the_plan_not_the_planners_notes_to_the_executor(self, service, repo):
+        from types import SimpleNamespace
+
+        project = service.ensure(str(repo))
+        written = ("[Atlas]\n\n**Execution plan:**\n\nStep 1: Add `due` -> todo.py (MODIFY)\n\n"
+                   "---HANDOFF---\n{\"risks\": [\"none\"]}\n---END_HANDOFF---")
+        team = SimpleNamespace(project=None, phase_outputs={"PLANNER": written}, reuse_plan=False,
+                               answers_in_words=False, artifact_store=None, complexity=SimpleNamespace(value="medium"))
+
+        service.record_run(self.task(project), team)
+
+        (kept,) = service.artifacts(project.id)
+        content = service.artifact(project.id, kept.id).content
+        assert content == "**Execution plan:**\n\nStep 1: Add `due` -> todo.py (MODIFY)"
+
+        # A plan that was nothing but a handoff leaves no empty artifact behind.
+        team.phase_outputs = {"PLANNER": "---HANDOFF---\n{}\n---END_HANDOFF---"}
+        service.record_run(self.task(project, id="t2"), team)
+        assert len(service.artifacts(project.id)) == 1
+
 
 class TestTasksAndTheRun:
     def test_a_task_store_from_before_projects_still_opens(self, tmp_path):

@@ -111,6 +111,16 @@ def _sound(*values) -> None:
                                     detail=worded("That text has characters that cannot be stored."))
 
 
+MAX_RULE_CHARS = 12_000     # one rule is carried to the agents whole: no longer than a rule file may be
+
+
+def _rule_sized(*values) -> None:
+    """Refuse a rule too long to hand to every agent that works under it."""
+    if any(isinstance(text, str) and len(text) > MAX_RULE_CHARS for text in values):
+        raise HTTPException(status_code=422, detail=worded(
+            "That rule is too long (at most {limit} characters).", limit=MAX_RULE_CHARS))
+
+
 _HANDLED = (ProjectNotFoundError, ProjectConflictError, ProjectInputError, TaskConflictError, TaskInputError)
 _http = [Depends(require_token), Depends(_speak)]
 router = APIRouter(prefix="/projects", tags=["projects"], dependencies=_http)
@@ -203,6 +213,7 @@ async def list_rules(project_id: str, projects: ProjectService = Depends(get_pro
 async def add_rule(project_id: str, body: RuleRequest,
                    projects: ProjectService = Depends(get_projects)):
     _sound(body.text, body.paths, body.detail)
+    _rule_sized(body.text, body.detail)
     try:
         return projects.add_rule(project_id, body.text, body.paths, body.detail).to_dict()
     except _HANDLED as exc:
@@ -235,6 +246,7 @@ async def export_rules(project_id: str, projects: ProjectService = Depends(get_p
 async def change_rule(project_id: str, rule_id: str, body: RuleChange,
                       projects: ProjectService = Depends(get_projects)):
     _sound(body.text, body.paths, body.detail)
+    _rule_sized(body.text, body.detail)
     try:
         return projects.update_rule(
             project_id, rule_id, status=body.status, text=body.text, paths=body.paths,

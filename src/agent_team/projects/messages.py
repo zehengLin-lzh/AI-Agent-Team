@@ -38,6 +38,7 @@ ZH = {
     "Say what you want to talk about.": "请先说说想聊什么。",
     "Say something first.": "请先输入内容。",
     "That message is too long (at most {limit} characters).": "这条消息太长了（最多 {limit} 个字符）。",
+    "That rule is too long (at most {limit} characters).": "这条规则太长了（最多 {limit} 个字符）。",
     "A reply is still being written.": "上一条回复还没写完。",
     "The team is not available here.": "这里没有可用的团队。",
     "This discussion has no plan yet.": "这个讨论还没有计划。",

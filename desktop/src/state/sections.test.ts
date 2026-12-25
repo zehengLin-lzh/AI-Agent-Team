@@ -651,8 +651,14 @@ describe("the backend's own notes, for a reader of the Chinese interface", () =>
       .toBe("读了项目：共 4 个文件，4 个完整交给了 agent。");
     expect(localNote("Read the project: 1 file, 0 shown to the agents in full, 1 not shown.", "zh-CN"))
       .toBe("读了项目：共 1 个文件，0 个完整交给了 agent，1 个没有给。");
-    expect(localNote("The review asked for changes. Fixing them (one round).", "zh")).toBe("评审要求修改，正在改一轮。");
-    expect(localNote("The review asked for changes. Writing the answer again (one round).", "zh")).toBe("评审要求修改，正在重写一次答案。");
+    expect(localNote("The review asked for changes: one more round to fix them.", "zh")).toBe("评审要求修改：按评审意见重改了一轮。");
+    expect(localNote("The review asked for changes: the answer is written once more.", "zh")).toBe("评审要求修改：答案重写了一次。");
+    // A task run before the note was reworded stored "Fixing them": it is over now, and must not read as going on.
+    expect(localNote("The review asked for changes. Fixing them (one round).", "zh")).toBe("评审要求修改：按评审意见重改了一轮。");
+    expect(localNote("The review asked for changes. Writing the answer again (one round).", "zh-CN")).toBe("评审要求修改：答案重写了一次。");
+    expect(localNote("The review asked for changes. Fixing them (one round).", "en")).toBe("The review asked for changes: one more round to fix them.");
+    expect(localNote("The review asked for changes. Writing the answer again (one round).", "en-US")).toBe("The review asked for changes: the answer is written once more.");
+    expect(localNote("The review asked for changes: one more round to fix them.", "en")).toBe("The review asked for changes: one more round to fix them.");
     expect(localNote("Stopped before every file was written. Still missing: a.py, b.py.", "zh")).toBe("文件没有写完就停了。还缺：a.py, b.py。");
     expect(localNote("My source could not answer (overloaded). Trying it again in 2 s.", "zh")).toBe("My source 没能回答（overloaded）。2 秒后再试一次。");
     expect(localNote("My source stopped partway (cut off). Switching to OpenRouter.", "zh")).toBe("My source 答到一半停了（cut off）。换用 OpenRouter。");

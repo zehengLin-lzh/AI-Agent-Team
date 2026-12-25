@@ -221,8 +221,10 @@ const NOTES_ZH: [RegExp, (...found: string[]) => string][] = [
   [/^Read the project: (\d+) files?, (\d+) shown to the agents in full(?:, (\d+) not shown)?\.$/,
     (all, shown, hidden) => `读了项目：共 ${all} 个文件，${shown} 个完整交给了 agent${hidden ? `，${hidden} 个没有给` : ""}。`],
   [/^The project folder is empty\.$/, () => "项目文件夹是空的。"],
-  [/^The review asked for changes\. Fixing them \(one round\)\.$/, () => "评审要求修改，正在改一轮。"],
-  [/^The review asked for changes\. Writing the answer again \(one round\)\.$/, () => "评审要求修改，正在重写一次答案。"],
+  // Worded so that it stays true once the round is over: the note is still
+  // there when the task has finished. The older wording said "Fixing them".
+  [/^The review asked for changes(?:\. Fixing them \(one round\)\.|: one more round to fix them\.)$/, () => "评审要求修改：按评审意见重改了一轮。"],
+  [/^The review asked for changes(?:\. Writing the answer again \(one round\)\.|: the answer is written once more\.)$/, () => "评审要求修改：答案重写了一次。"],
   [/^Stopped before every file was written\. Still missing: (.+)\.$/, (missing) => `文件没有写完就停了。还缺：${missing}。`],
   [/^The request names (.+), and the answer does not write (?:it|them)\.$/, (missing) => `请求里提到了 ${missing}，但这次没有写出来。`],
   [/^Warning: rewritten without the agents having seen the whole file: (.+)\. Check these changes line by line\.$/,
@@ -233,6 +235,12 @@ const NOTES_ZH: [RegExp, (...found: string[]) => string][] = [
   [/^(.+) (could not answer|stopped partway) \((.*)\)\. Switching to (.+)\.$/,
     (who, what, why, next) => `${who} ${what === "stopped partway" ? "答到一半停了" : "没能回答"}（${why}）。换用 ${next}。`],
   [/^Rate limited, waiting (\d+)s\.\.\. \((\d+)\/(\d+)\)$/, (wait, n, of) => `被限流，等 ${wait} 秒（第 ${n} / ${of} 次）。`],
+];
+
+/** Notes whose English wording changed: what older tasks stored, and how it reads now. */
+const NOTES_REWORDED: [string, string][] = [
+  ["The review asked for changes. Fixing them (one round).", "The review asked for changes: one more round to fix them."],
+  ["The review asked for changes. Writing the answer again (one round).", "The review asked for changes: the answer is written once more."],
 ];
 
 /**
@@ -261,8 +269,12 @@ export function localRefusal(text: string, language: string | undefined): string
 }
 
 export function localNote(text: string, language: string | undefined): string {
-  if (!language?.toLowerCase().startsWith("zh")) return text;
   const line = text.trim();
+  if (!language?.toLowerCase().startsWith("zh")) {
+    // A task run before the note was reworded still says the round is going on.
+    for (const [older, now] of NOTES_REWORDED) if (line === older) return now;
+    return text;
+  }
   for (const [pattern, say] of NOTES_ZH) {
     const found = pattern.exec(line);
     if (found) return say(...found.slice(1));

@@ -8,5 +8,6 @@ export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
   server: { port: 5173, strictPort: true },
-  test: { environment: "jsdom", globals: false },
+  // styles.css is read as text by its own test; other CSS stays out of the tests.
+  test: { environment: "jsdom", globals: false, css: { include: [/styles\.css/] } },
 });

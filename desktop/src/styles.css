@@ -168,12 +168,16 @@ textarea {
   }
 }
 
-button,
-select,
-input,
-textarea {
-  font: inherit;
-  color: inherit;
+/* In the base layer: outside it, these two lines beat every utility, and a
+   button's own text colour, size and weight never showed. */
+@layer base {
+  button,
+  select,
+  input,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
 }
 button:disabled {
   opacity: 0.5;
