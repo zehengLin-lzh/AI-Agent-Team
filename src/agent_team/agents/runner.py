@@ -765,6 +765,7 @@ class AgentTeam:
             patterns_context=self.patterns_context,
             intra_stage_outputs=intra_stage_outputs,
             project_context=self.project_snapshot.text if self.project_snapshot else "",
+            max_work_tokens=self._work_allowance(),
         )
 
         # A review closes with what was done and whether it passed.
@@ -1157,6 +1158,16 @@ class AgentTeam:
                 await self.send_status("Got your answers. Continuing with them.", "intake")
         await self.run_agent(agent_name, extra_instruction=extra_instruction)
         return True
+
+    @staticmethod
+    def _work_allowance() -> int:
+        """How much of what was built a reviewer is shown, in (rough) tokens.
+
+        All of it, in practice. A model on this computer has a small window
+        and is kept to what fits.
+        """
+        from agent_team.llm.registry import get_active_provider_name
+        return 24_000 if get_active_provider_name() in ("ollama", "huggingface") else 120_000
 
     async def announce_stage(self, stage: str) -> None:
         """Say which stage is at work. A model can think for minutes before its first word."""

@@ -387,6 +387,12 @@
 
 ### Fixed
 
+- **A review sees everything that was built** (25 December). A reviewer was
+  shown at most about 96,000 characters of plan and code together. On an app
+  written from nothing it was cut off partway, reported the files after the
+  cut as missing, and a whole round went into writing them again. What was
+  built is now shown whole; a local model still gets what fits, and is told
+  that the rest exists.
 - **The app works with other people's models** (25 December). Until now
   it had only been run with the author's own sources; a colleague's key
   failed on every task.
