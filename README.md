@@ -6,7 +6,7 @@ A desktop app for the Mac in which a team of AI agents plans, writes and reviews
 
 *The real app with scripted agents, so the recording needs no model. `bash demo/desktop/record.sh` makes it again.*
 
-- **You decide.** In a Git repository each task works on its own branch. Nothing reaches your files until you accept it. (A folder without Git is written to directly.)
+- **You decide.** Nothing is built until you accept the plan. In a Git repository each task works on its own branch. Nothing reaches your files until you accept it. (A folder without Git is written to directly.)
 - **It asks first.** When something is unclear, you get a few choices to pick from.
 - **Projects.** Each folder keeps its own rules, documents, discussions and tasks.
 - **Your model.** Bring a key for Anthropic, OpenAI, Google and seven more, or run a local model with Ollama.

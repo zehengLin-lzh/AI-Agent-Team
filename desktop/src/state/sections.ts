@@ -109,6 +109,7 @@ export function buildSections(timeline: Timeline): { sections: Section[]; steps:
         if (worthShowing(item)) (lastStage ? lastStage.notes : early).push(item);
         break;
       case "question":
+        if (item.aboutPlan) break;      // shown with the plan it is about
         sections.push({ kind: "question", id: item.id, item, stage: stageOf(item.agent) });
         break;
       case "review":
@@ -151,12 +152,17 @@ function buildSteps(timeline: Timeline, sections: Section[]): Step[] {
   if (over) {
     current = status === "completed" ? null : "result";
   } else if (status === "waiting_for_user") {
-    current = "ask";
+    current = timeline.items.findLast((i) => i.kind === "question")?.aboutPlan ? "plan" : "ask";
   } else {
     const open = Object.values(timeline.open);
     const item = timeline.items[open.length ? Math.max(...open) : -1];
     const last = item?.kind === "agent" ? item : timeline.items.findLast((i) => i.kind === "agent");
     current = last?.kind === "agent" ? stageOf(last.agent) : keys[0];
+    // The next stage is at work from the moment it starts, not from its first word.
+    const { working } = timeline;
+    const begun = working && !open.length && !timeline.items.slice(working.at).some((i) => i.kind === "agent");
+    const next = begun ? BACKEND_STAGES[working.stage] : undefined;
+    if (next && keys.includes(next)) current = next;
   }
 
   const at = current === null ? keys.length : keys.indexOf(current);

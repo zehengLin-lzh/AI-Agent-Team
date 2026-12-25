@@ -38,7 +38,7 @@ export function TaskStateLine({ task }: { task: Task }) {
       return (
         <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-wait">
           {dot()}
-          <span className="truncate">{t("status.waiting_for_user")}</span>
+          <span className="truncate">{t(line.plan ? "status.waiting_plan" : "status.waiting_for_user")}</span>
         </span>
       );
     case "running":

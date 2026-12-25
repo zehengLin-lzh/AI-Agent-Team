@@ -339,6 +339,62 @@ describe("the task page", () => {
       ]);
     });
 
+    const planned = (text = "[Atlas]\n1. Add `discount.py`\n2. Change checkout.py"): TaskEvent[] => [
+      ev("task_status", { status: "running" }),
+      ev("stages", { stages: ["planner", "executor", "reviewer"] }),
+      ev("stage", { stage: "planner" }),
+      ...turn("PLAN_ATLAS", "Atlas", text),
+      ev("waiting_for_user", { agent: "PLAN_ATLAS", about: "plan", question: "The plan is ready. Build it?", questions: [] }),
+      ev("task_status", { status: "waiting_for_user" }),
+    ];
+
+    it("shows a finished plan in full and has it built once accepted", async () => {
+      const long = `[Atlas]\n${Array.from({ length: 40 }, (_, i) => `${i + 1}. Step`).join("\n")}`;
+      const onReply = render(planned(long));
+      expect(dialog()).toBeNull();                                   // no window over the plan it is about
+      expect(page.textContent).not.toContain("Answer 1 question");
+      expect(page.querySelector("[role=tab][aria-selected=true]")!.textContent).toContain("Plan");
+      expect(page.querySelector(".clamped")).toBeNull();
+      expect(page.textContent).toContain("Nothing is built until you accept it");
+      await act(async () => button("Build this plan").click());
+      expect(onReply).toHaveBeenCalledExactlyOnceWith("Build it", []);
+    });
+
+    it("sends what should change in the plan, and says so above the next one", async () => {
+      const onReply = render(planned());
+      await act(async () => button("Change the plan").click());
+      expect(button("Write it again").disabled).toBe(true);
+      act(() => type(page.querySelector("textarea")!, "  No checkout change "));
+      await act(async () => button("Write it again").click());
+      expect(onReply).toHaveBeenCalledExactlyOnceWith("No checkout change", []);
+
+      render([
+        ...planned(),
+        ev("user_reply", { content: "No checkout change" }), ev("task_status", { status: "running" }),
+        ...turn("PLAN_ATLAS", "Atlas", "[Atlas]\n1. Only discount.py"),
+        ev("waiting_for_user", { agent: "PLAN_ATLAS", about: "plan", question: "The plan is ready. Build it?", questions: [] }),
+        ev("task_status", { status: "waiting_for_user" }),
+      ]);
+      expect(page.textContent).toContain("You asked for a change: No checkout change");
+      expect(page.textContent).toContain("Only discount.py");
+      expect(button("Build this plan")).toBeDefined();
+    });
+
+    it("asks before building when no plan was written", () => {
+      render(planned(" "));
+      expect(page.textContent).toContain("No plan was written");
+      expect(button("Build without a plan")).toBeDefined();
+    });
+
+    it("moves on to a stage when it starts, before its agent has said anything", () => {
+      render([
+        ...planned(), ev("user_reply", { content: "Build it" }), ev("task_status", { status: "running" }),
+        ev("stage", { stage: "executor" }),
+      ]);
+      expect(page.querySelector("[role=tab][aria-selected=true]")!.textContent).toContain("Build");
+      expect(page.textContent).toContain("The agent is thinking");
+    });
+
     it("an agent that asked in plain words gets one typed answer", async () => {
       const onReply = render(asking([]).map((e) =>
         e.type === "waiting_for_user" ? { ...e, data: { agent: "ORCH_IVOR", question: "Which database?" } } : e,

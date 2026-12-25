@@ -272,6 +272,16 @@
 
 ### Changed
 
+- **You accept the plan before anything is built** (25 December). When
+  the plan is written the task waits: build it, or say what should change
+  and have it written again, as often as needed. If no plan was written,
+  it asks whether to go on. A plan that came from a discussion was
+  accepted there and is built at once. Over the API this is a
+  `waiting_for_user` event with `"about": "plan"`: reply `Build it`, or
+  with the change. The command line is unchanged.
+- **A stage shows as soon as it starts** (25 December). An agent can think
+  for minutes before its first word; until then the page stayed on the
+  stage before, as if nothing went on.
 - **Start inside a project** (25 December). A plus beside Discussions
   and Tasks starts one in that project. The new-task form, and with it
   the project named in the top bar, now follows the project last worked

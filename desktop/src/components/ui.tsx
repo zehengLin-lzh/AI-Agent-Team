@@ -29,12 +29,12 @@ export function StatusDot({ status }: { status: TaskStatus }) {
 }
 
 /** Status as a coloured dot plus its name — never colour alone. */
-export function StatusLabel({ status, className = "" }: { status: TaskStatus; className?: string }) {
+export function StatusLabel({ status, text, className = "" }: { status: TaskStatus; text?: string; className?: string }) {
   const { t } = useTranslation();
   return (
     <span className={`inline-flex items-center gap-1.5 ${STATUS_COLOR[status]} ${className}`}>
       <StatusDot status={status} />
-      {t(`status.${status}`)}
+      {text ?? t(`status.${status}`)}
     </span>
   );
 }

@@ -273,6 +273,16 @@ def build_pipeline(text: dict, speed: float):
         await pause(0.6)
         await say(emitter, "THINK_SOREN", text["soren"])
         await say(emitter, "PLAN_ATLAS", text["atlas"])
+        while True:     # as the real pipeline does: nothing is built until the plan is accepted
+            await emitter.emit("waiting_for_user", {
+                "agent": "PLAN_ATLAS", "about": "plan", "question": "The plan is ready. Build it?",
+                "questions": [{"id": "q1", "text": "The plan is ready. Build it?", "multi": False,
+                               "options": ["Build it"]}],
+            })
+            if (await emitter.receive()).get("content") == "Build it":
+                break
+            await say(emitter, "PLAN_ATLAS", text["atlas"])
+        await emitter.emit("stage", {"stage": "executor"})
         write(task, {"discount.py": DISCOUNT_PY})
         await pause(0.8)
         write(task, {"checkout.py": CHECKOUT_PY, "tests/test_discount.py": TEST_DISCOUNT_PY})

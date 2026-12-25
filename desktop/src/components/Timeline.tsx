@@ -13,7 +13,7 @@ import { shortCount, usedTokens, type Timeline as TimelineState } from "../state
 import type { AskedQuestion, ChangedFile, ReplyAnswer } from "../types";
 import { isActive } from "../types";
 import { QuestionForm } from "./QuestionForm";
-import { FailureReason, Inline } from "./ui";
+import { Button, errorMessage, FailureReason, fieldClass, Inline } from "./ui";
 
 export { readableText };
 
@@ -140,19 +140,19 @@ function StageTabs({
  * begins; text still being written shows its latest lines, so the page
  * does not grow under the reader while an agent writes.
  */
-function Foldable({ text, live, closeOn }: { text: string; live: boolean; closeOn: number }) {
+function Foldable({ text, live, closeOn, whole = false }: { text: string; live: boolean; closeOn: number; whole?: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   // The reader moved on (answered a question): what they had opened closes again.
   useEffect(() => setOpen(false), [closeOn]);
   const long = text.length > 900 || text.split("\n").length > 14;
-  const folded = long && !open;
+  const folded = long && !open && !whole;
   return (
     <>
       <div className={folded ? (live ? "clamped-live" : "clamped") : undefined}>
         <Prose text={text} />
       </div>
-      {long && (
+      {long && !whole && (
         <button
           type="button"
           aria-expanded={open}
@@ -174,6 +174,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
     </div>
   );
 }
+
+/** What the backend takes as "build this plan as it stands"; anything else is a change to it. */
+const PLAN_ACCEPTED = "Build it";
 
 /** Every turn of a stage, for the reader who wants to see how it got there. */
 function Turns({ turns, label, closeOn }: { turns: AgentItem[]; label: string; closeOn: number }) {
@@ -366,7 +369,70 @@ function BriefBar({
 }
 
 /** One stage, alone on the page. */
-function StagePanel({ section, closeOn }: { section: Stage; closeOn: number }) {
+/**
+ * Under a plan that waits: have it built, or say what should change and have
+ * it written again. It stays in view while the plan is read.
+ */
+function PlanDecision({ planned, onReply }: { planned: boolean; onReply: (content: string) => Promise<void> }) {
+  const { t } = useTranslation();
+  const [changing, setChanging] = useState(false);
+  const [wish, setWish] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const send = async (content: string) => {
+    setSending(true);
+    setError("");
+    try {
+      await onReply(content);
+    } catch (e) {
+      setError(errorMessage(e));
+      setSending(false);
+    }
+  };
+  return (
+    <section
+      aria-label={t("plan.label")}
+      className="sticky bottom-0 z-10 mt-4 rounded-lg border border-wait-line bg-raised px-3.5 py-3 shadow-lg"
+    >
+      <p className="font-medium">{t(planned ? "plan.ready" : "plan.none")}</p>
+      {changing ? (
+        <form
+          className="mt-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (wish.trim() && !sending) void send(wish.trim());
+          }}
+        >
+          <textarea
+            autoFocus
+            rows={3}
+            value={wish}
+            aria-label={t("plan.changeLabel")}
+            placeholder={t("plan.placeholder")}
+            onChange={(event) => setWish(event.target.value)}
+            className={`${fieldClass} resize-y`}
+          />
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button type="submit" variant="primary" disabled={sending || !wish.trim()}>
+              {sending ? t("ask.sending") : t("plan.rewrite")}
+            </Button>
+            <Button disabled={sending} onClick={() => setChanging(false)}>{t("plan.back")}</Button>
+          </div>
+        </form>
+      ) : (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button variant="primary" disabled={sending} onClick={() => void send(PLAN_ACCEPTED)}>
+            {sending ? t("ask.sending") : t(planned ? "plan.build" : "plan.buildWithout")}
+          </Button>
+          <Button disabled={sending} onClick={() => setChanging(true)}>{t("plan.change")}</Button>
+        </div>
+      )}
+      {error && <p role="alert" className="mt-2 text-small text-fail">{error}</p>}
+    </section>
+  );
+}
+
+function StagePanel({ section, closeOn, whole }: { section: Stage; closeOn: number; whole?: boolean }) {
   const { t } = useTranslation();
   const { turns, stage } = section;
   const { writing, text } = conclusionOf(turns);
@@ -381,7 +447,7 @@ function StagePanel({ section, closeOn }: { section: Stage; closeOn: number }) {
       </header>
       <div aria-busy={Boolean(writing)}>
         {text ? (
-          <Foldable text={text} live={Boolean(writing)} closeOn={closeOn} />
+          <Foldable text={text} live={Boolean(writing)} closeOn={closeOn} whole={whole} />
         ) : (
           !writing && !failed && <p className="text-ink-faint">{t("task.noOutput")}</p>
         )}
@@ -733,7 +799,11 @@ export function Timeline({
 
   const stages = sections.filter((s): s is Stage => s.kind === "stage");
   const request = sections.find((s) => s.kind === "request");
-  const asked = timeline.items.filter((i): i is QuestionItem => i.kind === "question");
+  const everyAsk = timeline.items.filter((i): i is QuestionItem => i.kind === "question");
+  const asked = everyAsk.filter((q) => !q.aboutPlan);
+  const plans = everyAsk.filter((q) => q.aboutPlan);
+  const undecided = timeline.status === "waiting_for_user" ? plans.find((q) => q.answer === undefined) : undefined;
+  const wishes = plans.filter((q) => q.answer && q.answer !== PLAN_ACCEPTED);
   const answered = asked.filter((q) => q.answer !== undefined);
   const pending = timeline.status === "waiting_for_user" ? asked.findLast((q) => q.answer === undefined) : undefined;
   const asker = timeline.items.findLast((i) => i.kind === "agent" && i.agent === (pending ?? answered.at(-1))?.agent);
@@ -743,7 +813,8 @@ export function Timeline({
     ? "result"
     : (tabs.find((tab) => tab.state === "current") ?? tabs.findLast((tab) => tab.state === "done") ?? tabs[0])?.key;
   const [picked, setPicked] = useState<StepKey | null>(null);
-  useEffect(() => setPicked(null), [over]);
+  // Also when a plan waits to be read: that is where the reader is needed.
+  useEffect(() => setPicked(null), [over, undecided?.id]);
   const selected = tabs.length
     ? picked && tabs.some((tab) => tab.key === picked) ? picked : follow
     : over ? "result" : undefined;
@@ -803,10 +874,26 @@ export function Timeline({
               said={said}
               asAnswer={asAnswer}
             />
-          ) : section ? (
-            <StagePanel key={section.id} section={section} closeOn={answered.length} />
           ) : (
-            <p className="text-ink-faint">{t("section.notStarted")}</p>
+            <>
+              {selected === "plan" && wishes.map((q) => (
+                <p key={q.id} className="mb-2 text-small text-ink-soft [overflow-wrap:anywhere]">{t("plan.asked", { wish: q.answer })}</p>
+              ))}
+              {section ? (
+                <StagePanel key={section.id} section={section} closeOn={answered.length} whole={selected === "plan" && Boolean(undecided)} />
+              ) : !(selected === "plan" && undecided) && (
+                <p className="text-ink-faint">
+                  {t(active && tabs.some((tab) => tab.key === selected && tab.state === "current") ? "section.thinking" : "section.notStarted")}
+                </p>
+              )}
+              {selected === "plan" && undecided && onReply && (
+                <PlanDecision
+                  key={undecided.id}
+                  planned={Boolean(section && conclusionOf(section.turns).text)}
+                  onReply={(content) => onReply(content, [])}
+                />
+              )}
+            </>
           )}
         </div>
       ) : (

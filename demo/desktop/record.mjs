@@ -196,6 +196,12 @@ try {
   await sleep(900);
   await click(`(${answer}).closest("form").querySelector('button[type="submit"]')`, "the send button");
 
+  // The plan is read and accepted before anything is built.
+  const build = byText("[role=tabpanel] button", "Build this plan");
+  await until(build, "the plan", 60_000);
+  await sleep(1800);
+  await click(build, "the button that starts the build");
+  await moveTo(620, 560);
   // It finishes on the result page: what was done, and each file it changed.
   const merge = byText("[role=tabpanel] button", "main");
   await until(merge, "the finished task", 120_000);

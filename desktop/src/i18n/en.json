@@ -21,7 +21,8 @@
     "completed": "Done",
     "failed": "Failed",
     "cancelled": "Cancelled",
-    "interrupted": "Interrupted"
+    "interrupted": "Interrupted",
+    "waiting_plan": "Plan to confirm"
   },
   "mode": {
     "thinking": "Thinking",
@@ -253,7 +254,9 @@
     "reviewBody_other": "{{count}} files",
     "failedTitle": "{{title}} failed",
     "testTitle": "Mat Agent Team",
-    "testBody": "Notifications are working."
+    "testBody": "Notifications are working.",
+    "planTitle": "{{title}}: the plan is ready",
+    "planBody": "Nothing is built until you have read and accepted it."
   },
   "git": {
     "label": "Git status",
@@ -309,7 +312,8 @@
     "fullText": "Show the full text",
     "preparing": "Getting ready…",
     "and": ", ",
-    "notStarted": "This stage has not started yet."
+    "notStarted": "This stage has not started yet.",
+    "thinking": "The agent is thinking and has not written anything yet. A complex task can take a few minutes."
   },
   "brief": {
     "want": "You want",
@@ -665,5 +669,18 @@
     "model": "{{provider}} does not have this model, or your account cannot use it. Choose another one in the status bar.",
     "offline": "Could not reach {{provider}}. Check the network and try again.",
     "noResult": "The {{stage}} step produced nothing, so there is no result."
+  },
+  "plan": {
+    "label": "Confirm the plan",
+    "ready": "The plan is ready. Nothing is built until you accept it.",
+    "none": "No plan was written. Whether to go on is up to you.",
+    "build": "Build this plan",
+    "buildWithout": "Build without a plan",
+    "change": "Change the plan",
+    "changeLabel": "What should change in the plan",
+    "placeholder": "What should change? For example: leave out the export for now.",
+    "rewrite": "Write it again",
+    "back": "Back",
+    "asked": "You asked for a change: {{wish}}"
   }
 }

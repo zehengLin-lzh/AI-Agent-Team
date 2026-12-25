@@ -30,6 +30,8 @@ export interface ReplyAnswer {
 export interface PendingQuestion {
   question?: string;
   agent?: string;
+  /** "plan": the plan is written, and the task waits for the user to accept it. */
+  about?: string;
   questions?: AskedQuestion[];
 }
 

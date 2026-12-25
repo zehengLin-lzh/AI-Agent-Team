@@ -133,6 +133,19 @@ class _EmitterCompat:
 # Stages that may stop to ask the user: the ones that settle what to build.
 ASKING_STAGES = ("orchestrator", "planner")
 
+# What the user answers to have a plan built as it stands.
+PLAN_ACCEPTED = "Build it"
+
+PLAN_CHANGE_INSTRUCTION = """The user read your plan and wants it changed before anything is built.
+
+YOUR PLAN SO FAR:
+{plan}
+
+WHAT THE USER WANTS CHANGED:
+{wish}
+
+Write the whole plan again with that change made. Leave the rest as it was. Do not ask questions."""
+
 
 class AgentTeam:
     def __init__(
@@ -143,8 +156,11 @@ class AgentTeam:
         reuse_plan: bool = False,
         prior_phase_outputs: dict[str, str] | None = None,
         project=None,
+        confirm_plan: bool = False,
     ):
         self.emitter = emitter
+        # Wait for the user to accept the plan before anything is built.
+        self.confirm_plan = confirm_plan
         # projects/context.ProjectContext: the project's rules and brief, or
         # None for a run that belongs to no project.
         self.project = project
@@ -1141,6 +1157,49 @@ class AgentTeam:
                 await self.send_status("Got your answers. Continuing with them.", "intake")
         await self.run_agent(agent_name, extra_instruction=extra_instruction)
         return True
+
+    async def announce_stage(self, stage: str) -> None:
+        """Say which stage is at work. A model can think for minutes before its first word."""
+        await self.ws.send_json({"type": "stage", "stage": stage})
+
+    async def settle_plan(self, graph) -> None:
+        """Show the user the plan and wait until they accept it.
+
+        Anything but PLAN_ACCEPTED is what they want changed: the planner
+        writes the plan again with it, and the new plan is shown in turn.
+        """
+        node = graph.stage_node("planner")
+        if not self.confirm_plan or node is None:
+            return
+        while True:
+            plan = (node.output or "").strip()
+            question = "The plan is ready. Build it?" if plan else "No plan was written. Build without one?"
+            asked = [{"id": "q1", "text": question, "multi": False, "options": [PLAN_ACCEPTED]}]
+            await self.ws.send_json({
+                "type": "waiting_for_user",
+                "about": "plan",
+                "question": question,
+                "questions": asked,
+                "agent": node.config.agent_id,
+            })
+            wish = str(json.loads(await self.ws.receive_text()).get("content", "")).strip()
+            if not wish or wish.lower() == PLAN_ACCEPTED.lower():
+                return
+            # Kept with the other answers, so the builder and the reviewer know of it too.
+            self.clarifications.append({
+                "agent": node.config.agent_id,
+                "questions": [{"id": "q1", "text": "What should change in the plan?", "multi": False, "options": []}],
+                "answer": wish,
+            })
+            await self.announce_stage("planner")
+            again = await self.run_agent(
+                node.config.agent_id,
+                extra_instruction=PLAN_CHANGE_INSTRUCTION.format(plan=plan or "(none)", wish=wish),
+            )
+            if again.strip():       # a planner that failed leaves the plan as it was
+                node.output = again
+                for key in ("PLANNER", "STAGE_PLANNER"):
+                    self.phase_outputs[key] = again
 
     # -- Multi-agent stage methods (MEDIUM/COMPLEX) ----------------------------
 

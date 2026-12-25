@@ -102,14 +102,18 @@ export function groupSignal(tasks: Task[]): "waiting" | "review" | "running" | n
 
 /** What a task most needs said about it in one short line. */
 export type TaskLine =
-  | { kind: "waiting" }
+  | { kind: "waiting"; plan?: true }
   | { kind: "running"; agent: string | null }
   | { kind: "review"; files: number }
   | { kind: "reviewed"; review: "merged" | "kept" | "discarded" }
   | { kind: "status" };
 
+/** The plan is written, and nothing is built until the user accepts it. */
+export const waitsForPlan = (task: Task): boolean =>
+  task.status === "waiting_for_user" && task.pending_question?.about === "plan";
+
 export function taskLine(task: Task, agent: string | null): TaskLine {
-  if (task.status === "waiting_for_user") return { kind: "waiting" };
+  if (task.status === "waiting_for_user") return waitsForPlan(task) ? { kind: "waiting", plan: true } : { kind: "waiting" };
   if (task.status === "running") return { kind: "running", agent };
   if (isActive(task.status)) return { kind: "status" };
   if (task.review === "pending") return { kind: "review", files: task.review_files };
