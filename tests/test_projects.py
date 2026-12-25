@@ -366,7 +366,9 @@ class TestAnalysis:
         assert [d["key"] for d in result.diagrams] == ["architecture", "components"]
         assert result.diagrams[0]["mermaid"] == DIAGRAM
         assert texts(result.rules) == ["Keep cart maths in src/shop/cart.py."]
-        assert result.warnings == ["Modules mentions src/shop/orders.py, which is not in the repository."]
+        assert result.warnings == ["「模块」提到了 src/shop/orders.py，但仓库里没有这个文件。"]
+        assert [s["title"] for s in result.sections][:2] == ["项目简介", "概览"]
+        assert steps[1][2] == "正在写：项目简介" and steps[-1][2] == "正在整理建议规则"
         assert "src/shop/cart.py" in result.sources
         # Progress runs to the end, one step at a time.
         assert [s for s, _, _ in steps] == list(range(1, analysis.TOTAL_STEPS + 1))
@@ -386,7 +388,7 @@ class TestAnalysis:
 
         assert "dataflow" not in [s["key"] for s in result.sections] and len(result.sections) == 5
         assert result.diagrams == [] and result.rules == []
-        assert any("Data flow could not be written: rate limited" in w for w in result.warnings)
+        assert "Data flow could not be written: rate limited" in result.warnings
         assert sum("could not be drawn" in w for w in result.warnings) == 2
 
     @pytest.mark.asyncio

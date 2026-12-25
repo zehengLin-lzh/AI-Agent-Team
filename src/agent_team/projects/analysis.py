@@ -40,34 +40,60 @@ ARCHIVE_TIMEOUT_S = 120
 
 LANGUAGES = {"zh": "Simplified Chinese", "en": "English"}
 
-# key, group, title (English; the client translates the group tabs, not these), what to read, what to write
+# What the user reads while it runs and on the documents, in their language.
+WORDS = {
+    "en": {
+        "reading": "Reading the project", "brief": "Project brief", "writing": "Writing: {title}",
+        "drawing": "Drawing: {title}", "rules": "Suggesting rules",
+        "not_written": "{title} could not be written: {why}", "not_drawn": "{title} could not be drawn: {why}",
+        "nothing": "the model returned nothing", "no_flowchart": "the model did not return a flowchart",
+        "mentions": "{title} mentions {path}, which is not in the repository.",
+        "no_rules": "Rules could not be suggested: {why}",
+        "overview": "Overview", "setup": "Setup and run", "development": "Development and testing",
+        "modules": "Modules", "dataflow": "Data flow",
+        "architecture": "High-level architecture", "components": "Component dependencies",
+    },
+    "zh": {
+        "reading": "正在阅读项目", "brief": "项目简介", "writing": "正在写：{title}",
+        "drawing": "正在画：{title}", "rules": "正在整理建议规则",
+        "not_written": "「{title}」没有写成：{why}", "not_drawn": "「{title}」没有画成：{why}",
+        "nothing": "模型没有返回内容", "no_flowchart": "模型返回的不是流程图",
+        "mentions": "「{title}」提到了 {path}，但仓库里没有这个文件。",
+        "no_rules": "没能给出建议规则：{why}",
+        "overview": "概览", "setup": "安装与运行", "development": "开发与测试",
+        "modules": "模块", "dataflow": "数据流",
+        "architecture": "整体架构", "components": "组件依赖",
+    },
+}
+
+# key, group, what to read, what to write
 SECTIONS = (
-    ("overview", "onboarding", "Overview",
+    ("overview", "onboarding",
      "readme overview purpose features what the project does",
      "What this project is and who uses it, its main parts in a sentence each, and where a newcomer "
      "should start reading. 150-250 words."),
-    ("setup", "onboarding", "Setup and run",
+    ("setup", "onboarding",
      "install setup run start requirements dependencies configuration environment variables .env",
      "How to install it and run it, step by step, with the exact commands the project's own files "
      "give. List the environment variables it reads and what each is for. Say what you could not "
      "find rather than guess."),
-    ("development", "onboarding", "Development and testing",
+    ("development", "onboarding",
      "test tests lint typecheck build ci workflow contributing scripts",
      "How to work on it day to day: the commands that run the tests, the type check, the linter and "
      "the build; where tests live; conventions visible in the code that a contributor must keep."),
-    ("modules", "architecture", "Modules",
+    ("modules", "architecture",
      "main entry server app module package core service manager store",
      "The main modules or packages: for each, its path in backticks and one or two sentences on "
      "what it is responsible for. A table or a list. Only modules that exist in the file list."),
-    ("dataflow", "architecture", "Data flow",
+    ("dataflow", "architecture",
      "request handler route api event stream database store queue pipeline",
      "How a typical request or job moves through the system, as numbered steps naming the "
      "modules it passes through, and where state is kept."),
 )
 DIAGRAMS = (
-    ("architecture", "High-level architecture",
+    ("architecture",
      "the main parts of the system and how they talk to each other (5 to 9 nodes)"),
-    ("components", "Component dependencies",
+    ("components",
      "which of the main modules depend on which (6 to 12 nodes, arrows point from the user of a "
      "module to the module it uses)"),
 )
@@ -210,6 +236,7 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
     base = Path(base)
     tell = progress or (lambda step, total, message: None)
     language_name = LANGUAGES.get(language, LANGUAGES["en"])
+    words = WORDS.get(language, WORDS["en"])
     system = _WRITER.format(language=language_name)
     result = AnalysisResult()
     step = 0
@@ -219,7 +246,7 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
         step += 1
         tell(step, TOTAL_STEPS, message)
 
-    advance("Reading the project")
+    advance(words["reading"])
     files = await asyncio.to_thread(list_files, base)
     if not files:
         raise AnalysisError("The project has no files to read.")
@@ -235,7 +262,7 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
     async def write(task: str, query: str) -> str:
         return (await model(system, f"{await material(query)}\n\n---\n\nWrite: {task}")).strip()
 
-    advance("Writing the project brief")
+    advance(words["writing"].format(title=words["brief"]))
     result.brief = await write(
         "a brief of this project for an engineer about to change it, in at most 200 words: what it "
         "is, its main parts with their paths, the commands that run and test it, and the conventions "
@@ -245,22 +272,23 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
     if not result.brief:
         raise AnalysisError("The model returned nothing for the project brief.")
     result.sections.append({
-        "key": "brief", "group": "context", "title": "Project brief", "markdown": result.brief,
+        "key": "brief", "group": "context", "title": words["brief"], "markdown": result.brief,
     })
 
-    for key, group, title, query, task in SECTIONS:
-        advance(f"Writing {title}")
+    for key, group, query, task in SECTIONS:
+        title = words[key]
+        advance(words["writing"].format(title=title))
         try:
             markdown = await write(task, query)
         except Exception as exc:   # one section failing must not lose the others
-            result.warnings.append(f"{title} could not be written: {exc}")
+            result.warnings.append(words["not_written"].format(title=title, why=exc))
             continue
         if not markdown:
-            result.warnings.append(f"{title} could not be written: the model returned nothing.")
+            result.warnings.append(words["not_written"].format(title=title, why=words["nothing"]))
             continue
         result.sections.append({"key": key, "group": group, "title": title, "markdown": markdown})
         for path in missing_files(markdown, file_set)[:5]:
-            result.warnings.append(f"{title} mentions {path}, which is not in the repository.")
+            result.warnings.append(words["mentions"].format(title=title, path=path))
 
     diagram_system = (
         "You draw one Mermaid flowchart of a software project from its actual files. Output only "
@@ -269,8 +297,9 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
         f"contains punctuation in double quotes. Labels in {language_name}. No styling, no "
         "subgraphs, no comments, no code fence."
     )
-    for key, title, what in DIAGRAMS:
-        advance(f"Drawing {title}")
+    for key, what in DIAGRAMS:
+        title = words[key]
+        advance(words["drawing"].format(title=title))
         try:
             raw = await model(
                 diagram_system,
@@ -278,15 +307,15 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
                 f"Project brief:\n{result.brief}\n\nDraw: {what}.",
             )
         except Exception as exc:
-            result.warnings.append(f"{title} could not be drawn: {exc}")
+            result.warnings.append(words["not_drawn"].format(title=title, why=exc))
             continue
         mermaid = clean_mermaid(raw)
         if mermaid is None:
-            result.warnings.append(f"{title} could not be drawn: the model did not return a flowchart.")
+            result.warnings.append(words["not_drawn"].format(title=title, why=words["no_flowchart"]))
             continue
         result.diagrams.append({"key": key, "title": title, "mermaid": mermaid})
 
-    advance("Suggesting rules")
+    advance(words["rules"])
     already = "\n".join(f"- {text}" for text in (known_rules or [])) or "(none)"
     try:
         raw = await model(
@@ -312,7 +341,7 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
             if len(result.rules) >= MAX_SUGGESTED_RULES:
                 break
     except Exception as exc:
-        result.warnings.append(f"Rules could not be suggested: {exc}")
+        result.warnings.append(words["no_rules"].format(why=exc))
 
     result.sources = sorted(sources)
     return result

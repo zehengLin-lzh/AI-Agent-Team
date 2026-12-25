@@ -18,7 +18,7 @@ from pathlib import Path
 
 from agent_team.files.snapshot import build_project_snapshot
 from agent_team.projects import discussions as talk
-from agent_team.projects.analysis import TOTAL_STEPS, AnalysisResult, analyse_commit
+from agent_team.projects.analysis import TOTAL_STEPS, WORDS, AnalysisResult, analyse_commit
 from agent_team.projects.context import LOCAL_PROVIDERS, ProjectContext
 from agent_team.projects.rules import extract_rules, list_files, overview, read_rule_files
 from agent_team.projects.store import ProjectStore, new_id, now
@@ -315,7 +315,7 @@ class ProjectService:
         if project.analysis.status in ANALYSIS_ACTIVE:
             raise ProjectConflictError("The project is already being analysed.")
         self.store.set_analysis(project_id, status=AnalysisStatus.QUEUED, step=0, total=TOTAL_STEPS,
-                                message="Waiting to start", error=None)
+                                message="", error=None)
         self._jobs[project_id] = asyncio.create_task(
             self._analyse(project_id, language), name=f"analysis-{project_id}",
         )
@@ -347,7 +347,8 @@ class ProjectService:
 
     async def _analyse_now(self, project_id: str, language: str) -> None:
         project = self.get(project_id)
-        self.store.set_analysis(project_id, status=AnalysisStatus.RUNNING, message="Reading the project")
+        self.store.set_analysis(project_id, status=AnalysisStatus.RUNNING,
+                                message=WORDS.get(language, WORDS["en"])["reading"])
         info = await asyncio.to_thread(wt.inspect, project.root)
         if not info.exists:
             raise RuntimeError(f"Folder not found: {project.root}")
