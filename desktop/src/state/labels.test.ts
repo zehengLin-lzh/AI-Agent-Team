@@ -52,3 +52,10 @@ describe("the words of a review", () => {
       .toBe("论证强度: 弱\n**论证强度:** 弱\n证据: 站不住");
   });
 });
+
+describe("a heading with the prompt's instruction still on it", () => {
+  it("is translated like the heading alone", () => {
+    expect(localLabels("Assumptions (one line each)\n- 无", "zh")).toBe("假设\n- 无");
+    expect(localLabels("Assumptions (one line each)", "en")).toBe("Assumptions (one line each)");
+  });
+});

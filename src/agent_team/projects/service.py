@@ -97,7 +97,7 @@ class ProjectService:
             return None
         folder = _normalize(path)
         info = wt.inspect(folder)
-        root = info.root if info.is_repo and info.root else folder
+        root = info.root or folder
         existing = self.store.project_at(root)
         if existing:
             return existing
@@ -262,6 +262,8 @@ class ProjectService:
 
     @staticmethod
     def _clone(url: str, target: Path) -> None:
+        if not wt.git_runs():
+            raise ProjectInputError("Git is not installed on this computer. Install it first (on a Mac: xcode-select --install).")
         made = not target.exists()
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}   # fail, never wait for a password
         try:

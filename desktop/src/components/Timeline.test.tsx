@@ -173,7 +173,9 @@ describe("the task page", () => {
       expect(tabs()).toEqual(["Plan", "Result*"]);
       click("Plan");
       expect(panel().querySelector("header")!.textContent).toBe("PlanAtlasFailed");
-      expect(panel().querySelector("[role=alert]")!.textContent).toBe("API error (404)");
+      const alert = panel().querySelector("[role=alert]")!;
+      expect(alert.textContent).toContain("does not have this model");
+      expect(alert.querySelector("details")!.textContent).toContain("API error (404)");
     });
 
     it("shows a discussion's plan title on the one line, and what was said there when unfolded", () => {
@@ -622,7 +624,7 @@ describe("the task page", () => {
         ev("error", { content: "The run has no result: the executor stage produced nothing." }),
         ev("task_status", { status: "failed", error: reason }),
       ]);
-      expect(panel().textContent).toContain(reason);
+      expect(panel().textContent).toContain("The Build step produced nothing, so there is no result. No model source could answer.");
       expect(panel().querySelector("[role=alert]")).toBeNull();
       // An error the reason does not cover is still shown.
       render([

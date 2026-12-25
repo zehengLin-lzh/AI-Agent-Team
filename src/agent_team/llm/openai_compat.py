@@ -1,13 +1,14 @@
 """OpenAI-compatible provider base.
 
-Most frontier LLM APIs (OpenAI, Anthropic Messages, Google Gemini,
-Mistral, Groq, DeepSeek, Together, Cohere) use the OpenAI chat
-completions format. This base class handles the common streaming
-and non-streaming logic.
+Most frontier LLM APIs use the OpenAI chat completions format. This class
+holds the request, streaming, retry and model-list logic for all of them; a
+source whose wire format differs (Anthropic) overrides the small methods that
+build a request and read an answer.
 """
 from __future__ import annotations
 
 import json
+import re
 import time
 import httpx
 from typing import TYPE_CHECKING
@@ -19,6 +20,30 @@ from agent_team.llm.base import LLMProvider, TokenStats, SessionTokenTracker
 from agent_team.llm.keys import get_key, has_key, PROVIDER_KEY_URLS
 
 _shared_clients: dict[str, httpx.AsyncClient] = {}
+
+MAX_RETRIES = 4
+LIST_TTL_S = 3600        # how long a fetched model list is reused
+LIST_RETRY_S = 60        # how soon to look again after a failed fetch
+RETRYABLE = (429, 503, 529)
+
+# A model that is no longer served: 404 mostly, but some answer 400.
+_MODEL_GONE = re.compile(
+    r"model[^\n]{0,120}(?:not[ _]found|not exist|decommission|deprecat|retired|no longer|not available|unable to access)|"
+    r"(?:unknown|invalid|unable to access)[ _]model",
+    re.IGNORECASE,
+)
+# A 429 that waiting does not cure: the account has nothing left to spend.
+_NO_CREDIT = re.compile(r"insufficient[_ ]quota|insufficient balance|billing|credit", re.IGNORECASE)
+# Listed next to the chat models, but not something an agent can talk to.
+_NOT_CHAT = re.compile(
+    r"embed|tts|whisper|transcri|speech|audio|voice|realtime|-live|image|dall-e|imagen|veo|sora|video|"
+    r"moderation|guard|rerank|ocr|orpheus|robotics|computer-use|aqa|babbage|davinci|instruct-0914",
+    re.IGNORECASE,
+)
+
+
+class ProviderError(RuntimeError):
+    """A source refused or failed a request. The text names the source and the HTTP status."""
 
 
 async def _get_client(provider_name: str) -> httpx.AsyncClient:
@@ -34,14 +59,28 @@ class OpenAICompatProvider(LLMProvider):
     """Base class for OpenAI-compatible API providers."""
 
     name: str = "openai_compat"
+    label: str = ""
     api_base: str = ""
     default_model: str = ""
+    # The models named here are the ones known to suit the agents, best first.
+    # The list shown to people is what the source says it serves right now.
     models: list[str] = []
+    # Light agents use "fast", the ones that think and write use "reasoning".
+    tier_models: dict[str, str] = {}
     key_provider: str = ""  # key name in PROVIDER_KEY_NAMES
     max_tokens: int = 4096
+    # Reasoning models refuse sampling settings, and count their thinking
+    # towards the limit under a different name.
+    sends_sampling: bool = True
+    max_tokens_name: str = "max_tokens"
+    # Whether usage has to be asked for when streaming.
+    asks_for_usage: bool = False
 
     def __init__(self):
         self._active_model: str = self.default_model
+        self._refused: set[str] = set()                 # request fields this source said no to
+        self._gone: dict[str, str] = {}                 # retired model -> what is used instead
+        self._listed: tuple[float, str, list[str]] | None = None   # (good until, for which key, ids)
 
     def get_active_model(self) -> str:
         return self._active_model
@@ -49,12 +88,61 @@ class OpenAICompatProvider(LLMProvider):
     def set_active_model(self, model: str) -> None:
         self._active_model = model
 
+    # ── which models there are ───────────────────────────────────────────
+
+    def _models_url(self) -> str:
+        return f"{self.api_base}/models"
+
+    def _ids_in(self, data) -> list[str]:
+        """The model ids in a model-list answer."""
+        entries = data if isinstance(data, list) else data.get("data") or data.get("models") or []
+        ids = [str(e.get("id") or e.get("name") or "") for e in entries if isinstance(e, dict)]
+        return [i.removeprefix("models/") for i in ids if i]
+
+    async def _served(self) -> list[str]:
+        """Chat models the source lists right now; [] when it cannot be asked."""
+        key = self._resolve_key() or ""
+        now = time.monotonic()
+        if self._listed and self._listed[0] > now and self._listed[1] == key:
+            return self._listed[2]
+        ids: list[str] = []
+        if key or not self.key_provider:
+            try:
+                client = await _get_client(self.name)
+                r = await client.get(self._models_url(), headers=self._get_headers(), timeout=6.0)
+                r.raise_for_status()
+                ids = [i for i in self._ids_in(r.json()) if not _NOT_CHAT.search(i)]
+            except Exception:
+                ids = []
+        self._listed = (now + (LIST_TTL_S if ids else LIST_RETRY_S), key, ids)
+        return ids
+
     async def list_models(self) -> list[str]:
-        return self.models
+        served = await self._served()
+        if not served:
+            return list(self.models)
+        # A known model that is not listed may still be an alias, but offering
+        # only what is listed never offers one that has been shut down.
+        known = [m for m in self.models if m in served]
+        return known + sorted(m for m in served if m not in known)
+
+    async def _fallbacks_for(self, current: str) -> list[str]:
+        """What to use when `current` is gone or, for free models, busy.
+
+        Only a model this app chose is replaced. One a person typed or picked
+        is theirs: that it does not exist is an error they should see.
+        """
+        if current not in self.models:
+            return []
+        served = await self._served()
+        known = [m for m in self.models if m != current and m not in self._gone]
+        return [m for m in known if m in served] if served else known
 
     async def _free_fallbacks_for(self, current: str) -> list[str]:
         """Free models to move to when `current` is rate limited or retired."""
-        return [m for m in getattr(self, "models", []) if m.endswith(":free") and m != current]
+        return [m for m in self.models if m.endswith(":free") and m != current]
+
+    # ── the request ──────────────────────────────────────────────────────
 
     def _resolve_key(self) -> str | None:
         """Return the API key, consulting the credential pool when eligible.
@@ -78,6 +166,16 @@ class OpenAICompatProvider(LLMProvider):
             pass
         return get_key(self.key_provider)
 
+    def _has_key(self) -> bool:
+        return has_key(self.key_provider)
+
+    def _no_key_message(self) -> str:
+        return (
+            f"No API key for {self.name}. "
+            f"Run /key {self.key_provider} <your-key> to configure, "
+            f"or get one at: {PROVIDER_KEY_URLS.get(self.key_provider, '')}"
+        )
+
     def _get_headers(self) -> dict:
         headers = {"Content-Type": "application/json"}
         key = self._resolve_key()
@@ -88,8 +186,69 @@ class OpenAICompatProvider(LLMProvider):
     def _get_chat_url(self) -> str:
         return f"{self.api_base}/chat/completions"
 
+    def _payload(self, system_prompt: str, messages: list[dict], temperature: float,
+                 model: str, stream: bool) -> dict:
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                *({"role": m.get("role", "user"), "content": m.get("content", "")} for m in messages),
+            ],
+            self.max_tokens_name: self.max_tokens,
+            "stream": stream,
+        }
+        if self.sends_sampling:
+            payload.update(temperature=temperature, top_p=0.9)
+        if stream and self.asks_for_usage:
+            payload["stream_options"] = {"include_usage": True}
+        for name in self._refused:
+            payload.pop(name, None)
+        return payload
+
+    def _without_refused(self, payload: dict, error: str) -> bool:
+        """Take out of the request whatever a 400 names. True when that changed it.
+
+        Which settings a model takes changes from one model to the next, and
+        an unwanted one is the difference between an answer and no answer.
+        """
+        for name in ("temperature", "top_p", "stream_options"):
+            if name in payload and name in error:
+                payload.pop(name)
+                self._refused.add(name)
+                return True
+        if "max_tokens" in payload and "max_completion_tokens" in error:
+            payload["max_completion_tokens"] = payload.pop("max_tokens")
+            self.max_tokens_name = "max_completion_tokens"
+            return True
+        return False
+
+    # ── the answer ───────────────────────────────────────────────────────
+
+    def _read_chunk(self, chunk: dict, stats: TokenStats) -> tuple[str, str | None]:
+        """One streamed event: (text in it, what went wrong or None)."""
+        if chunk.get("error"):
+            return "", _message_of(chunk["error"])
+        usage = chunk.get("usage")
+        if usage:
+            stats.prompt_tokens = usage.get("prompt_tokens") or 0
+            stats.completion_tokens = usage.get("completion_tokens") or 0
+            stats.total_tokens = usage.get("total_tokens") or 0
+        choices = chunk.get("choices") or []
+        if not choices:
+            return "", None
+        return (choices[0].get("delta") or {}).get("content") or "", None
+
+    def _text_of(self, data: dict) -> str:
+        """The text of a whole, unstreamed answer."""
+        choices = data.get("choices") or []
+        return (choices[0].get("message") or {}).get("content") or "" if choices else ""
+
+    def _failed(self, status: int, body: str) -> str:
+        return f"{self.name} API error ({status}): {body[:500]}"
+
     async def health_check(self) -> dict:
-        if not has_key(self.key_provider):
+        """Whether the key is accepted. Asks for the model list, which costs nothing."""
+        if self.key_provider and not self._has_key():
             return {
                 "status": "no_key",
                 "provider": self.name,
@@ -98,27 +257,53 @@ class OpenAICompatProvider(LLMProvider):
             }
         try:
             client = await _get_client(self.name)
-            # Quick test with a tiny request
-            r = await client.post(
-                self._get_chat_url(),
-                headers=self._get_headers(),
-                json={
-                    "model": self._active_model,
-                    "messages": [{"role": "user", "content": "hi"}],
-                    "max_tokens": 1,
-                },
-                timeout=15.0,
-            )
-            if r.status_code in (200, 201):
-                return {"status": "ok", "provider": self.name, "model": self._active_model}
-            else:
-                return {
-                    "status": "error",
-                    "provider": self.name,
-                    "error": f"HTTP {r.status_code}: {r.text[:200]}",
-                }
+            r = await client.get(self._check_url(), headers=self._get_headers(), timeout=6.0)
         except Exception as e:
-            return {"status": "error", "provider": self.name, "error": str(e)}
+            return {"status": "error", "provider": self.name, "error": str(e) or type(e).__name__}
+        if r.status_code == 200:
+            return {"status": "ok", "provider": self.name, "model": self._active_model}
+        return {
+            "status": "error",
+            "provider": self.name,
+            "error": f"HTTP {r.status_code}: {r.text[:200]}",
+        }
+
+    def _check_url(self) -> str:
+        """An address that answers 200 only to a good key, and is free to ask."""
+        return self._models_url()
+
+    # ── LLMProvider ──────────────────────────────────────────────────────
+
+    async def _next_attempt(self, payload: dict, status: int, body: str, attempt: int,
+                            fallbacks: list[str] | None) -> tuple[bool, float, str, list[str] | None]:
+        """What to do about a refused request: (try again, after how long, what to tell, models left)."""
+        if attempt >= MAX_RETRIES:
+            return False, 0, "", fallbacks
+        if status in (400, 422) and self._without_refused(payload, body):
+            return True, 0, "", fallbacks
+        model = payload["model"]
+        free = model.endswith(":free")
+        gone = status == 404 or (status == 400 and bool(_MODEL_GONE.search(body)))
+        if gone or status in RETRYABLE:
+            if fallbacks is None:
+                fallbacks = await (self._free_fallbacks_for(model) if free else self._fallbacks_for(model))
+        if gone:
+            if not fallbacks:
+                return False, 0, "", fallbacks
+            payload["model"], rest = fallbacks[0], fallbacks[1:]
+            self._gone[model] = payload["model"]
+            return True, 1, f"{model} is unavailable → switching to {payload['model']}", rest
+        if status in RETRYABLE:
+            if status == 429 and _NO_CREDIT.search(body):
+                return False, 0, "", fallbacks
+            # Free models have tight limits of their own, so another one may
+            # well answer. A paid account's limit covers all of its models.
+            if free and fallbacks:
+                payload["model"], rest = fallbacks[0], fallbacks[1:]
+                return True, 1, f"Rate limited → switching to {payload['model']}", rest
+            wait = 5 * (attempt + 1)  # 5s, 10s, 15s, 20s
+            return True, wait, f"Rate limited, waiting {wait}s... ({attempt + 1}/{MAX_RETRIES})", fallbacks
+        return False, 0, "", fallbacks
 
     async def stream(
         self,
@@ -132,24 +317,12 @@ class OpenAICompatProvider(LLMProvider):
         display_name: str = "",
         model_override: str | None = None,
     ) -> str:
+        import asyncio
+
         model = model_override or self._active_model
+        model = self._gone.get(model, model)
         full_response = ""
-
-        chat_messages = [{"role": "system", "content": system_prompt}]
-        for msg in messages:
-            chat_messages.append({
-                "role": msg.get("role", "user"),
-                "content": msg.get("content", ""),
-            })
-
-        payload = {
-            "model": model,
-            "messages": chat_messages,
-            "max_tokens": self.max_tokens,
-            "temperature": temperature,
-            "top_p": 0.9,
-            "stream": True,
-        }
+        payload = self._payload(system_prompt, messages, temperature, model, stream=True)
 
         start_msg: dict = {
             "agent": agent_name,
@@ -163,124 +336,65 @@ class OpenAICompatProvider(LLMProvider):
 
         agent_stats = TokenStats()
         start_time = time.monotonic_ns()
+        problem: str | None = None
 
         try:
-            if not has_key(self.key_provider):
-                await emitter.emit("error", {
-                    "agent": agent_name,
-                    "content": (
-                        f"No API key for {self.name}. "
-                        f"Run /key {self.key_provider} <your-key> to configure, "
-                        f"or get one at: {PROVIDER_KEY_URLS.get(self.key_provider, '')}"
-                    ),
-                })
-                await emitter.emit("agent_done", {"agent": agent_name, "token_stats": {}})
-                return ""
-
-            client = await _get_client(self.name)
-            url = self._get_chat_url()
-            headers = self._get_headers()
-
-            # Retry with model rotation for rate limits (429) and transient errors (503).
-            # Free-tier models have tight rate limits (~20 req/min). When hit,
-            # rotate to a different free model rather than waiting on the same one.
-            import asyncio as _asyncio
-            _max_retries = 4
-            _free_fallbacks: list[str] | None = None  # looked up only when needed
-            _fallback_idx = 0
-            for _attempt in range(_max_retries + 1):
-                _resp = client.stream("POST", url, json=payload, headers=headers)
-                response = await _resp.__aenter__()
-                if _free_fallbacks is None:
-                    if response.status_code not in (404, 429, 503):
+            if self.key_provider and not self._has_key():
+                problem = self._no_key_message()
+            else:
+                client = await _get_client(self.name)
+                fallbacks: list[str] | None = None  # looked up only when needed
+                for attempt in range(MAX_RETRIES + 1):
+                    problem = None
+                    async with client.stream(
+                        "POST", self._get_chat_url(), json=payload, headers=self._get_headers(),
+                    ) as response:
+                        if response.status_code == 200:
+                            async for line in response.aiter_lines():
+                                if not line.startswith("data:"):
+                                    continue
+                                data_str = line[5:].strip()
+                                if data_str == "[DONE]":
+                                    break
+                                try:
+                                    chunk = json.loads(data_str)
+                                except json.JSONDecodeError:
+                                    continue
+                                token, wrong = self._read_chunk(chunk, agent_stats)
+                                if token:
+                                    full_response += token
+                                    await emitter.emit("token", {"agent": agent_name, "content": token})
+                                if wrong:
+                                    problem = f"{self.name} API error: {wrong[:500]}"
+                                    break
+                            break
+                        body = (await response.aread()).decode("utf-8", errors="replace")
+                        status = response.status_code
+                    problem = self._failed(status, body)
+                    again, wait, notice, fallbacks = await self._next_attempt(
+                        payload, status, body, attempt, fallbacks,
+                    )
+                    if not again:
                         break
-                    _free_fallbacks = await self._free_fallbacks_for(payload["model"])
-                # A free model that has been retired answers 404. Waiting
-                # will not bring it back, so this only counts as retryable
-                # while there is another free model left to move to.
-                _retired = (
-                    response.status_code == 404
-                    and payload["model"].endswith(":free")
-                    and _fallback_idx < len(_free_fallbacks)
-                )
-                if (response.status_code in (429, 503) or _retired) and _attempt < _max_retries:
-                    await response.aclose()
-                    # Try a different free model if available
-                    if _free_fallbacks and _fallback_idx < len(_free_fallbacks):
-                        alt_model = _free_fallbacks[_fallback_idx]
-                        _fallback_idx += 1
-                        _reason = (
-                            f"{payload['model']} is unavailable" if _retired
-                            else "Rate limited"
-                        )
-                        payload["model"] = alt_model
-                        await emitter.emit("status", {
-                            "message": f"{_reason} → switching to {alt_model}",
-                            "phase": "retry",
-                        })
-                        await _asyncio.sleep(1)
-                    else:
-                        wait = 5 * (_attempt + 1)  # 5s, 10s, 15s, 20s
-                        await emitter.emit("status", {
-                            "message": f"Rate limited, waiting {wait}s... ({_attempt+1}/{_max_retries})",
-                            "phase": "retry",
-                        })
-                        await _asyncio.sleep(wait)
-                    continue
-                break
-
-            try:
-                if response.status_code != 200:
-                    body = await response.aread()
-                    error_msg = body.decode("utf-8", errors="replace")[:500]
-                    await emitter.emit("error", {
-                        "agent": agent_name,
-                        "content": f"{self.name} API error ({response.status_code}): {error_msg}",
-                    })
-                    await emitter.emit("agent_done", {"agent": agent_name, "token_stats": {}})
-                    return ""
-
-                async for line in response.aiter_lines():
-                    if not line or not line.startswith("data: "):
-                        continue
-                    data_str = line[6:]
-                    if data_str.strip() == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(data_str)
-                        choices = chunk.get("choices", [])
-                        if choices:
-                            delta = choices[0].get("delta", {})
-                            token = delta.get("content", "")
-                            if token:
-                                full_response += token
-                                await emitter.emit("token", {
-                                    "agent": agent_name,
-                                    "content": token,
-                                })
-                        usage = chunk.get("usage")
-                        if usage:
-                            agent_stats.prompt_tokens = usage.get("prompt_tokens", 0)
-                            agent_stats.completion_tokens = usage.get("completion_tokens", 0)
-                            agent_stats.total_tokens = usage.get("total_tokens", 0)
-                    except json.JSONDecodeError:
-                        continue
-            finally:
-                await response.aclose()
-
+                    if notice:
+                        await emitter.emit("status", {"message": notice, "phase": "retry"})
+                    if wait:
+                        await asyncio.sleep(wait)
         except Exception as e:
-            await emitter.emit("error", {
-                "agent": agent_name,
-                "content": f"{self.name} error: {str(e)}",
-            })
+            problem = f"{self.name} error: {str(e) or type(e).__name__}"
+
+        if not problem and not full_response.strip():
+            problem = f"{self.name} returned an empty answer. It may have used all of its room for thinking."
+        if problem:
+            await emitter.emit("error", {"agent": agent_name, "content": problem})
 
         elapsed_ns = time.monotonic_ns() - start_time
         if agent_stats.completion_tokens == 0 and full_response:
             agent_stats.completion_tokens = max(1, len(full_response) // 4)
-            agent_stats.total_tokens = agent_stats.prompt_tokens + agent_stats.completion_tokens
+        agent_stats.total_tokens = agent_stats.prompt_tokens + agent_stats.completion_tokens
         agent_stats.eval_duration_ns = elapsed_ns
 
-        if token_tracker:
+        if token_tracker and agent_stats.total_tokens:
             token_tracker.record(agent_name, agent_stats)
 
         await emitter.emit("agent_done", {
@@ -290,7 +404,7 @@ class OpenAICompatProvider(LLMProvider):
                 "completion_tokens": agent_stats.completion_tokens,
                 "total_tokens": agent_stats.total_tokens,
                 "tokens_per_second": round(agent_stats.tokens_per_second, 1),
-            },
+            } if agent_stats.total_tokens else {},
         })
         return full_response
 
@@ -301,33 +415,36 @@ class OpenAICompatProvider(LLMProvider):
         temperature: float = 0.3,
         model_override: str | None = None,
     ) -> str:
+        import asyncio
+
+        if self.key_provider and not self._has_key():
+            raise ProviderError(self._no_key_message())
         model = model_override or self._active_model
-        chat_messages = [{"role": "system", "content": system_prompt}]
-        for msg in messages:
-            chat_messages.append({
-                "role": msg.get("role", "user"),
-                "content": msg.get("content", ""),
-            })
-
-        payload = {
-            "model": model,
-            "messages": chat_messages,
-            "max_tokens": self.max_tokens,
-            "temperature": temperature,
-            "top_p": 0.9,
-            "stream": False,
-        }
-
-        client = await _get_client(self.name)
-        r = await client.post(
-            self._get_chat_url(),
-            json=payload,
-            headers=self._get_headers(),
+        payload = self._payload(
+            system_prompt, messages, temperature, self._gone.get(model, model), stream=False,
         )
-        r.raise_for_status()
-        data = r.json()
+        client = await _get_client(self.name)
+        fallbacks: list[str] | None = None
+        attempt = 0
+        while True:
+            r = await client.post(self._get_chat_url(), json=payload, headers=self._get_headers())
+            if r.status_code == 200:
+                data = r.json()
+                if data.get("error"):
+                    raise ProviderError(f"{self.name} API error: {_message_of(data['error'])[:500]}")
+                return self._text_of(data)
+            again, wait, _, fallbacks = await self._next_attempt(
+                payload, r.status_code, r.text, attempt, fallbacks,
+            )
+            if not again:
+                raise ProviderError(self._failed(r.status_code, r.text))
+            attempt += 1
+            if wait:
+                await asyncio.sleep(wait)
 
-        choices = data.get("choices", [])
-        if choices:
-            return choices[0].get("message", {}).get("content", "")
-        return ""
+
+def _message_of(error) -> str:
+    """The readable part of an error object, or all of it."""
+    if isinstance(error, dict):
+        return str(error.get("message") or error)
+    return str(error)

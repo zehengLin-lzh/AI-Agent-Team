@@ -1,6 +1,7 @@
 import i18n from "i18next";
 import { setDockBadge, systemNotify } from "../platform";
 import type { Task } from "../types";
+import { explainFailure } from "./failures";
 import { withoutCodeMarks } from "./labels";
 import { loadPrefs, noticesFor, oneLine, waitingCount, worthSending, type Notice } from "./notify";
 
@@ -21,7 +22,7 @@ function wording(notice: Notice): { title: string; body: string } {
       body: t("notify.reviewBody", { count: task.review_files }),
     };
   }
-  return { title: t("notify.failedTitle", { title: task.title }), body: oneLine(task.error ?? "") };
+  return { title: t("notify.failedTitle", { title: task.title }), body: oneLine(explainFailure(task.error ?? "", t, i18n.language).text) };
 }
 
 /**

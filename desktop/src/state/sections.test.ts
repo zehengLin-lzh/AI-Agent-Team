@@ -180,6 +180,25 @@ describe("step states", () => {
     expect(upTo()).toEqual(["analyze:done", "plan:current", "build:todo", "review:todo", "result:todo"]);
   });
 
+  it("a stage whose agents answered nothing but errors failed, however the run ended", () => {
+    const broken = (agent: string): [string, Record<string, unknown>][] => [
+      ["agent_start", { agent }], ["error", { agent, content: "openai API error (401): no" }], ["agent_done", { agent }],
+    ];
+    const steps = (status: string, ...middle: [string, Record<string, unknown>][]) => buildSections(run([
+      ["task_status", { status: "running" }],
+      ["stages", { stages: ["thinker", "planner", "executor"] }],
+      ...middle,
+      ["task_status", { status }],
+    ])).steps.map((step) => `${step.key}:${step.state}`);
+
+    expect(steps("failed", ...broken("THINK_SOREN"), ...broken("PLAN_ATLAS"), ...broken("EXEC_KAI")))
+      .toEqual(["analyze:failed", "plan:failed", "build:failed", "result:current"]);
+    // One agent of a stage that got an answer is enough for the stage.
+    expect(steps("completed", ...broken("THINK_SOREN"), ["agent_start", { agent: "THINK_MIKA" }],
+      ["token", { agent: "THINK_MIKA", content: "Found it." }], ["agent_done", { agent: "THINK_MIKA" }]))
+      .toEqual(["analyze:done", "plan:done", "build:done", "result:done"]);
+  });
+
   it("a run cancelled before any stage spoke finished none", () => {
     const steps = buildSections(run([
       ["task_status", { status: "running" }],
@@ -224,6 +243,15 @@ describe("resultOf", () => {
     expect(result.end?.status).toBe("completed");
     expect(result.review?.review).toBe("pending");
     expect(result.warnings).toEqual(["The request names c.py, and the answer does not write it."]);
+  });
+
+  it("does not list what a failed run left unwritten", () => {
+    const failed = run([
+      ["task_status", { status: "running" }],
+      ["status", { phase: "execute", message: "The request names c.py, and the answer does not write it." }],
+      ["task_status", { status: "failed", error: "no key" }],
+    ]);
+    expect(resultOf(failed).warnings).toEqual([]);
   });
 
   it("lists a file once, new if it was new when first written, with the lines its diff shows", () => {

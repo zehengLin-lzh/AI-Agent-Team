@@ -91,6 +91,9 @@ export interface RepoStatus {
   branch: string | null;
   /** Uncommitted files, which a task will not see. */
   dirty_files: number;
+  /** A repository git cannot open: there is no git ("missing"), or it said no ("refused"). */
+  git_problem?: "missing" | "refused" | null;
+  git_detail?: string;
 }
 
 /** One entry of a task's event stream. Live-only events have `seq: null`. */
@@ -122,6 +125,10 @@ export interface ModelInfo {
   /** What to show for the provider; older backends do not send it. */
   provider_label?: string;
   active_model: string;
+  /** What light agents and the others use while no model is picked. Absent on an older backend. */
+  tiers?: { fast: string; reasoning: string } | null;
+  /** Whether someone picked one model for every agent. */
+  picked?: boolean;
   models: { name: string }[];
 }
 
@@ -156,6 +163,8 @@ export interface SetupStatus {
   ready: boolean;
   active_provider: string;
   ollama_running: boolean;
+  /** Ollama is running but has no model to answer with. */
+  ollama_empty?: boolean;
   has_any_key: boolean;
   /** Whether the active source is one that takes an API key. Absent on an older backend. */
   needs_key?: boolean;

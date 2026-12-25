@@ -32,78 +32,12 @@ def _state_root() -> Path:
     return Path(home).expanduser().resolve() if home else _CODE_ROOT
 
 
-def _detect_provider() -> str:
-    """Quick provider detection for config-time defaults."""
-    if os.environ.get("OPENROUTER_API_KEY"):
-        return "openrouter"
-    try:
-        env_file = _state_root() / ".env"
-        if env_file.exists():
-            for line in env_file.read_text().splitlines():
-                if line.startswith("OPENROUTER_API_KEY=") and line.split("=", 1)[1].strip():
-                    return "openrouter"
-    except Exception:
-        pass
-    return "ollama"
-
-_PROVIDER = _detect_provider()
-_models = PROVIDER_MODELS.get(_PROVIDER, PROVIDER_MODELS["ollama"])
-MODEL = _models["fast"]
-THINKING_MODEL = _models["reasoning"]
-
-# ── Three-tier model routing ────────────────────────────────────────────────
-FAST_MODEL = MODEL                  # Chat/ask/orchestrator — lightweight conversation
-REASONING_MODEL = THINKING_MODEL    # Thinker/planner/reviewer — logical analysis
-CODING_MODEL = THINKING_MODEL        # Executor — use reasoning model for stronger code output
-
-MODEL_ROUTING: dict[str, str | None] = {
-    # Legacy agents
-    "ORCHESTRATOR": FAST_MODEL,
-    "THINKER": REASONING_MODEL,
-    "CHALLENGER": REASONING_MODEL,
-    "THINKER_REFINED": REASONING_MODEL,
-    "PLANNER": REASONING_MODEL,
-    "EXECUTOR": CODING_MODEL,
-    "REVIEWER": REASONING_MODEL,
-    "chat": FAST_MODEL,
-    "ask": FAST_MODEL,
-    # Named agents (12-agent pipeline)
-    "ORCH_LUMUSI": FAST_MODEL,
-    "ORCH_IVOR": FAST_MODEL,
-    "THINK_SOREN": REASONING_MODEL,
-    "THINK_MIKA": REASONING_MODEL,
-    "THINK_VERA": REASONING_MODEL,
-    "PLAN_ATLAS": REASONING_MODEL,
-    "PLAN_NORA": REASONING_MODEL,
-    "EXEC_KAI": CODING_MODEL,
-    "EXEC_DEV": CODING_MODEL,
-    "EXEC_SAGE": CODING_MODEL,
-    "REV_QUINN": REASONING_MODEL,
-    "REV_LENA": REASONING_MODEL,
-}
+MODEL = PROVIDER_MODELS["ollama"]["fast"]      # the older Ollama-only client's default
 
 # ── Scan security ───────────────────────────────────────────────────────────
 SENSITIVE_FILE_PATTERNS = [".env", "credentials", "secret", "service_account", "private_key"]
 SENSITIVE_EXTENSIONS = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"]
 SENSITIVE_CONTENT_RE = r"(?i)(api[_-]?key|secret[_-]?key|password|token|auth[_-]?token|private[_-]?key)\s*[=:]\s*\S+"
-# ── Simple-task model routing (all agents use fast model) ──────────────────
-SIMPLE_MODEL_ROUTING: dict[str, str] = {
-    "ORCHESTRATOR": FAST_MODEL,
-    "PLANNER": FAST_MODEL,
-    "EXECUTOR": FAST_MODEL,
-    "REVIEWER": FAST_MODEL,
-}
-
-# ── Medium-task model routing (secondary agents use fast model) ────────────
-MEDIUM_MODEL_ROUTING: dict[str, str] = {
-    "ORCH_LUMUSI": FAST_MODEL,
-    "ORCH_IVOR": FAST_MODEL,
-    "THINK_SOREN": REASONING_MODEL,
-    "PLAN_ATLAS": REASONING_MODEL,
-    "EXEC_KAI": CODING_MODEL,
-    "REV_QUINN": REASONING_MODEL,
-    "REV_LENA": FAST_MODEL,   # lighter review for medium tasks
-}
 
 # ── Task graph routing (Phase 2) ───────────────────────────────────────────
 USE_TASK_GRAPH = True   # Use TaskGraph executor; False falls back to legacy loop

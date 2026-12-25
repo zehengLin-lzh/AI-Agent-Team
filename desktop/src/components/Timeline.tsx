@@ -13,7 +13,7 @@ import { shortCount, usedTokens, type Timeline as TimelineState } from "../state
 import type { AskedQuestion, ChangedFile, ReplyAnswer } from "../types";
 import { isActive } from "../types";
 import { QuestionForm } from "./QuestionForm";
-import { Inline } from "./ui";
+import { FailureReason, Inline } from "./ui";
 
 export { readableText };
 
@@ -115,6 +115,8 @@ function StageTabs({
                       ? "text-run"
                       : tab.state === "done"
                         ? "text-done"
+                        : tab.state === "failed"
+                          ? "text-fail"
                         : tab.state === "current" || tab.state === "stopped"
                           ? "text-ink"
                           : "text-ink-faint"
@@ -123,6 +125,7 @@ function StageTabs({
           >
             {/* In a narrow column the colour says it; the tick comes back when there is room. */}
             {tab.state === "done" && <Check size={12} aria-hidden className="hidden shrink-0 @md:block" />}
+            {tab.state === "failed" && <X size={12} aria-hidden className="hidden shrink-0 @md:block" />}
             {live && <span aria-hidden className="breathe size-[0.4375rem] shrink-0 rounded-full bg-current" />}
             <span className="truncate">{t(`step.${tab.key}`)}</span>
           </button>
@@ -239,9 +242,9 @@ function StageExtras({ section, closeOn, brief }: { section: Stage; closeOn: num
         </p>
       ))}
       {turns.filter((turn) => turn.error).map((turn) => (
-        <p key={turn.id} role="alert" className="mt-2 max-w-[78ch] rounded-lg bg-fail-wash px-3 py-2 text-fail [overflow-wrap:anywhere]">
-          {turn.error}
-        </p>
+        <div key={turn.id} role="alert" className="mt-2 max-w-[78ch] rounded-lg bg-fail-wash px-3 py-2 text-fail [overflow-wrap:anywhere]">
+          <FailureReason text={turn.error!} />
+        </div>
       ))}
       {(turns.length > 1 || brief) && (
         <Turns
@@ -543,7 +546,7 @@ function ResultPanel({
   onSeeReview?: () => void;
   actions?: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const span = useSpan();
   const { end, review, files, errors, warnings, stumbled, models, seconds, reviewed } = result;
   const outcome = timeline.outcome;
@@ -576,7 +579,7 @@ function ResultPanel({
         ) : (
           <>
             <h3 className={`text-[0.9375rem] font-semibold ${status === "failed" ? "text-fail" : ""}`}>{t(`end.${status}`)}</h3>
-            {end.error && <p className="mt-1 max-w-[78ch] text-ink-soft [overflow-wrap:anywhere]">{end.error}</p>}
+            {end.error && <div className="mt-1 max-w-[78ch] text-ink-soft [overflow-wrap:anywhere]"><FailureReason text={end.error} /></div>}
           </>
         )}
         {review ? (
@@ -627,7 +630,7 @@ function ResultPanel({
           <div className="min-w-0">
             <p>{t("result.stumbled", { names: stumbled.names.join(t("section.and")) })}</p>
             {stumbled.errors.map((text) => (
-              <p key={text} className="max-w-[78ch] text-small text-ink-soft [overflow-wrap:anywhere]">{text}</p>
+              <div key={text} className="max-w-[78ch] text-small text-ink-soft [overflow-wrap:anywhere]"><FailureReason text={text} /></div>
             ))}
           </div>
         </div>
@@ -635,7 +638,7 @@ function ResultPanel({
       {warnings.map((warning, i) => (
         <p key={i} className="flex items-start gap-1.5 text-warn">
           <AlertTriangle size={14} aria-hidden className="mt-[0.2rem] shrink-0" />
-          <span className="[overflow-wrap:anywhere]">{warning}</span>
+          <span className="[overflow-wrap:anywhere]">{localNote(warning, i18n.language)}</span>
         </p>
       ))}
       {errors
@@ -643,9 +646,9 @@ function ResultPanel({
         // agent's own failure is the warning above.
         .filter((error) => !end?.error?.includes(error.text) && !(status === "completed" && error.agent))
         .map((error) => (
-        <p key={error.id} role="alert" className="max-w-[78ch] rounded-lg bg-fail-wash px-3.5 py-2.5 text-fail [overflow-wrap:anywhere]">
-          {error.text}
-        </p>
+        <div key={error.id} role="alert" className="max-w-[78ch] rounded-lg bg-fail-wash px-3.5 py-2.5 text-fail [overflow-wrap:anywhere]">
+          <FailureReason text={error.text} />
+        </div>
       ))}
 
       {answer && said && (

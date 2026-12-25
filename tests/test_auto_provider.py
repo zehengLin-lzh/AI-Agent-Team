@@ -71,6 +71,8 @@ def sources(tmp_path, monkeypatch):
     monkeypatch.setattr(registry, "_providers", {})
     monkeypatch.setattr(registry, "_local_names", [])
     monkeypatch.setattr(registry, "_active_provider", "auto")
+    monkeypatch.setattr(registry, "_picked", {})
+    monkeypatch.setattr(registry, "_unpicked", {})
 
     def install(*given):
         auto = AutoProvider()
@@ -417,11 +419,11 @@ class TestAutoHealth:
         health = await sources(Source("down", healthy=False)).health_check()
         assert health["status"] == "error" and "API key" in health["error"]
 
-    def test_default_order_is_local_sources_then_openrouter_then_ollama(self, sources):
+    def test_default_order_is_local_sources_then_those_with_a_key_then_ollama(self, sources):
         auto = sources(Source("ollama"), Source("openrouter"), Source("mine"), Source("groq"))
         config.CONFIG_FILE.unlink()
         registry._local_names.append("mine")
-        assert auto.order() == ["mine", "openrouter", "ollama"]
+        assert auto.order() == ["mine", "openrouter", "groq", "ollama"]
 
 
 # ── the local model-source folder ────────────────────────────────────────
@@ -565,13 +567,29 @@ class TestEndpoints:
         assert not hasattr(mine, "chosen")
         assert client.post("/providers/switch", json={"provider": "auto"}).json()["model"] == "auto"
 
-    def test_switching_to_a_built_in_source_still_selects_its_fast_model(self, client, sources):
-        openrouter = Source("openrouter")
-        openrouter.set_active_model = lambda model: setattr(openrouter, "chosen", model)
-        sources(openrouter)
+    def test_a_picked_model_is_used_by_every_agent_until_it_is_taken_back(self, client, sources):
+        async def models():
+            return ["small", "large", "huge"]
 
-        client.post("/providers/switch", json={"provider": "openrouter"})
-        assert openrouter.chosen == config.PROVIDER_MODELS["openrouter"]["fast"]
+        cloud = Source("cloud", tiers={"fast": "small", "reasoning": "large"})
+        cloud.list_models = models
+        sources(cloud)
+        client.post("/providers/switch", json={"provider": "cloud"})
+        assert client.get("/models").json()["tiers"] == {"fast": "small", "reasoning": "large"}
+        assert client.get("/models").json()["picked"] is False
+
+        client.post("/models/switch", json={"model": "huge"})
+        assert client.get("/models").json()["picked"] is True
+        assert [registry.resolve_tier_model(t) for t in ("fast", "reasoning")] == ["huge", "huge"]
+
+        # It still counts after a look at another source, and "auto" is not affected.
+        client.post("/providers/switch", json={"provider": "auto"})
+        assert registry.resolve_tier_model("fast") == "tier:fast"
+        client.post("/providers/switch", json={"provider": "cloud"})
+        assert registry.resolve_tier_model("fast") == "huge"
+
+        assert client.post("/models/switch", json={"default": True}).json()["status"] == "ok"
+        assert [registry.resolve_tier_model(t) for t in ("fast", "reasoning")] == ["small", "large"]
 
     def test_switching_to_a_source_that_does_not_exist_is_an_error_not_a_success(self, client, sources):
         sources(Source("mine"))

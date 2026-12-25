@@ -13,7 +13,10 @@ repository is put back exactly as it was and MergeRefused says why.
 """
 import os
 import re
+import shutil
 import subprocess
+import sys
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -51,6 +54,11 @@ class RepoInfo:
     branch: str | None = None    # None when HEAD is detached
     head: str | None = None      # None in a repository with no commits yet
     dirty_files: int = 0         # uncommitted changes (a task will not see them)
+    # A repository that git cannot open: "missing" (there is no git on this
+    # computer) or "refused" (git will not open it; git_detail says why). It
+    # is not an ordinary folder, and must not be written into like one.
+    git_problem: str | None = None
+    git_detail: str = ""
 
     @property
     def can_isolate(self) -> bool:
@@ -101,6 +109,41 @@ def _git(cwd: str | Path, *args: str, check: bool = True) -> subprocess.Complete
     return result
 
 
+_GIT_CHECK_S = 15.0
+_git_checked: tuple[float, bool] = (float("-inf"), False)
+
+
+def git_runs() -> bool:
+    """Whether there is a git that can run on this computer.
+
+    A Mac without Apple's command line tools does have /usr/bin/git, but it
+    only offers to install them, in a window of its own each time it is run.
+    So the tools are looked for first, without running it.
+    """
+    global _git_checked
+    if time.monotonic() - _git_checked[0] < _GIT_CHECK_S:
+        return _git_checked[1]
+    found = shutil.which("git")
+    try:
+        if found == "/usr/bin/git" and sys.platform == "darwin":
+            runs = subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, timeout=10).returncode == 0
+        else:
+            runs = bool(found)
+        runs = runs and subprocess.run([found, "--version"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        runs = False
+    _git_checked = (time.monotonic(), runs)
+    return runs
+
+
+def _holds_git(folder: Path) -> Path | None:
+    """The nearest folder, from this one up, that has a .git of its own."""
+    for place in (folder, *folder.parents):
+        if (place / ".git").exists():
+            return place
+    return None
+
+
 def inspect(path: str | Path | None) -> RepoInfo:
     """What a task would find at `path`. Never raises for an ordinary folder."""
     if not path:
@@ -109,12 +152,21 @@ def inspect(path: str | Path | None) -> RepoInfo:
     if not folder.is_dir():
         return RepoInfo(exists=False)
     folder = folder.resolve()
+    holder = _holds_git(folder)
+    if holder is None:
+        return RepoInfo(exists=True)          # an ordinary folder: git has no say in it
+    if not git_runs():
+        return RepoInfo(exists=True, root=str(holder), git_problem="missing")
     try:
         top = _git(folder, "rev-parse", "--show-toplevel", check=False)
-    except (OSError, subprocess.SubprocessError):
-        return RepoInfo(exists=True)          # git missing or hung: treat as plain folder
+    except (OSError, subprocess.SubprocessError) as exc:
+        return RepoInfo(exists=True, root=str(holder), git_problem="refused", git_detail=type(exc).__name__)
     if top.returncode != 0 or not top.stdout.strip():
-        return RepoInfo(exists=True)
+        said = (top.stderr or "").strip()
+        if "not a git repository" in said:    # a .git that is empty or something else
+            return RepoInfo(exists=True)
+        return RepoInfo(exists=True, root=str(holder), git_problem="refused",
+                        git_detail=next(iter(said.splitlines()), ""))
     root = Path(top.stdout.strip()).resolve()
     try:
         subdir = folder.relative_to(root).as_posix()

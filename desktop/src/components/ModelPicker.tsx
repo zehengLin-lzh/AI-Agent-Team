@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
 import type { ProviderInfo } from "../types";
@@ -18,13 +18,21 @@ export function ModelPicker() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  if (!api || !model) return null;
+  // Read again whenever the setup was checked (at the start, after a key was
+  // added or removed, after a switch) and each time the list is opened. An
+  // open list cannot change, so what it shows has to be there beforehand.
+  const setup = useStore((s) => s.setup);
+  const asking = useRef(false);
+  const loadProviders = useCallback(() => {
+    if (!api || asking.current) return;
+    asking.current = true;
+    api.providers()
+      .then(setProviders, () => undefined)
+      .finally(() => { asking.current = false; });
+  }, [api]);
+  useEffect(loadProviders, [loadProviders, setup]);
 
-  // Listing providers health-checks each one, so it waits until asked for.
-  const loadProviders = () => {
-    if (providers) return;
-    api.providers().then(setProviders, () => setProviders([]));
-  };
+  if (!api || !model) return null;
 
   const change = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -57,6 +65,10 @@ export function ModelPicker() {
   const automatic = model.provider === "auto";
   const modelNames = model.models.map((m) => m.name);
   if (!modelNames.includes(model.active_model)) modelNames.unshift(model.active_model);
+  const short = (name: string) => name.split("/").pop() ?? name;
+  const { tiers } = model;
+  const byAgent = tiers && !model.picked;
+  const mix = tiers ? [...new Set([tiers.fast, tiers.reasoning].map(short))].join(" / ") : "";
 
   return (
     <div className="flex min-w-0 items-center gap-0.5">
@@ -80,10 +92,12 @@ export function ModelPicker() {
         <select
           aria-label={t("model.model")}
           className={selectClass}
-          value={model.active_model}
+          value={byAgent ? "" : model.active_model}
           disabled={busy}
-          onChange={(e) => void change(() => api.switchModel(e.target.value))}
+          title={byAgent ? t("model.byAgentHint", tiers) : t("model.pickedHint", { model: model.active_model })}
+          onChange={(e) => void change(() => (e.target.value ? api.switchModel(e.target.value) : api.unpickModel()))}
         >
+          {tiers && <option value="">{t("model.byAgent", { mix })}</option>}
           {modelNames.map((name) => (
             <option key={name} value={name}>
               {name}

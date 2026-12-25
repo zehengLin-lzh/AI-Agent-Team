@@ -22,6 +22,8 @@ ZH = {
     "Choose where to clone it.": "请选择克隆到哪里。",
     "{path} already exists and is not empty.": "{path} 已经存在，而且不是空的。",
     "Could not run git: {reason}": "无法运行 git：{reason}",
+    "Git is not installed on this computer. Install it first (on a Mac: xcode-select --install).":
+        "这台电脑上没有安装 Git。请先安装（Mac 上在「终端」里运行 xcode-select --install）。",
     "The clone took too long and was stopped.": "克隆用时太长，已停止。",
     "git clone failed: {reason}": "git clone 失败：{reason}",
     "A task of this project is still running.": "这个项目还有任务在运行。",

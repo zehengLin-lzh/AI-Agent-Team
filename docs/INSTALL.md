@@ -37,10 +37,26 @@ If it fails, the window says why. Click **Try again**.
 
 The app needs a model to work with. Either:
 
-- **A cloud model**: click the gear at the top right, paste your key under API keys, close Settings, then pick that provider in the status bar at the bottom of the window.
-- **A local model**: install and start [Ollama](https://ollama.com).
+- **A cloud model**: click the gear at the bottom left, paste your key under API keys, and close Settings. The first key is put to use right away; with several providers, choose one in the status bar at the bottom of the window.
+- **A local model**: install and open [Ollama](https://ollama.com), then download a model in Terminal (about 4.7 GB):
+
+```bash
+ollama pull qwen2.5-coder:7b
+```
+
+One model is enough; every agent uses it. If Ollama already has another chat model, the app uses that. A local model is slower and weaker than the cloud ones.
 
 Until one of these is in place, a line at the top of the window says what is missing.
+
+## 5. Git, if your project is a Git repository
+
+A task changes code on a branch of its own and you review it afterwards, which takes Git. Without Git the app does not start a task that writes code in a repository. Run this in Terminal and follow the prompt to install Apple's command line tools, which include Git:
+
+```bash
+xcode-select --install
+```
+
+An ordinary folder does not need Git, but tasks write into it directly and there is no review step.
 
 ## If something goes wrong
 
@@ -48,6 +64,8 @@ Until one of these is in place, a line at the top of the window says what is mis
 |---|---|
 | "…is damaged and can't be opened" | Run the `xattr` command from step 2 |
 | Stuck on "Getting things ready" | Check your connection; quitting and reopening starts it again |
+| "… did not accept the API key" | Enter it again in Settings, without extra spaces |
+| "… does not have this model" | Set the model in the status bar back to "Matched to each agent", or pick another |
 | You want the full log | `~/Library/Logs/dev.matagent.desktop/backend.log` |
 | Where the data is | `~/Library/Application Support/dev.matagent.desktop/` |
 | Updating | Install the newer dmg over the old app. Your data stays |

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from pathlib import Path
@@ -30,6 +31,49 @@ _local_names: list[str] = []
 TIER_PREFIX = "tier:"
 
 
+# Providers that take an API key, in the order they are considered when
+# nobody has chosen one. OpenRouter first: it has models that cost nothing.
+KEYED = (
+    "openrouter", "anthropic", "openai", "google", "deepseek",
+    "mistral", "groq", "together", "cohere", "huggingface",
+)
+_BUILT_IN = ("auto", "ollama", *KEYED)
+
+# The model a person chose for a source, for every agent. Without one, each
+# agent uses the model of its tier.
+_picked: dict[str, str] = {}
+_unpicked: dict[str, str] = {}      # what each of those sources used before
+
+
+def _choice_file() -> Path | None:
+    """Where the source and model picked in the app are kept; None when off."""
+    from agent_team import config
+    if os.environ.get("AGENT_TEAM_REMEMBER_MODEL", "").strip().lower() in ("off", "0", "false", "no"):
+        return None
+    return config.DATA_DIR / "model_choice.json"
+
+
+def _remembered() -> dict:
+    path = _choice_file()
+    try:
+        saved = json.loads(path.read_text()) if path else {}
+    except (OSError, ValueError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def remember_choice() -> None:
+    """Keep the current source and picked models for the next start."""
+    path = _choice_file()
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"provider": _active_provider, "models": _picked}, indent=2) + "\n")
+    except OSError as exc:
+        logger.warning("could not remember the chosen model: %s", exc)
+
+
 def _local_provider_files() -> list[Path]:
     """Files in the local model-source folder, in a fixed order; [] when off."""
     from agent_team import config
@@ -47,18 +91,22 @@ def _local_provider_files() -> list[Path]:
 def _detect_default_provider() -> str:
     """Pick the source to start with, without any network call.
 
-    With a model source of your own present: "auto", which tries it first
-    and moves on to the others. Otherwise OpenRouter if it has a key, else
-    Ollama.
+    The one chosen last time, if it is still there. With a model source of
+    your own present: "auto", which tries it first and moves on to the
+    others. Otherwise the first provider that has a key, else Ollama.
     """
+    remembered = _remembered().get("provider")
+    if remembered in _BUILT_IN or (remembered and _local_provider_files()):
+        return remembered
     if _local_provider_files():
         return "auto"
     if os.environ.get("OPENROUTER_API_KEY"):
         return "openrouter"
     try:
         from agent_team.llm.keys import has_key
-        if has_key("openrouter"):
-            return "openrouter"
+        for name in KEYED:
+            if has_key(name):
+                return name
     except Exception:
         pass
     return "ollama"
@@ -87,6 +135,7 @@ async def auto_fallback_provider() -> None:
 
 def _ensure_providers():
     """Initialize all providers on first access."""
+    global _active_provider
     if _providers:
         return
 
@@ -120,6 +169,14 @@ def _ensure_providers():
 
     from agent_team.llm.auto_provider import AutoProvider
     _providers["auto"] = AutoProvider()
+
+    if _active_provider not in _providers:
+        # The remembered source was one of your own and is gone.
+        _active_provider = "ollama"
+    saved = _remembered().get("models")
+    for name, model in (saved.items() if isinstance(saved, dict) else ()):
+        if name in _providers and name != "auto" and isinstance(model, str) and model:
+            pick_model(model, name)
 
 
 def _load_local_providers() -> None:
@@ -167,14 +224,37 @@ def tier_models_for(name: str) -> dict | None:
     return dict(own) if own else PROVIDER_MODELS.get(name)
 
 
+def pick_model(model: str | None, name: str | None = None) -> None:
+    """Use `model` for every agent with a source; None goes back to its tiers."""
+    _ensure_providers()
+    name = name or _active_provider
+    provider = _providers[name]
+    if model:
+        _unpicked.setdefault(name, provider.get_active_model())
+        _picked[name] = model
+        provider.set_active_model(model)
+    elif _picked.pop(name, None):
+        provider.set_active_model(_unpicked.pop(name))
+
+
+def picked_model(name: str | None = None) -> str | None:
+    """The model a person chose for a source, if any."""
+    _ensure_providers()
+    return _picked.get(name or _active_provider)
+
+
 def resolve_tier_model(tier: str) -> str | None:
     """What to pass as the model for a tier with the active source.
 
     None means "the source's own active model" (it has no tiers).
     """
+    _ensure_providers()
     name = get_active_provider_name()
     if name == "auto":
         return f"{TIER_PREFIX}{tier}"
+    # A source of your own is told of the choice and builds its tiers from it.
+    if name in _picked and name not in _local_names:
+        return _picked[name]
     models = tier_models_for(name)
     return (models.get(tier) or models.get("fast")) if models else None
 

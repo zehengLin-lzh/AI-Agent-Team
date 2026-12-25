@@ -10,8 +10,8 @@ first. A source that failed before
 producing any text is left alone for a while, so a task does not keep paying
 the same failure.
 
-Order: your own sources (see registry._load_local_providers), then
-OpenRouter, then Ollama. `"auto_order": ["name", ...]` in
+Order: your own sources (see registry._load_local_providers), then every
+provider that has a key (OpenRouter's free models first), then Ollama. `"auto_order": ["name", ...]` in
 agent_team.config.json replaces it.
 """
 from __future__ import annotations
@@ -54,7 +54,7 @@ _LASTING = re.compile(
 def is_passing(error: str) -> bool:
     """Whether a failure is worth one more try at the same source."""
     return bool(_PASSING.search(error)) and not _LASTING.search(error)
-BUILT_IN_ORDER = ("openrouter", "ollama")
+
 
 
 def label_of(provider: LLMProvider) -> str:
@@ -141,7 +141,7 @@ class AutoProvider(LLMProvider):
 
     def order(self) -> list[str]:
         from agent_team import config
-        from agent_team.llm.registry import list_local_providers, list_providers
+        from agent_team.llm.registry import KEYED, list_local_providers, list_providers
 
         known = set(list_providers()) - {self.name}
         try:
@@ -149,7 +149,7 @@ class AutoProvider(LLMProvider):
         except (OSError, ValueError, AttributeError):
             wanted = None
         if not (isinstance(wanted, list) and wanted):
-            wanted = [*list_local_providers(), *BUILT_IN_ORDER]
+            wanted = [*list_local_providers(), *KEYED, "ollama"]
         return [name for name in dict.fromkeys(wanted) if name in known]
 
     async def _usable(self, name: str) -> bool:
@@ -160,7 +160,7 @@ class AutoProvider(LLMProvider):
         provider = get_provider(name)
         key_name = getattr(provider, "key_provider", None)
         if key_name:
-            # Their health check sends a real request; having a key is enough.
+            # Asking each one would hold up every answer; having a key is enough.
             return has_key(key_name)
         cached = self._usable_cache.get(name)
         if cached and time.monotonic() - cached[0] < HEALTH_CACHE_S:

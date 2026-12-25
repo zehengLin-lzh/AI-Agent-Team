@@ -8,10 +8,22 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from agent_team.events import EventEmitter
 
-from agent_team.config import OLLAMA_URL, OLLAMA_BASE_URL, MODEL
+from agent_team.config import OLLAMA_URL, OLLAMA_BASE_URL, PROVIDER_MODELS
 from agent_team.llm.base import LLMProvider, TokenStats, SessionTokenTracker
 
 _shared_client: httpx.AsyncClient | None = None
+
+# Installed models that turn text into numbers rather than answer.
+_NOT_CHAT = ("embed", "bge-", "minilm", "rerank")
+
+
+class OllamaError(RuntimeError):
+    """Ollama cannot answer; the text says what to do about it."""
+
+
+def _same(wanted: str, installed: str) -> bool:
+    """"llama3" and "llama3:latest" are one model."""
+    return installed == wanted or installed == f"{wanted}:latest" or f"{installed}:latest" == wanted
 
 
 async def _get_client() -> httpx.AsyncClient:
@@ -26,9 +38,10 @@ async def _get_client() -> httpx.AsyncClient:
 
 class OllamaProvider(LLMProvider):
     name = "ollama"
+    default_model = PROVIDER_MODELS["ollama"]["fast"]
 
     def __init__(self):
-        self._active_model: str = MODEL
+        self._active_model: str = self.default_model
         self._base_url: str = OLLAMA_BASE_URL
         self._chat_url: str = OLLAMA_URL
 
@@ -42,25 +55,67 @@ class OllamaProvider(LLMProvider):
         try:
             client = await _get_client()
             r = await client.get(f"{self._base_url}/api/tags")
-            return [m["name"] for m in r.json().get("models", [])]
+            return self._chat_models([m["name"] for m in r.json().get("models", [])])
         except Exception:
             return []
+
+    def tiers_in_use(self, tiers: dict[str, str], installed: list[str]) -> dict[str, str]:
+        """The models agents really get: the installed one that stands in for a missing one."""
+        return {tier: self._best_of(model, installed) or model for tier, model in tiers.items()}
+
+    @staticmethod
+    def _chat_models(installed: list[str]) -> list[str]:
+        return [m for m in installed if not any(word in m.lower() for word in _NOT_CHAT)]
 
     async def health_check(self) -> dict:
         try:
             client = await _get_client()
             r = await client.get(f"{self._base_url}/api/tags")
             models = [m["name"] for m in r.json().get("models", [])]
-            has_model = any(self._active_model.split(":")[0] in m for m in models)
-            return {
-                "status": "ok",
-                "provider": "ollama",
-                "model": self._active_model,
-                "model_available": has_model,
-                "available_models": models,
-            }
         except Exception as e:
-            return {"status": "error", "provider": "ollama", "error": str(e)}
+            return {"status": "error", "provider": "ollama", "error": str(e) or type(e).__name__}
+        usable = self._best_of(self._active_model, models)
+        state = {
+            "status": "ok" if usable else "no_model",
+            "provider": "ollama",
+            "model": usable or self._active_model,
+            "model_available": any(_same(self._active_model, m) for m in models),
+            "available_models": models,
+        }
+        if not usable:
+            state["error"] = f"Ollama has no model yet. Run: ollama pull {self.default_model}"
+        return state
+
+    def _best_of(self, wanted: str, installed: list[str]) -> str | None:
+        """The installed model to use when `wanted` is asked for."""
+        chat = self._chat_models(installed)
+        for choice in (wanted, self._active_model, *PROVIDER_MODELS["ollama"].values()):
+            for model in chat:
+                if _same(choice, model):
+                    return model
+        return chat[0] if chat else None
+
+    async def _model_to_use(self, wanted: str | None) -> tuple[str, str]:
+        """(a model that is installed, what to say about it or "").
+
+        Few people have both of the models the agents ask for: asking for one
+        that is not there is an error for every agent that wants it.
+        """
+        wanted = wanted or self._active_model
+        try:
+            client = await _get_client()
+            r = await client.get(f"{self._base_url}/api/tags", timeout=5.0)
+            installed = [m["name"] for m in r.json().get("models", [])]
+        except httpx.HTTPError as exc:
+            raise OllamaError(
+                f"Ollama is not running ({type(exc).__name__}). Open the Ollama app, or run: ollama serve"
+            ) from exc
+        model = self._best_of(wanted, installed)
+        if model is None:
+            raise OllamaError(f"Ollama has no model yet. Run: ollama pull {self.default_model}")
+        if _same(wanted, model):
+            return model, ""
+        return model, f"{wanted} is not installed in Ollama. Using {model} instead."
 
     @staticmethod
     def _calc_num_ctx(system_prompt: str, messages: list[dict], num_predict: int = 4096) -> int:
@@ -79,6 +134,18 @@ class OllamaProvider(LLMProvider):
         aligned = ((needed + 2047) // 2048) * 2048
         return max(aligned, 4096)  # floor at 4096
 
+    @staticmethod
+    def _first_time(emitter, notice: str) -> bool:
+        """Whether this run has not been told yet: several agents want the same model."""
+        try:
+            said = vars(emitter).setdefault("_ollama_said", set())
+        except TypeError:
+            return True
+        if notice in said:
+            return False
+        said.add(notice)
+        return True
+
     async def stream(
         self,
         system_prompt: str,
@@ -91,8 +158,12 @@ class OllamaProvider(LLMProvider):
         display_name: str = "",
         model_override: str | None = None,
     ) -> str:
-        model = model_override or self._active_model
         full_response = ""
+        problem = notice = ""
+        try:
+            model, notice = await self._model_to_use(model_override)
+        except OllamaError as exc:
+            model, problem = model_override or self._active_model, str(exc)
         all_messages = [
             {"role": "system", "content": system_prompt},
             *messages,
@@ -117,9 +188,13 @@ class OllamaProvider(LLMProvider):
         }
         if display_name:
             start_msg["display_name"] = display_name
+        if notice and self._first_time(emitter, notice):
+            await emitter.emit("status", {"phase": "setup", "message": notice})
         await emitter.emit("agent_start", start_msg)
         agent_stats = TokenStats()
         try:
+            if problem:
+                raise OllamaError(problem)
             client = await _get_client()
             async with client.stream("POST", self._chat_url, json=payload) as response:
                 if response.status_code != 200:
@@ -149,12 +224,12 @@ class OllamaProvider(LLMProvider):
                     except json.JSONDecodeError:
                         continue
         except Exception as e:
-            error_msg = f"Ollama error: {str(e)}. Is Ollama running? Try: ollama serve"
+            # Reported as an error, never returned as if the model had said
+            # it: the pipeline would take it for this agent's answer.
             await emitter.emit("error", {
                 "agent": agent_name,
-                "content": error_msg,
+                "content": str(e) if isinstance(e, OllamaError) else f"Ollama error: {str(e) or type(e).__name__}",
             })
-            full_response = f"[LLM_ERROR: {error_msg}]"
 
         if token_tracker:
             token_tracker.record(agent_name, agent_stats)
@@ -177,7 +252,7 @@ class OllamaProvider(LLMProvider):
         temperature: float = 0.3,
         model_override: str | None = None,
     ) -> str:
-        model = model_override or self._active_model
+        model, _ = await self._model_to_use(model_override)
         num_ctx = self._calc_num_ctx(system_prompt, messages)
         payload = {
             "model": model,

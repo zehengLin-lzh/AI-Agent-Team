@@ -141,6 +141,15 @@ class TaskManager:
         # into the folder, where two tasks would overwrite each other.
         repo = wt.inspect(target) if target and not plan_only else None
         isolated = bool(repo and repo.can_isolate)
+        # Without git there is no branch to work on and nothing to review:
+        # writing straight into someone's repository is not a fallback.
+        if repo and repo.git_problem == "missing":
+            raise TaskInputError(
+                f"{target} is a Git repository, but Git is not installed on this computer. "
+                "Install it first (on a Mac: xcode-select --install)."
+            )
+        if repo and repo.git_problem:
+            raise TaskInputError(f"Git could not open the repository at {target}: {repo.git_detail}")
         if target and not plan_only and not isolated:
             for other in self.store.list_active_tasks():
                 if (not other.plan_only and not other.isolated

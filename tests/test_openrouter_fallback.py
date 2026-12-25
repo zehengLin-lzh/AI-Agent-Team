@@ -200,5 +200,5 @@ class TestLiveFreeModels:
         provider.catalogue = _catalogue(("new/only:free", 32_000))
         models = await provider.list_models()
         assert models[0] == "new/only:free"
-        assert "openai/gpt-4o" in models
+        assert "anthropic/claude-sonnet-5.6" in models
         assert OpenRouterProvider.models[0] not in models   # no longer listed as free

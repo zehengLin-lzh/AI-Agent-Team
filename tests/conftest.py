@@ -7,3 +7,5 @@ developer's own model sources from local_providers/ (which would also make
 import os
 
 os.environ["AGENT_TEAM_LOCAL_PROVIDERS"] = "off"
+# Nor may it read or replace the model the developer last picked in the app.
+os.environ["AGENT_TEAM_REMEMBER_MODEL"] = "off"

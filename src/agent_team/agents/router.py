@@ -16,20 +16,10 @@ from agent_team.agents.definitions import (
     AgentMode, AGENT_REGISTRY_MAP, MODE_TEMPERATURES,
     SIMPLE_PHASE_ORDER, MEDIUM_PHASE_ORDER, COMPLEX_PHASE_ORDER,
 )
-from agent_team.config import (
-    MODEL_ROUTING, SIMPLE_MODEL_ROUTING, MEDIUM_MODEL_ROUTING,
-)
 
 
 def _tier_for_agent(agent_id: str, complexity: TaskComplexity) -> str:
     """Resolve the model tier name for an agent at a given complexity."""
-    if complexity == TaskComplexity.SIMPLE:
-        model = SIMPLE_MODEL_ROUTING.get(agent_id) or MODEL_ROUTING.get(agent_id)
-    elif complexity == TaskComplexity.MEDIUM:
-        model = MEDIUM_MODEL_ROUTING.get(agent_id) or MODEL_ROUTING.get(agent_id)
-    else:
-        model = MODEL_ROUTING.get(agent_id)
-    # Infer tier from the model routing table
     spec = AGENT_REGISTRY_MAP.get(agent_id)
     return spec.model_tier if spec else "fast"
 

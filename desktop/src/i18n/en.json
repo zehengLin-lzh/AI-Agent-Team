@@ -60,7 +60,9 @@
       "isolated": "Git repository on branch {{branch}}. The task works on a branch of its own, and you review its changes when it finishes.",
       "isolatedDetached": "Git repository. The task works on a branch of its own, and you review its changes when it finishes.",
       "dirty_one": "{{count}} uncommitted file will not be carried into the task.",
-      "dirty_other": "{{count}} uncommitted files will not be carried into the task."
+      "dirty_other": "{{count}} uncommitted files will not be carried into the task.",
+      "noGit": "This is a Git repository, but Git is not installed on this computer, so a task cannot start here. Open Terminal, run xcode-select --install, and try again once it is installed.",
+      "gitRefused": "Git cannot open this repository, so a task cannot start here: {{reason}}"
     }
   },
   "task": {
@@ -98,7 +100,10 @@
     "model": "Model",
     "loading": "Loading…",
     "switchFailed": "Could not switch: {{reason}}",
-    "notReady": "{{name}} (not set up)"
+    "notReady": "{{name}} (not set up)",
+    "byAgent": "Matched to each agent ({{mix}})",
+    "byAgentHint": "Light agents use {{fast}}; the ones that think and write code use {{reasoning}}. Pick a model to use it for all of them.",
+    "pickedHint": "The model picked is {{model}}. Choose “Matched to each agent” to go back."
   },
   "conn": {
     "connecting": "Connecting to the backend…",
@@ -233,11 +238,12 @@
     }
   },
   "setup": {
-    "ollamaDownNoKey": "Tasks cannot run yet: Ollama is not running and there is no API key. Add an API key in Settings, then pick that provider in the status bar below; or install and start Ollama.",
+    "ollamaDownNoKey": "Tasks cannot run yet: Ollama is not running and there is no API key. Add an API key in Settings and it is used right away; or install and start Ollama.",
     "ollamaDownHaveKey": "Ollama is selected but is not running. Start Ollama, or pick a provider you have a key for in the status bar below.",
     "keyMissing": "The selected provider, {{provider}}, has no API key yet. Add one in Settings, or pick another provider in the status bar below.",
     "sourceDown": "The selected source, {{provider}}, cannot answer right now, so a task would fail. Pick another source in the status bar below, or check again.",
-    "recheck": "Check again"
+    "recheck": "Check again",
+    "ollamaEmpty": "Ollama is running but has no model yet. Open Terminal, run ollama pull qwen2.5-coder:7b, then press “Check again”; or add an API key in Settings."
   },
   "notify": {
     "questionTitle": "{{title}}: {{agent}} is waiting for your answer",
@@ -261,7 +267,9 @@
     "detached": "no branch",
     "dirtyHint": "Files of your own that are not committed. The task cannot see them, and a merge that would overwrite them is refused.",
     "cleanHint": "Nothing uncommitted in your checkout.",
-    "noChanges": "No changes yet"
+    "noChanges": "No changes yet",
+    "noGit": "Git not installed",
+    "refused": "Git cannot open it"
   },
   "rail": {
     "label": "Panels",
@@ -639,5 +647,22 @@
     "agreedDone": "All of the discussion's points are dealt with; the accepted ones are in Rules.",
     "fromChat": "From the chat: {{title}}",
     "fromDeleted": "From a discussion that has since been deleted"
+  },
+  "failure": {
+    "detail": "What the provider said",
+    "someProvider": "The model provider",
+    "noKey": "{{provider}} has no API key yet. Add one in Settings, or choose another source in the status bar.",
+    "noSource": "No model source is available. Add an API key in Settings, or start Ollama.",
+    "ollamaEmpty": "Ollama has no model yet. Open Terminal, run ollama pull qwen2.5-coder:7b, and try again.",
+    "ollamaDown": "Ollama is not running. Open the Ollama app and try again, or choose another source in the status bar.",
+    "declined": "The model declined this request. Word it differently, or try another model.",
+    "empty": "{{provider}} returned no text; it may have used all of its room for thinking. Try again, or try another model.",
+    "noCredit": "The {{provider}} account has no credit left. Add credit on its website, or choose another source in the status bar.",
+    "badKey": "{{provider}} did not accept the API key. Check it in Settings, or enter a new one.",
+    "tooLong": "This is more than the model can read at once. Try another model, or split the task.",
+    "busy": "{{provider}} is too busy, or is limiting how often it is asked. Try again in a while, or choose another source.",
+    "model": "{{provider}} does not have this model, or your account cannot use it. Choose another one in the status bar.",
+    "offline": "Could not reach {{provider}}. Check the network and try again.",
+    "noResult": "The {{stage}} step produced nothing, so there is no result."
   }
 }

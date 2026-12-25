@@ -363,6 +363,41 @@
 
 ### Fixed
 
+- **The app works with other people's models** (25 December). Until now
+  it had only been run with the author's own sources; a colleague's key
+  failed on every task.
+  - *Each provider is asked for its own models.* OpenAI, Anthropic,
+    Google, DeepSeek, Mistral, Groq, Together, Cohere and Hugging Face
+    were sent the name of an Ollama or OpenRouter model. Every provider
+    now has a light and a strong model of its own, and the old routing
+    tables are gone.
+  - *Current models.* The defaults that had been retired are replaced.
+    When a default is retired later, the provider's own list is read and
+    another one is used, with a line on the task's page. A model someone
+    picked is never replaced. Settings a model refuses (`temperature`,
+    `max_tokens`) are left out from then on.
+  - *Picking a model counts.* The model chosen in the status bar is used
+    by every agent; "Matched to each agent" goes back to the two
+    defaults. The provider and the model are remembered after a restart.
+  - *Ollama with one model is enough.* An agent whose usual model is not
+    installed uses one that is. No model, or Ollama not running, is an
+    error that says what to do; it used to be taken for the agent's
+    answer, and the task ended as completed.
+  - *The first key is put to use at once*, and the list of sources in
+    the status bar is read again whenever a key changes.
+  - `auto` now includes every provider that has a key.
+- **A repository is never written into without git** (25 December). On a
+  Mac without Apple's command line tools a repository was taken for an
+  ordinary folder and agents wrote straight into it. The app now says
+  that git is missing and does not start the task.
+- **Failures can be read** (25 December). A wrong key, an empty account,
+  a model that is not there, a busy provider and Ollama not running are
+  each said in the reader's language with what to do; the provider's own
+  words open underneath. A stage whose agents all failed shows a cross,
+  not a tick.
+- **Guides** (25 December). The README starts with the desktop app; the
+  install guide gives the right place of Settings and says which model
+  to pull and that repositories need git.
 - **What a trial of documents, discussions and chats showed** (25
   December). All of them run with a real model for the first time.
   - *Waiting for the team names its agents.* A short round showed

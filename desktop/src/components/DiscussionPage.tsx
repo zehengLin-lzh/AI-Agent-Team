@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/client";
+import { explainFailure } from "../state/failures";
 import { planKey, useStore } from "../state/store";
 import { projectLabel } from "../state/tasks";
 import { agentName } from "../state/timeline";
@@ -184,7 +185,7 @@ function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: Discuss
  * `free` starts one; an existing one says so itself.
  */
 export function DiscussionPage({ id, project: wanted, free: startFree = false }: { id?: string; project?: string | null; free?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const thread = useStore((s) => (id ? s.threads[id] : undefined));
   const summary = useStore((s) => (id ? s.discussions.find((d) => d.id === id) : undefined));
   const projects = useStore((s) => s.projects);
@@ -357,7 +358,7 @@ export function DiscussionPage({ id, project: wanted, free: startFree = false }:
             {thread?.error && !pending && (
               <div className="mt-4">
                 <Problem
-                  error={t("discussion.failed", { reason: thread.error })}
+                  error={t("discussion.failed", { reason: explainFailure(thread.error, t, i18n.language).text })}
                   onRetry={lastSaid ? () => void retry() : undefined}
                 />
               </div>

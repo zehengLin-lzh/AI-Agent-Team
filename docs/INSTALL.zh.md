@@ -37,10 +37,26 @@ xattr -dr com.apple.quarantine "/Applications/Mat Agent Team.app"
 
 App 需要一个模型来工作，二选一：
 
-- **用云端模型**：点右上角的齿轮 → 在 API key 里粘贴你的 key → 关闭设置 → 在窗口底部状态栏选择对应的服务商。
-- **用本地模型**：安装并启动 [Ollama](https://ollama.com)。
+- **用云端模型**：点左下角的齿轮 → 在 API key 里粘贴你的 key → 关闭设置。第一个 key 会直接启用；有多个服务商时，在窗口底部状态栏选择。
+- **用本地模型**：安装并打开 [Ollama](https://ollama.com)，然后在「终端」里下载一个模型（约 4.7 GB）：
+
+```bash
+ollama pull qwen2.5-coder:7b
+```
+
+一个模型就够，所有 agent 都会用它。Ollama 里已经有别的对话模型的话，App 会直接用。本地模型比云端模型慢，效果也弱一些。
 
 没有配置好之前，窗口顶部会有一条提示告诉你还差什么。
+
+## 5. 项目是 Git 仓库的话，需要有 Git
+
+任务在自己的分支上改代码，改完由你审，这一步靠 Git。没有 Git 时，App 不会在仓库里开始写代码的任务。在「终端」里运行这一条，按提示安装苹果的命令行工具（里面有 Git）：
+
+```bash
+xcode-select --install
+```
+
+普通文件夹不需要 Git，但任务会直接写入，没有审改动这一步。
 
 ## 常见问题
 
@@ -48,6 +64,8 @@ App 需要一个模型来工作，二选一：
 |---|---|
 | 提示「已损坏，无法打开」 | 运行上面第 2 步里的 `xattr` 命令 |
 | 一直停在「正在准备运行环境」 | 检查网络；关掉 App 重新打开会从头再试 |
+| 提示「不接受这个 API key」 | 在设置里重新填一次，注意不要多复制空格 |
+| 提示「没有这个模型」 | 在底部状态栏把模型改回「自动搭配」，或换一个 |
 | 想看详细日志 | `~/Library/Logs/dev.matagent.desktop/backend.log` |
 | 数据存在哪里 | `~/Library/Application Support/dev.matagent.desktop/` |
 | 怎么升级 | 装新的 dmg，覆盖旧的 App。数据会保留 |

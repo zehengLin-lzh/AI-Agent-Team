@@ -390,7 +390,7 @@ def render_help():
         ("/llm [provider]", "Switch LLM provider (e.g., /llm openai) or list all providers"),
         ("/key [provider] [key]", "Manage API keys — view status, set, or remove keys"),
         ("/key urls", "Show where to get API keys for each provider"),
-        ("/model [name]", "Switch the active model (e.g., /model gpt-4o)"),
+        ("/model [name]", "Switch the active model (e.g., /model claude-opus-5-6)"),
         ("/model list", "List all available models"),
         ("/mode <mode>", "Switch mode: thinking, coding, brainstorming, architecture, execution"),
         ("/status", "Show current connection status and model info"),

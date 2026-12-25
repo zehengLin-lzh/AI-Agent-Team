@@ -35,8 +35,8 @@ export type Section =
 
 export interface Step {
   key: StepKey;
-  /** "stopped": the run ended while this stage was still at work. */
-  state: "done" | "current" | "todo" | "stopped";
+  /** "stopped": the run ended while this stage was still at work. "failed": its agents answered nothing but errors. */
+  state: "done" | "current" | "todo" | "stopped" | "failed";
 }
 
 const BACKEND_STAGES: Record<string, StageKey> = {
@@ -61,6 +61,7 @@ export function stageOf(agentId: string): StageKey {
 /** Status lines the reader needs; the rest is the pipeline talking to itself. */
 function worthShowing(item: Item<"status">): boolean {
   if (item.phase === "provider" || item.phase === "retry" || item.phase === "project") return true;
+  if (item.phase === "setup") return / is not installed in Ollama\. /.test(item.text);
   if (item.phase === "fix") return true;      // the review sent the work back for one round
   return item.phase === "execute" && UNFINISHED.test(item.text);
 }
@@ -167,7 +168,11 @@ function buildSteps(timeline: Timeline, sections: Section[]): Step[] {
     const last = timeline.items.findLast((i) => i.kind === "agent");
     stoppedAt = last?.kind === "agent" ? keys.indexOf(stageOf(last.agent)) : -1;
   }
+  // A stage none of whose agents got a word out did not finish, whatever came after it.
+  const broke = new Set(sections.flatMap((s) =>
+    s.kind === "stage" && s.turns.length > 0 && s.turns.every((turn) => turn.error && !turn.text.trim()) ? [s.stage] : []));
   return keys.map((key, index): Step => {
+    if (broke.has(key as StageKey) && index !== at) return { key, state: "failed" };
     if (index === at) return { key, state: "current" };
     if (key === "ask" && answered && current !== "ask") return { key, state: "done" };
     if (index > at) return { key, state: "todo" };
@@ -558,7 +563,8 @@ export function resultOf(timeline: Timeline, changes?: ChangedFile[]): Result {
     review: items.findLast((item): item is Item<"review"> => item.kind === "review"),
     files,
     errors: items.filter((item): item is Item<"error"> => item.kind === "error"),
-    warnings: items.flatMap((item) =>
+    // A run that failed says why; what it therefore left unwritten adds nothing.
+    warnings: timeline.status === "failed" ? [] : items.flatMap((item) =>
       item.kind === "status" && item.phase === "execute" && UNFINISHED.test(item.text) ? [item.text] : [],
     ),
     stumbled,

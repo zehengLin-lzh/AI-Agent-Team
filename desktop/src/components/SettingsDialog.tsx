@@ -12,6 +12,8 @@ import { Button, errorMessage, fieldClass, selectClass } from "./ui";
 function KeyRow({ entry, onChange }: { entry: KeyStatus; onChange: (keys: KeyStatus[]) => void }) {
   const { t } = useTranslation();
   const api = useStore((s) => s.api)!;
+  const refreshModel = useStore((s) => s.refreshModel);
+  const refreshSetup = useStore((s) => s.refreshSetup);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -22,6 +24,10 @@ function KeyRow({ entry, onChange }: { entry: KeyStatus; onChange: (keys: KeySta
     try {
       onChange(await action());
       setValue("");
+      // The backend starts using the first key it is given, and the status
+      // bar lists which sources are ready.
+      void refreshModel();
+      void refreshSetup();
     } catch (e) {
       setError(errorMessage(e));
     } finally {

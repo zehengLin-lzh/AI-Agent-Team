@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "i18next";
+import { explainFailure } from "../state/failures";
 import { CODE_SPAN, localRefusal } from "../state/labels";
 import type { TaskStatus } from "../types";
 
@@ -115,6 +116,23 @@ export function composingKey(event: { keyCode: number; nativeEvent: { isComposin
 /** An error in words for the user; what the backend refused, in the interface's language. */
 export function errorMessage(error: unknown): string {
   return localRefusal(error instanceof Error ? error.message : String(error), i18n.language);
+}
+
+/** Why something with a model failed: what to do about it, with the provider's own words to open. */
+export function FailureReason({ text }: { text: string }) {
+  const { t, i18n: { language } } = useTranslation();
+  const failure = explainFailure(text, t, language);
+  return (
+    <>
+      {failure.text}
+      {failure.detail && (
+        <details className="mt-1 text-small text-ink-soft">
+          <summary className="w-fit cursor-pointer select-none hover:text-ink">{t("failure.detail")}</summary>
+          <p className="mt-1 whitespace-pre-wrap font-mono [overflow-wrap:anywhere]">{failure.detail}</p>
+        </details>
+      )}
+    </>
+  );
 }
 
 /** Plain text with its `code` spans set as code. */

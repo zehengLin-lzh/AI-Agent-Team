@@ -179,25 +179,32 @@ class TestSetupStatus:
 
         return TestClient(app)
 
-    def _ollama(self, monkeypatch, up: bool):
+    def _ollama(self, monkeypatch, up: bool, models=("qwen2.5-coder:7b",)):
         import httpx
 
         class Fake:
             def __init__(self, *a, **k): pass
             async def __aenter__(self): return self
             async def __aexit__(self, *a): return False
-            async def get(self, url):
+            is_closed = False
+            async def get(self, url, **k):
                 if not up:
                     raise httpx.ConnectError("refused")
-                return httpx.Response(200, json={"models": []})
+                return httpx.Response(200, json={"models": [{"name": m} for m in models]})
 
-        monkeypatch.setattr("agent_team.server.app.httpx.AsyncClient", Fake)
+        monkeypatch.setattr("agent_team.llm.ollama_provider._shared_client", Fake())
 
     def test_ollama_active_and_running_is_ready(self, client, monkeypatch):
         self._ollama(monkeypatch, True)
         monkeypatch.setattr("agent_team.server.app.get_active_provider_name", lambda: "ollama")
         body = client.get("/setup-status").json()
         assert body["ready"] is True and body["ollama_running"] is True
+
+    def test_ollama_running_without_a_single_model_is_not_ready(self, client, monkeypatch):
+        self._ollama(monkeypatch, True, models=())
+        monkeypatch.setattr("agent_team.server.app.get_active_provider_name", lambda: "ollama")
+        body = client.get("/setup-status").json()
+        assert body["ready"] is False and body["ollama_running"] is True and body["ollama_empty"] is True
 
     def test_ollama_active_but_not_running_is_not_ready(self, client, monkeypatch):
         self._ollama(monkeypatch, False)
@@ -212,6 +219,7 @@ class TestSetupStatus:
 
         class Cloud:
             key_provider = "groq"
+            async def health_check(self): return {"status": "error"}
 
         monkeypatch.setattr("agent_team.server.app.get_active_provider_name", lambda: "groq")
         monkeypatch.setattr("agent_team.server.app.get_provider", lambda *a: Cloud())
