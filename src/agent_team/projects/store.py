@@ -361,7 +361,8 @@ class ProjectStore:
 
     def _discussion(self, row: sqlite3.Row, with_messages: bool) -> Discussion:
         discussion = Discussion(
-            id=row["id"], project_id=row["project_id"], title=row["title"],
+            # "" is how a chat that belongs to no project is stored.
+            id=row["id"], project_id=row["project_id"] or None, title=row["title"],
             created_at=row["created_at"], updated_at=row["updated_at"], pending=bool(row["pending"]),
             pending_note=row["pending_note"], error=row["error"], task_id=row["task_id"],
             plan=json.loads(row["plan"]) if row["plan"] else None,
@@ -378,13 +379,14 @@ class ProjectStore:
             ]
         return discussion
 
-    def add_discussion(self, project_id: str, title: str) -> Discussion:
+    def add_discussion(self, project_id: str | None, title: str) -> Discussion:
+        """A discussion in a project, or with no project a chat that belongs to none."""
         stamp = now()
         discussion = Discussion(id=new_id(), project_id=project_id, title=title,
                                 created_at=stamp, updated_at=stamp)
         self.conn.execute(
             "INSERT INTO discussions (id, project_id, title, created_at, updated_at) VALUES (?,?,?,?,?)",
-            (discussion.id, project_id, title, stamp, stamp),
+            (discussion.id, project_id or "", title, stamp, stamp),
         )
         self.conn.commit()
         return discussion

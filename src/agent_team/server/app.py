@@ -121,8 +121,11 @@ async def _run_task_pipeline(emitter: TaskEmitter, task: Task) -> None:
                 pass          # keeping a record must never fail the task
 
 
-async def _team_round(request: str, folder: str, on_status) -> str:
-    """One round by the whole team for a discussion: it plans, and writes nothing."""
+async def _team_round(request: str, folder: str | None, on_status) -> str:
+    """One round by the whole team for a discussion: it plans, and writes nothing.
+
+    `folder` is the discussion's project, or None for a chat that has none.
+    """
     answer: dict[str, str] = {}
 
     def follow(event_type: str, data: dict) -> None:

@@ -1,6 +1,7 @@
 """Talking a piece of work through before anyone writes code.
 
-A discussion belongs to a project and changes no file. One agent answers
+A discussion changes no file. Most belong to a project; a chat belongs to
+none, and is for ideas and questions that need no repository. One agent answers
 each message, quickly, having read the project's rules, its brief and the
 files the message is about. When what to build has become clear it keeps a
 plan alongside the conversation; the user can hand that plan to a coding
@@ -19,7 +20,7 @@ FILES_TOKENS = 4000        # project files shown for one reply
 MAX_HISTORY = 20           # messages of the conversation the model is shown
 MAX_MESSAGE_CHARS = 6000
 
-SYSTEM = """You are Atlas, the project lead of an agent team. You are talking a piece of work through \
+_PROJECT = """You are Atlas, the project lead of an agent team. You are talking a piece of work through \
 with the user before anyone writes code.
 
 - This is a discussion. You write no files and change nothing; a short snippet to make a point is fine.
@@ -30,7 +31,25 @@ one question when you cannot go on without it.
 - Reply in the language of the user's latest message.
 
 When it has become clear what should be built, end your message with a plan block in exactly this shape:
+"""
 
+_FREE = """You are Atlas, the project lead of an agent team. The user is thinking an idea or a question \
+through with you.
+
+- This conversation belongs to no project: you have no files in front of you, and you change nothing. \
+A short snippet to make a point is fine.
+- Answer what was asked, directly. Give your own view and the reasoning behind it; say what you are \
+unsure of. Ask at most one question when you cannot go on without it.
+- If the answer depends on code you cannot see, say so, and ask the user to paste the part that \
+matters or to open a discussion inside that project.
+- Reply in the language of the user's latest message.
+
+Most messages need no plan. Only when the conversation has settled on something to build, end your \
+message with a plan block in exactly this shape (the user can then have it built in a project they pick; \
+`files` may be left empty when you do not know the project):
+"""
+
+_PLAN_FORMAT = """
 <plan>
 title: a short title for the work
 steps:
@@ -44,6 +63,9 @@ conventions:
 Repeat the whole block, updated, in every later message while the plan stands. Leave it out while \
 it is still open what to build. `conventions` is only for standing rules the user stated for the \
 project ("always…", "from now on…", "never…"); leave it empty otherwise. Do not mention the block."""
+
+SYSTEM = _PROJECT + _PLAN_FORMAT          # a discussion inside a project
+SYSTEM_FREE = _FREE + _PLAN_FORMAT        # a chat that belongs to no project
 
 TEAM_REQUEST = """The user and the project lead have been discussing the work below. Take it from \
 here as a team: weigh the options, challenge the weak points, and give the user one clear \

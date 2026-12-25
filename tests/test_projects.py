@@ -923,6 +923,90 @@ class TestDiscussions:
             service.discussion(discussion.id)
 
 
+class TestChatsWithoutAProject:
+    @pytest.mark.asyncio
+    async def test_a_chat_reads_nothing_and_says_so_to_the_agent(self, service, repo):
+        project = service.ensure(str(repo))
+        service.add_rule(project.id, "Keep handlers thin")
+        service.answers += ["Event sourcing fits when you need the history."]
+
+        chat = service.start_chat("When is event sourcing worth it?")
+        assert chat.project_id is None and chat.pending
+        await settle(service)
+
+        chat = service.discussion(chat.id)
+        reply = chat.messages[-1]
+        assert (reply.content, reply.read, chat.error) == ("Event sourcing fits when you need the history.", [], None)
+        system = service.calls[0]["system"]
+        assert "belongs to no project" in system
+        # Nothing of any project reaches it: no files, no rules.
+        assert "def subtotal" not in system and "Keep handlers thin" not in system
+        assert "Repository Context" not in system
+        # It is listed with the rest, but is no project's discussion.
+        assert [d.id for d in service.discussions()] == [chat.id]
+        assert service.describe(service.get(project.id))["counts"]["discussions"] == 0
+        with pytest.raises(ProjectInputError):
+            service.start_chat("   ")
+
+    @pytest.mark.asyncio
+    async def test_the_team_can_be_asked_without_a_folder(self, service):
+        service.answers += ["One view."]
+        chat = service.start_chat("Monolith or services?")
+        await settle(service)
+        service.say(chat.id, "", team=True)
+        await settle(service)
+        assert service.discussion(chat.id).messages[-1].kind == "team"
+        assert service.calls[-1]["folder"] is None
+
+    @pytest.mark.asyncio
+    async def test_its_plan_is_built_in_the_project_the_user_picks(self, service, repo):
+        project = service.ensure(str(repo))
+        service.answers += ["Right.\n<plan>\ntitle: Add discounts\nsteps:\n- Add apply()\n"
+                            "conventions:\n- Money is always integer cents\n</plan>"]
+        chat = service.start_chat("I want discount codes")
+        await settle(service)
+        assert service.discussion(chat.id).plan["files"] == []
+
+        with pytest.raises(ProjectInputError):
+            service.implement(chat.id)                       # where?
+        with pytest.raises(ProjectNotFoundError):
+            service.implement(chat.id, "no-such-project")
+        with pytest.raises(ProjectConflictError):
+            service.save_plan(chat.id)                       # nowhere to keep it
+        assert service.tasks.created == []
+
+        task, chat = service.implement(chat.id, project.id)
+
+        (created,) = service.tasks.created
+        assert created.execution_path == str(repo.resolve()) and created.discussion_id == chat.id
+        assert chat.project_id is None and chat.task_id == task.id        # still a chat
+        assert [(a.kind, a.task_id) for a in service.artifacts(project.id)] == [("plan", task.id)]
+        agreed = [r for r in service.rules(project.id) if r.origin is RuleOrigin.DISCUSSION]
+        assert texts(agreed) == ["Money is always integer cents"] and agreed[0].discussion_id == chat.id
+
+    @pytest.mark.asyncio
+    async def test_deleting_a_project_leaves_chats_alone(self, service, repo):
+        project = service.ensure(str(repo))
+        service.answers += ["a", "b"]
+        chat = service.start_chat("An idea")
+        inside = service.start_discussion(project.id, "About this project")
+        await settle(service)
+
+        service.delete(project.id)
+
+        assert [d.id for d in service.discussions()] == [chat.id]
+        with pytest.raises(ProjectNotFoundError):
+            service.discussion(inside.id)
+
+    def test_a_store_made_before_chats_keeps_them_apart(self, store):
+        store.add_project(Project(id="p1", name="a", root="/a", is_repo=False, created_at="t"))
+        chat, inside = store.add_discussion(None, "Idea"), store.add_discussion("p1", "Work")
+        assert store.get_discussion(chat.id).project_id is None
+        assert [d.id for d in store.list_discussions("p1")] == [inside.id]
+        assert {d.id for d in store.list_discussions()} == {chat.id, inside.id}
+        assert store.counts("p1")["discussions"] == 1
+
+
 class TestWhatARunIsToldAndLeaves:
     def task(self, project, **fields):
         from types import SimpleNamespace

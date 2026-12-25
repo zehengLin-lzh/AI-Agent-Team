@@ -302,6 +302,37 @@ class TestDiscussions:
         assert client.delete(f"/discussions/{discussion['id']}").status_code == 204
         assert client.get(f"/discussions/{discussion['id']}").status_code == 404
 
+    def test_a_chat_with_no_project(self, client, repo):
+        project = add(client, repo)
+        client.answers += ["Yes, when the history matters.", PLAN_REPLY]
+
+        res = client.post("/discussions", json={"content": "Is event sourcing worth it?"})
+        assert res.status_code == 201
+        chat = res.json()
+        assert chat["project_id"] is None and chat["pending"]
+        chat = until(lambda: client.get(f"/discussions/{chat['id']}").json(), lambda d: not d["pending"])
+        assert chat["messages"][-1]["read"] == [] and chat["plan"] is None
+        assert client.get("/discussions").json()["discussions"][0]["project_id"] is None
+        assert client.get(f"/projects/{project['id']}").json()["counts"]["discussions"] == 0
+        assert client.post("/discussions", json={"content": ""}).status_code == 422
+
+        client.post(f"/discussions/{chat['id']}/messages", json={"content": "Then let us add discounts"})
+        chat = until(lambda: client.get(f"/discussions/{chat['id']}").json(), lambda d: not d["pending"])
+        assert chat["plan"]["title"] == "Add discounts"
+        # A plan from a chat is built in a project the user names.
+        assert client.post(f"/discussions/{chat['id']}/implement").status_code == 422
+        assert client.post(f"/discussions/{chat['id']}/implement", json={"project_id": "nope"}).status_code == 404
+        assert client.post(f"/discussions/{chat['id']}/save-plan").status_code == 409
+        res = client.post(f"/discussions/{chat['id']}/implement", json={"project_id": project["id"]})
+        assert res.status_code == 200, res.text
+        task, chat = res.json()["task"], res.json()["discussion"]
+        assert task["project_id"] == project["id"] and task["discussion_id"] == chat["id"]
+        assert chat["project_id"] is None and chat["task_id"] == task["id"]
+        assert [a["kind"] for a in client.get(f"/projects/{project['id']}/artifacts").json()["artifacts"]] == ["plan"]
+
+        assert client.delete(f"/discussions/{chat['id']}").status_code == 204
+        assert client.get("/discussions").json() == {"discussions": []}
+
     def test_what_is_refused(self, client, repo):
         project = add(client, repo)
         pid = project["id"]

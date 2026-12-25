@@ -156,7 +156,7 @@ class Message:
 @dataclass
 class Discussion:
     id: str
-    project_id: str
+    project_id: str | None       # None: a chat that belongs to no project
     title: str
     created_at: str
     updated_at: str

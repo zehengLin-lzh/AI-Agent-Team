@@ -92,6 +92,7 @@ TEXT = {
         "plan_convention": "An expired or unknown code never fails the order",
         "team": "**Soren:** a percentage with an expiry date covers every case the shop has today.\n\n**Vera:** the risk is rounding twice; keep it in one place.\n\n**Recommendation:** percentage codes, validated in a new `discount.py`, rounded once in `checkout`.",
         "team_note": "{name} is thinking…",
+        "chat": "This is the demo, so the answer is a prepared one. With a model connected, Atlas answers your question here directly. A chat belongs to no project: nothing is read and nothing is changed.",
     },
     "zh": {
         "discount_prompt": "给结算加上折扣码功能",
@@ -132,6 +133,7 @@ TEXT = {
         "plan_convention": "过期或不存在的折扣码不能让订单失败",
         "team": "**Soren：** 带过期日期的百分比折扣能覆盖商店现在的所有情况。\n\n**Vera：** 风险在于舍入两次，要只在一个地方做。\n\n**建议：** 用百分比折扣码，在新的 `discount.py` 里校验，在 `checkout` 里只舍入一次。",
         "team_note": "{name}正在思考…",
+        "chat": "这是演示模式，所以这里的回答是预置的。接上模型后，Atlas 会在这里直接回答你的问题。聊天不属于任何项目：不读任何文件，也不改任何东西。",
     },
 }
 
@@ -321,6 +323,8 @@ def build_project_model(text: dict, speed: float):
     async def model(system_prompt: str = "", messages: list | None = None, **_) -> str:
         await asyncio.sleep(0.5 * speed)
         asked = (messages or [{}])[-1].get("content", "").rsplit("---", 1)[-1]
+        if "belongs to no project" in system_prompt:
+            return text["chat"]
         if system_prompt.startswith("You are Atlas"):
             if sum(1 for m in messages or [] if m["role"] == "user") < 2:
                 return text["talk_question"]

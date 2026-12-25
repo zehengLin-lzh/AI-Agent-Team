@@ -30,8 +30,8 @@ from agent_team.tasks import worktree as wt
 
 # (system prompt, messages, temperature) -> the model's text
 Llm = Callable[[str, list[dict], float], Awaitable[str]]
-# (request, project folder, on_status) -> what the team concluded
-TeamRound = Callable[[str, str, Callable[[str], None]], Awaitable[str]]
+# (request, project folder or None, on_status) -> what the team concluded
+TeamRound = Callable[[str, str | None, Callable[[str], None]], Awaitable[str]]
 
 CLONE_TIMEOUT_S = 900
 EXPORT_FILE = ".claude/rules/agent-team.md"
@@ -527,6 +527,14 @@ class ProjectService:
         discussion = self.store.add_discussion(project_id, talk.title_from(content))
         return self.say(discussion.id, content)
 
+    def start_chat(self, content: str) -> Discussion:
+        """Start a chat that belongs to no project: for ideas and questions that need no repository."""
+        content = (content or "").strip()
+        if not content:
+            raise ProjectInputError("Say what you want to talk about.")
+        discussion = self.store.add_discussion(None, talk.title_from(content))
+        return self.say(discussion.id, content)
+
     def say(self, discussion_id: str, content: str, team: bool = False) -> Discussion:
         """Add the user's message and start writing the reply in the background.
 
@@ -571,17 +579,28 @@ class ProjectService:
 
     async def _agent_reply(self, discussion_id: str) -> None:
         discussion = self.discussion(discussion_id)
-        project = self.get(discussion.project_id)
-        asked = next((m.content for m in reversed(discussion.messages) if m.role == "user"), "")
-        snapshot = await asyncio.to_thread(build_project_snapshot, project.root, asked, talk.FILES_TOKENS)
-        rules = [
-            f"{r.text} (a rule file in the repository)" if r.origin is RuleOrigin.REPO else r.text
-            for r in self.rules(project.id) if r.status is RuleStatus.ACTIVE and r.id != EXPORTED_RULE
-        ]
-        system = talk.SYSTEM + "\n\n" + talk.material(
-            rules=rules, brief=self.store.get_docs(project.id).brief, files_text=snapshot.text,
-            plan=discussion.plan, conventions=discussion.conventions,
-        )
+        shown: list[str] = []
+        if discussion.project_id is None:
+            # A chat with no project: nothing is read, and the agent is told so.
+            system = talk.SYSTEM_FREE
+            about = talk.material(rules=[], brief="", files_text="", plan=discussion.plan,
+                                  conventions=discussion.conventions)
+        else:
+            project = self.get(discussion.project_id)
+            asked = next((m.content for m in reversed(discussion.messages) if m.role == "user"), "")
+            snapshot = await asyncio.to_thread(build_project_snapshot, project.root, asked, talk.FILES_TOKENS)
+            shown = snapshot.shown
+            rules = [
+                f"{r.text} (a rule file in the repository)" if r.origin is RuleOrigin.REPO else r.text
+                for r in self.rules(project.id) if r.status is RuleStatus.ACTIVE and r.id != EXPORTED_RULE
+            ]
+            system = talk.SYSTEM
+            about = talk.material(
+                rules=rules, brief=self.store.get_docs(project.id).brief, files_text=snapshot.text,
+                plan=discussion.plan, conventions=discussion.conventions,
+            )
+        if about:
+            system += "\n\n" + about
         text = await self._llm(system, talk.history(discussion.messages), 0.4)
         reply = talk.parse_reply(text)
         if not reply.content and not reply.plan:
@@ -590,14 +609,14 @@ class ProjectService:
             return                              # deleted while the reply was written
         content = reply.content or reply.plan["title"]
         # Of the files it was shown, name the ones the reply talks about.
-        read = [p for p in snapshot.shown if p.rsplit("/", 1)[-1] in content][:_READ_SHOWN]
+        read = [p for p in shown if p.rsplit("/", 1)[-1] in content][:_READ_SHOWN]
         self.store.add_message(discussion_id, "assistant", content, agent=talk.AGENT, read=read)
         if reply.plan:
             self.store.update_discussion(discussion_id, plan=reply.plan, conventions=reply.conventions)
 
     async def _team_reply(self, discussion_id: str) -> None:
         discussion = self.discussion(discussion_id)
-        project = self.get(discussion.project_id)
+        folder = self.get(discussion.project_id).root if discussion.project_id else None
         asked = discussion.messages[-1].content if discussion.messages and discussion.messages[-1].role == "user" else ""
         request = talk.TEAM_REQUEST.format(
             transcript=talk.transcript(discussion.messages),
@@ -608,7 +627,7 @@ class ProjectService:
             if self.store.get_discussion(discussion_id):
                 self.store.update_discussion(discussion_id, pending_note=message[:200])
 
-        text = (await self._team_round(request, project.root, note) or "").strip()
+        text = (await self._team_round(request, folder, note) or "").strip()
         if not text:
             raise RuntimeError("The team returned nothing.")
         if self.store.get_discussion(discussion_id) is None:
@@ -618,18 +637,27 @@ class ProjectService:
         if reply.plan:
             self.store.update_discussion(discussion_id, plan=reply.plan, conventions=reply.conventions)
 
-    def save_plan(self, discussion_id: str, task_id: str | None = None) -> ArtifactRecord:
+    def save_plan(self, discussion_id: str, task_id: str | None = None,
+                  project_id: str | None = None) -> ArtifactRecord:
+        """Keep the discussion's plan among a project's artifacts: its own project's, or the one named."""
         discussion = self.discussion(discussion_id)
         if not discussion.plan:
             raise ProjectConflictError("This discussion has no plan yet.")
+        project_id = discussion.project_id or project_id
+        if not project_id:
+            raise ProjectConflictError("This chat belongs to no project, so there is nowhere to keep its plan.")
         return self.store.add_artifact(ArtifactRecord(
-            id="", project_id=discussion.project_id, task_id=task_id, discussion_id=discussion.id,
+            id="", project_id=project_id, task_id=task_id, discussion_id=discussion.id,
             kind="plan", title=discussion.plan["title"], content=discussion.plan["markdown"],
             created_at="", agent=talk.AGENT,
         ))
 
-    def implement(self, discussion_id: str):
-        """Start a coding task that builds the discussion's plan as it stands."""
+    def implement(self, discussion_id: str, project_id: str | None = None):
+        """Start a coding task that builds the discussion's plan as it stands.
+
+        A chat that belongs to no project is built in the project named; it
+        stays a chat, and what it agreed becomes that project's suggestions.
+        """
         discussion = self.discussion(discussion_id)
         if discussion.pending:
             raise ProjectConflictError("A reply is still being written.")
@@ -637,7 +665,9 @@ class ProjectService:
             raise ProjectConflictError("This discussion has no plan yet.")
         if self.tasks is None:
             raise ProjectConflictError("Tasks are not available here.")
-        project = self.get(discussion.project_id)
+        if not (discussion.project_id or project_id):
+            raise ProjectInputError("Choose the project to build this in.")
+        project = self.get(discussion.project_id or project_id)
         asks = [m.content for m in discussion.messages if m.role == "user"][-6:]
         # The title, then what the user said, quoted: the user reads this as the task's request.
         prompt = discussion.plan["title"] + "\n\n" + "\n".join(
@@ -647,7 +677,7 @@ class ProjectService:
             prompt, mode="coding", execution_path=project.root,
             prior_plan=discussion.plan["markdown"], discussion_id=discussion.id,
         )
-        self.save_plan(discussion.id, task_id=task.id)
+        self.save_plan(discussion.id, task_id=task.id, project_id=project.id)
         known = {r.text.casefold() for r in self.store.list_rules(project.id)}
         for convention in discussion.conventions:
             text = " ".join(convention.split())

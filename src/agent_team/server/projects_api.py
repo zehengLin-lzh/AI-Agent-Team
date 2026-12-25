@@ -15,10 +15,11 @@
     GET    /projects/{id}/artifacts          what its tasks produced
     GET    /projects/{id}/artifacts/{a}
     POST   /projects/{id}/discussions        start a discussion
-    GET    /discussions                      every project's discussions
+    POST   /discussions                      start a chat that belongs to no project
+    GET    /discussions                      every discussion and chat
     GET    /discussions/{id}                 one (poll while a reply is written)
     POST   /discussions/{id}/messages        say something; team=true asks the whole team
-    POST   /discussions/{id}/implement       build its plan in a coding task
+    POST   /discussions/{id}/implement       build its plan in a coding task (a chat names the project)
     POST   /discussions/{id}/save-plan       keep its plan as an artifact
     DELETE /discussions/{id}
 """
@@ -78,6 +79,10 @@ class AcceptAllRequest(BaseModel):
 class MessageRequest(BaseModel):
     content: str = ""
     team: bool = False
+
+
+class ImplementRequest(BaseModel):
+    project_id: str | None = None      # required for a chat that belongs to no project
 
 
 def _fail(exc: Exception) -> HTTPException:
@@ -263,6 +268,14 @@ async def start_discussion(project_id: str, body: MessageRequest,
         raise _fail(exc)
 
 
+@discussions_router.post("", status_code=201)
+async def start_chat(body: MessageRequest, projects: ProjectService = Depends(get_projects)):
+    try:
+        return projects.start_chat(_checked(body.content)).to_dict()
+    except _HANDLED as exc:
+        raise _fail(exc)
+
+
 @discussions_router.get("")
 async def list_discussions(projects: ProjectService = Depends(get_projects)):
     return {"discussions": [d.summary() for d in projects.discussions()]}
@@ -287,9 +300,10 @@ async def say(discussion_id: str, body: MessageRequest,
 
 
 @discussions_router.post("/{discussion_id}/implement")
-async def implement(discussion_id: str, projects: ProjectService = Depends(get_projects)):
+async def implement(discussion_id: str, body: ImplementRequest | None = None,
+                    projects: ProjectService = Depends(get_projects)):
     try:
-        task, discussion = projects.implement(discussion_id)
+        task, discussion = projects.implement(discussion_id, body.project_id if body else None)
     except _HANDLED as exc:
         raise _fail(exc)
     return {"task": task.to_dict(), "discussion": discussion.to_dict()}
