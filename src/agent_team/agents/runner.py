@@ -32,7 +32,7 @@ from agent_team.agents.complexity import TaskComplexity, classify_complexity
 from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model, set_active_model
 from agent_team.agents.closing import (
     ANSWER_FIX_INSTRUCTION, ANSWER_INSTRUCTION, ANSWER_RECHECK_INSTRUCTION, ANSWER_REVIEW_NOTE,
-    CLOSING_FORMAT, FIX_INSTRUCTION, LANGUAGE_RULE, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing,
+    BRIEF_LANGUAGE_RULE, CLOSING_FORMAT, FIX_INSTRUCTION, LANGUAGE_RULE, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing,
 )
 from agent_team.agents.questions import (
     MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
@@ -795,11 +795,14 @@ class AgentTeam:
         the agent sees its own unfinished answer and is asked to go on from it.
         """
         system_prompt = get_agent_prompt(agent_name, self.mode, complexity=self.complexity.value)
-        # Not for the agents that read the request first: their brief and
-        # their questions already come out in the user's language, so their
-        # prompts are left as they were.
+        # The agents that read the request first get a shorter rule: their
+        # prompts decide whether to ask the user anything, so only the
+        # language is named. Without it the request came back restated in
+        # English, for a request in Chinese, once the user had answered.
         if not agent_name.startswith("ORCH"):
             system_prompt = f"{system_prompt}\n\n{LANGUAGE_RULE}"
+        else:
+            system_prompt = f"{system_prompt}\n\n{BRIEF_LANGUAGE_RULE}"
 
         # For MEDIUM/COMPLEX, append handoff format instructions
         if self.complexity != TaskComplexity.SIMPLE and agent_name in AGENT_REGISTRY_MAP:

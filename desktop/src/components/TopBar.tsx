@@ -10,6 +10,10 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
 /** The desktop window has no title bar of its own: this bar is it, and macOS draws its buttons at the left. */
 const underWindowButtons = isDesktopApp && isMac;
 
+// A chip is "inline-flex", and beside it a bare "hidden" loses: both set
+// `display` and the stylesheet lists "inline-flex" later. Chips that only
+// show from some width up are hidden with a max-* variant instead.
+
 export interface ReviewToggle {
   shown: boolean;
   toggle: () => void;
@@ -42,7 +46,8 @@ function GitBar({ review }: { review?: ReviewToggle }) {
   const mono = "truncate font-mono text-small";
 
   return (
-    <div data-tauri-drag-region className="flex min-w-0 items-center gap-2" aria-label={t("git.label")}>
+    // Clipped, so a bar too full for a narrow window never draws over the search button.
+    <div data-tauri-drag-region className="flex min-w-0 items-center gap-2 overflow-hidden" aria-label={t("git.label")}>
       <span className="flex min-w-0 shrink-0 items-center gap-1.5 px-1" title={path}>
         <FolderGit2 size={14} aria-hidden className="shrink-0 text-ink-soft" />
         <span className="max-w-[14rem] truncate font-semibold">{projectName(path)}</span>
@@ -70,7 +75,7 @@ function GitBar({ review }: { review?: ReviewToggle }) {
         </span>
       )}
       {repo && repo.exists && !repo.is_repo && !taskBranch && (
-        <span className={`${chipClass} hidden sm:inline-flex`} title={t("task.notIsolatedHint")}>
+        <span className={`${chipClass} max-sm:hidden`} title={t("task.notIsolatedHint")}>
           {t("git.notRepo")}
         </span>
       )}
@@ -100,7 +105,7 @@ function GitBar({ review }: { review?: ReviewToggle }) {
 
       {repo?.is_repo && (
         <span
-          className={`${chipClass} hidden shrink-0 lg:inline-flex`}
+          className={`${chipClass} shrink-0 max-lg:hidden`}
           title={repo.dirty_files > 0 ? t("git.dirtyHint") : t("git.cleanHint")}
         >
           <span>{t("git.yours")}</span>

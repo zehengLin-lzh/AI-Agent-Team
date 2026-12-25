@@ -86,6 +86,22 @@ pub fn choose_source(
     Source::Checkout(built_from)
 }
 
+/// The checkout this build was compiled in: how a build made for this
+/// machine (`tauri dev`, `tauri build`) finds its backend.
+#[cfg(not(feature = "shipped"))]
+fn built_from() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The app made to be given to other people (`npm run bundle`) does not
+/// carry that path: it would take the builder's home folder, user name
+/// included, along with it. That app runs the backend inside it, or the
+/// checkout `AGENT_TEAM_HOME` names.
+#[cfg(feature = "shipped")]
+fn built_from() -> PathBuf {
+    PathBuf::new()
+}
+
 /// Changes when the app or its locked dependencies change, so the installed
 /// environment is refreshed exactly then.
 pub fn stamp_for(version: &str, lock: &[u8]) -> String {
@@ -211,7 +227,7 @@ impl Supervisor {
             std::env::var_os("AGENT_TEAM_HOME").map(PathBuf::from),
             self.resources.as_deref(),
             cfg!(debug_assertions),
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            built_from(),
         )
     }
 
@@ -414,6 +430,12 @@ impl Drop for Supervisor {
 
 /// A checkout is usable if the backend's entry point is in it.
 fn checkout_root(root: PathBuf) -> Result<PathBuf, String> {
+    if root.as_os_str().is_empty() {
+        return Err(
+            "This build of the app carries no backend. Set AGENT_TEAM_HOME to the folder of the Agent Team repository."
+                .to_string(),
+        );
+    }
     let root = root.canonicalize().unwrap_or(root);
     if root.join("src/agent_team/server/app.py").is_file() {
         Ok(root)
@@ -578,6 +600,26 @@ mod tests {
         bundle_in(&dir);
         let source = choose_source(Some(PathBuf::new()), Some(&dir), false, PathBuf::from("/checkout"));
         assert!(matches!(source, Source::Bundled { .. }));
+    }
+
+    #[test]
+    fn a_build_that_knows_no_checkout_says_what_to_set() {
+        // The app for other people has no path compiled in; without the backend inside it either:
+        let error = checkout_root(PathBuf::new()).unwrap_err();
+        assert!(error.contains("AGENT_TEAM_HOME"), "{error}");
+        assert!(!error.contains(" at ."), "{error}");
+    }
+
+    #[test]
+    #[cfg(not(feature = "shipped"))]
+    fn a_build_for_this_machine_knows_where_it_was_built() {
+        assert!(built_from().join("src/agent_team/server/app.py").is_file());
+    }
+
+    #[test]
+    #[cfg(feature = "shipped")]
+    fn the_app_for_other_people_carries_no_path() {
+        assert!(built_from().as_os_str().is_empty());
     }
 
     #[test]

@@ -73,6 +73,23 @@ def load_keys_into_env():
             os.environ[key_name] = value
 
 
+def _write_env(lines: list[str]) -> None:
+    """Write the .env file readable by its owner only: it holds keys.
+
+    Created private from the start, so the keys are never readable by other
+    accounts on this machine, not even between the write and a chmod. A file
+    that was already there and wider open is narrowed.
+    """
+    ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(ENV_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        handle.write("\n".join(lines) + "\n")
+    try:
+        os.chmod(ENV_FILE, 0o600)
+    except OSError:
+        pass  # a filesystem without permissions: nothing to narrow
+
+
 def save_key(provider: str, key_value: str) -> None:
     """Save an API key to the .env file."""
     env_var = PROVIDER_KEY_NAMES.get(provider)
@@ -103,9 +120,7 @@ def save_key(provider: str, key_value: str) -> None:
         new_lines.append(f'# {provider.capitalize()} API key')
         new_lines.append(f'{env_var}="{key_value}"')
 
-    ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
-
-    ENV_FILE.write_text("\n".join(new_lines) + "\n")
+    _write_env(new_lines)
 
 
 def remove_key(provider: str) -> bool:
@@ -124,8 +139,7 @@ def remove_key(provider: str) -> bool:
         ln for ln in lines
         if not ln.strip().startswith(f"{env_var}=")
     ]
-    ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
-    ENV_FILE.write_text("\n".join(new_lines) + "\n")
+    _write_env(new_lines)
     return True
 
 

@@ -192,13 +192,18 @@ class TaskManager:
             nonlocal held
             if held:
                 return
-            if self._slots.locked() and emitter.on_resume is not None:
-                # Only said after a reply: a new task shows as "queued" instead.
+            waits = self._slots.locked() and emitter.on_resume is not None
+            if waits:
+                # Answered, but both slots went to other tasks meanwhile: it is
+                # queued again, and says so the same way a new task does.
                 emitter.record("status", {
                     "phase": "queue", "message": "Waiting for another task to finish before going on.",
                 })
+                emitter.set_status(TaskStatus.QUEUED)
             await self._slots.acquire()
             held = True
+            if waits:
+                emitter.set_status(TaskStatus.RUNNING)
 
         def give_slot() -> None:
             nonlocal held
@@ -214,7 +219,6 @@ class TaskManager:
                 await self._pipeline(emitter, await self._isolate(task, emitter))
             finally:
                 emitter.on_wait = emitter.on_resume = None
-                give_slot()
             # The pipeline reports its own failures as an "error" event and
             # then returns normally. One agent failing is not the run failing:
             # a run the pipeline went on to report complete has its result,
@@ -240,7 +244,14 @@ class TaskManager:
                 emitter.record("status", {
                     "phase": "worktree", "message": f"Could not collect changes: {exc}",
                 })
-            emitter.set_status(final, error=error, finished=True)
+            try:
+                emitter.set_status(final, error=error, finished=True)
+            finally:
+                # Given back only now. While its changes are collected the task
+                # is still called running, and the next one starts the moment a
+                # slot is free: given back earlier, the list showed more tasks
+                # at work than there are slots.
+                give_slot()
             emitter.close()
             self._emitters.pop(task.id, None)
             self._runs.pop(task.id, None)

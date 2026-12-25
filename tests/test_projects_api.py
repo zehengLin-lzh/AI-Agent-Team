@@ -159,7 +159,7 @@ class TestProjects:
         (project,) = client.get("/projects").json()["projects"]
         assert task["project_id"] == project["id"] and task["discussion_id"] is None
         assert "prior_plan" not in task
-        loose = client.post("/tasks", json={"prompt": "What is a monad?", "mode": "thinking"}).json()
+        loose = client.post("/tasks", json={"prompt": "What is a monad?", "mode": "thinking", "plan_only": True}).json()
         assert loose["project_id"] is None
 
     def test_a_project_with_a_task_under_way_cannot_be_deleted(self, client, repo):

@@ -1,4 +1,4 @@
-"""Optional API token shared by the endpoints that change state.
+"""Optional API token shared by the endpoints that change state or run a model.
 
 Set AGENT_TEAM_API_TOKEN to require `Authorization: Bearer <token>`. When it
 is unset nothing is checked, which is the default for local development; the
@@ -25,6 +25,16 @@ def token_matches(candidate: str | None) -> bool:
     if expected is None:
         return True
     return bool(candidate) and hmac.compare_digest(candidate.encode(), expected.encode())
+
+
+def client_headers() -> dict[str, str]:
+    """The header this process sends to a backend that shares its token.
+
+    The CLI and the Gradio page start (or talk to) a backend in the same
+    environment, so the token the backend requires is the one they can read.
+    """
+    token = required_token()
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 def bearer(header: str | None) -> str | None:

@@ -15,6 +15,16 @@ request in. Keep code, file paths, commands, names from the project and the
 fixed labels of your output format exactly as they are. This changes only the
 language, not what you do or how much you write."""
 
+# For the agents that read the request first. Shorter than the rule above on
+# purpose: their prompts decide whether to ask the user anything, and only
+# the language of what they write should change.
+BRIEF_LANGUAGE_RULE = """\
+LANGUAGE
+Write your restatement of the request, and anything else the user will read,
+in the language the user wrote their request in. This holds after the user
+has answered your questions as well: their answers do not change the
+language. Keep the fixed labels of your output format in English."""
+
 CLOSING_FORMAT = """\
 CLOSING LINES
 End your review with these two lines, each on a line of its own (before the
@@ -61,7 +71,8 @@ The user will read only this new version, so it has to stand on its own: do
 not mention the review or the earlier version, and add nothing the review did
 not ask for. Keep to every limit the request set (length, number of sentences
 or items, language): anything you add around the answer, such as an
-assumption or a closing note, counts toward those limits.
+assumption or a closing note, counts toward those limits. Write it in the
+language of their request, which may not be the language of this note.
 
 The review:
 {review}"""
@@ -91,7 +102,9 @@ Fix every problem it names. Output again, in full and in the same file format
 as before, each file that has to change. Leave out files that need no change:
 they are kept as you wrote them. Add nothing the review did not ask for.
 Start with the first file: the system saves what you output, so there is
-nothing to explain about saving.
+nothing to explain about saving. Anything you write around the files is for
+the person who made the request: write it in the language of their request,
+which may not be the language of this note.
 
 The review:
 {review}"""
@@ -103,8 +116,9 @@ the review; the files it did not output again are unchanged.
 Check only whether the problems the review named are now fixed. Say briefly
 which are and which are not, then end with the closing lines. The person who
 asked has not read the first review: the Summary line says what the whole
-run produced for them, not only what was revised, in the language of their
-request.
+run produced for them, not only what was revised. Write the whole check, the
+Summary line included, in the language of their request, which may not be the
+language of this note.
 
 The review:
 {review}

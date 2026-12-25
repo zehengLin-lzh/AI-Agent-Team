@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
 import { shortCount, usedTokens } from "../state/timeline";
-import { isActive } from "../types";
 import { ModelPicker } from "./ModelPicker";
 
 const DOT = {
@@ -16,7 +15,9 @@ const DOT = {
 export function StatusBar() {
   const { t } = useTranslation();
   const connection = useStore((s) => s.connection);
-  const running = useStore((s) => s.tasks.filter((task) => isActive(task.status)).length);
+  // Tasks that wait for an answer are counted in the window title, not here.
+  const running = useStore((s) => s.tasks.filter((task) => task.status === "running").length);
+  const queued = useStore((s) => s.tasks.filter((task) => task.status === "queued").length);
   const tokens = useStore((s) => (s.selected ? usedTokens(s.timelines[s.selected]) : null));
 
   return (
@@ -32,7 +33,13 @@ export function StatusBar() {
         <span className="max-[32rem]:sr-only">{t(`bar.${connection}`)}</span>
       </span>
       <ModelPicker />
-      {running > 0 && <span className="min-w-0 truncate">{t("bar.running", { count: running })}</span>}
+      {running + queued > 0 && (
+        <span className="min-w-0 truncate">
+          {[running > 0 && t("bar.running", { count: running }), queued > 0 && t("bar.queued", { count: queued })]
+            .filter(Boolean)
+            .join(t("bar.and"))}
+        </span>
+      )}
       {tokens != null && (
         <span className="ml-auto shrink-0 font-mono" title={t("bar.tokens", { count: tokens, formatParams: { count: {} } })}>
           {/* The sentence on a window with room for it, the bare figure on a narrow one. */}

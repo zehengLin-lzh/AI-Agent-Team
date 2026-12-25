@@ -41,6 +41,7 @@ from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import ConnectionClosedError
 
 from agent_team.agents.session import SessionContext
+from agent_team.server.auth import client_headers
 from agent_team.learning.feedback import detect_feedback, extract_and_store, MAX_AUTO_PER_SESSION
 
 # ── Branding & Config ────────────────────────────────────────────────────────
@@ -273,7 +274,9 @@ async def check_backend() -> bool:
             # If provider is rate-limited, switch to Ollama
             if status != "ok" and ("429" in str(error_str) or "rate limit" in str(error_str).lower()):
                 console.print("[yellow]Provider rate-limited → auto-switching to Ollama[/]")
-                await client.post(f"{BACKEND_URL}/providers/switch", json={"provider": "ollama"})
+                await client.post(
+                    f"{BACKEND_URL}/providers/switch", json={"provider": "ollama"}, headers=client_headers(),
+                )
                 # providers/switch now auto-sets the correct default model
                 r = await client.get(f"{BACKEND_URL}/health")
                 data = r.json()
@@ -308,14 +311,18 @@ async def check_backend() -> bool:
 async def switch_provider_remote(provider_name: str) -> dict:
     """Switch LLM provider on the backend."""
     async with httpx.AsyncClient(timeout=5.0) as client:
-        r = await client.post(f"{BACKEND_URL}/providers/switch", json={"provider": provider_name})
+        r = await client.post(
+            f"{BACKEND_URL}/providers/switch", json={"provider": provider_name}, headers=client_headers(),
+        )
         return r.json()
 
 
 async def switch_model_remote(model_name: str) -> dict:
     """Switch model on the backend."""
     async with httpx.AsyncClient(timeout=5.0) as client:
-        r = await client.post(f"{BACKEND_URL}/models/switch", json={"model": model_name})
+        r = await client.post(
+            f"{BACKEND_URL}/models/switch", json={"model": model_name}, headers=client_headers(),
+        )
         return r.json()
 
 
@@ -620,6 +627,7 @@ async def stream_conversation(
     try:
         async with ws_connect(
             ws_url(),
+            additional_headers=client_headers(),
             max_size=10 * 1024 * 1024,
             ping_interval=30,    # Send ping every 30s
             ping_timeout=300,    # Allow 5 min for pong (user may be typing)

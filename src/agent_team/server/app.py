@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
@@ -20,6 +20,7 @@ from agent_team.llm import get_active_model, set_active_model
 from agent_team.llm.registry import (
     get_provider, set_provider, get_active_provider_name, list_providers,
 )
+from agent_team.server.auth import WS_UNAUTHORIZED, require_token, ws_authorized
 from agent_team.server.models import (
     AskMode, AskRequest, AskResponse,
     ChatRequest, ChatResponse,
@@ -231,6 +232,11 @@ app.add_middleware(
 )
 
 
+# Routes that run a model or change which one runs. Reading state stays open:
+# the page asks /health, /setup-status and /providers before it has a token.
+_token = [Depends(require_token)]
+
+
 def _app_version() -> str:
     try:
         from importlib.metadata import version
@@ -255,6 +261,11 @@ async def meta():
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
+    # A run here spends the model's quota like a task does, so it takes the
+    # same token. Without one set, nothing is checked.
+    if not await ws_authorized(websocket):
+        await websocket.close(code=WS_UNAUTHORIZED)
+        return
     try:
         raw = await websocket.receive_text()
         data = json.loads(raw)
@@ -285,7 +296,7 @@ async def websocket_endpoint(websocket: WebSocket):
         pass
 
 
-@app.post("/ask", response_model=AskResponse)
+@app.post("/ask", response_model=AskResponse, dependencies=_token)
 async def ask(request: AskRequest):
     import traceback as _tb
     user_plan = request.plan.strip()
@@ -409,7 +420,7 @@ _WEB_HINT_FALLBACK = (
 )
 
 
-@app.post("/chat", response_model=ChatResponse)
+@app.post("/chat", response_model=ChatResponse, dependencies=_token)
 async def chat(req: ChatRequest):
     """Non-streaming LLM call routed through the backend's active provider.
 
@@ -551,11 +562,15 @@ def _refused(status: int, message: str, **extra) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": message, "detail": message, **extra})
 
 
-@app.post("/models/switch")
+@app.post("/models/switch", dependencies=_token)
 async def switch_model(body: dict):
     model_name = str(body.get("model") or "").strip()
     if not model_name:
         return _refused(422, "model name required")
+    if get_active_provider_name() == "auto":
+        # It hands each call to a source, and that source uses its own model:
+        # a name set here would be used by nothing and shown as the model.
+        return _refused(409, "The automatic source uses each source's own model. Switch to a source to choose its model.")
     provider = get_provider()
     available = await provider.list_models()
     if available and not any(model_name in m for m in available):
@@ -592,7 +607,7 @@ async def get_providers():
     return {"providers": results, "active": get_active_provider_name()}
 
 
-@app.post("/providers/switch")
+@app.post("/providers/switch", dependencies=_token)
 async def switch_provider(body: dict):
     """Switch the active LLM provider. Auto-sets a valid default model."""
     provider_name = str(body.get("provider") or "").strip()

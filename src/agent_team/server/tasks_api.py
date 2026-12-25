@@ -78,10 +78,18 @@ async def create_task(body: CreateTaskRequest,
         prompt = validate_plan_input(body.prompt)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    folder = (body.execution_path or "").strip() or None
+    if not folder and not body.plan_only:
+        # The page asks for one of the two; a caller that skips the page got a
+        # run that writes files with nowhere chosen to put them.
+        raise HTTPException(
+            status_code=422,
+            detail="Choose a project folder (execution_path), or ask for a plan only (plan_only).",
+        )
     try:
         task = manager.create(
             prompt, mode=body.mode,
-            execution_path=(body.execution_path or "").strip() or None,
+            execution_path=folder,
             plan_only=body.plan_only,
         )
     except TaskInputError as exc:
