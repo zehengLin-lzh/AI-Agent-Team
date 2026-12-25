@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "../types";
-import { buildSections, parseBrief, readableText, resultOf, secondsBetween, stageOf, tabsOf, workedSeconds } from "./sections";
+import { buildSections, parseBrief, readableText, stepsAsList, resultOf, secondsBetween, stageOf, tabsOf, workedSeconds } from "./sections";
 import { localLabels, localNote, localRefusal, withoutCodeMarks } from "./labels";
 import { agentName, applyEvents, emptyTimeline, usedTokens } from "./timeline";
 
@@ -778,6 +778,54 @@ describe("lines an agent indented under one another", () => {
     expect(readableText("  Step 1: 写提纲 -> `docs/outline.md` (CREATE)\n    - Done:提纲能在 20 分钟内问完\n    - Verification: 让同事读一遍\n    - Handoff: 交给 Kai", "zh"))
       .toBe("- **第 1 步：** 写提纲 -> `docs/outline.md` （新建）\n    - 完成标准:提纲能在 20 分钟内问完\n    - 验证: 让同事读一遍\n    - 交接: 交给 Kai");
     expect(readableText("Done: the outline", "en")).toBe("Done: the outline");
+  });
+
+  it("puts a step's details under it when they were written as far in as the step", () => {
+    const plan = [
+      "Execution plan:",
+      "",
+      "  Step 1: Add the function -> `todo.py` (MODIFY)",
+      "  - Done: it imports",
+      "  - Example:",
+      "    ```python",
+      "    search('a')",
+      "    ```",
+      "",
+      "  Step 2: Add the tests",
+      "  - Cases:",
+      "    1. empty",
+      "    2. one",
+      "",
+      "**Order:** one after the other.",
+      "- Step 2 needs Step 1",
+    ].join("\n");
+    const shown = readableText(plan, "en");
+    expect(shown).toBe([
+      "#### Execution plan",
+      "",
+      "  - **Step 1:** Add the function -> `todo.py` (MODIFY)",
+      "    - Done: it imports",
+      "    - Example:",
+      "      ```python",
+      "      search('a')",
+      "      ```",
+      "",
+      "  - **Step 2:** Add the tests",
+      "    - Cases:",
+      "      1. empty",
+      "      2. one",
+      "",
+      "**Order:** one after the other.",
+      "- Step 2 needs Step 1",
+    ].join("\n"));
+    // Drawing it tidies it once more.
+    expect(stepsAsList(shown)).toBe(shown);
+  });
+
+  it("leaves details that already stand under their step, and what follows the steps", () => {
+    const nested = "Step 1: Write it\n  - quickly\n- a point beside the step\nStep 2: Test it";
+    expect(stepsAsList(nested)).toBe("- **Step 1:** Write it\n  - quickly\n- a point beside the step\n- **Step 2:** Test it");
+    expect(stepsAsList("  Step 1: a\n  - b\n```\nStep 9: code\n- c\n```")).toBe("  - **Step 1:** a\n    - b\n```\nStep 9: code\n- c\n```");
   });
 
   it("lets a numbered list that starts at 0 begin under a line of text", () => {

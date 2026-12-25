@@ -317,21 +317,33 @@ const ITEM = /^([ \t]*)((?:[-*+]|\d{1,3}[.)])[ \t]+)\S/;
 // A line that already means something to Markdown, or stands for a file set aside.
 const NOT_OUTLINE = /^[ \t]*(?:[#|>\u0000]|-{3,}[ \t]*$|\*{3,}[ \t]*$|={3,}[ \t]*$)/;
 const ARROW_LINE = /^([ \t]+)(?:->|→)[ \t]+(?=\S)/;
+const BARE_STEP = /^(\s*)Step (\d+(?:\.\d+)*)[:：]\s*/;
 const widthOf = (indent: string) => indent.replace(/\t/g, "    ").length;
 
 /**
  * A plan's steps come as indented "Step 2: ..." lines with their details
  * indented under them. Markdown reads that as one long paragraph, so each
- * step becomes a list item and its details the list under it. Lines inside a
- * code fence are left alone.
+ * step becomes a list item and its details the list under it. Details written
+ * as far in as the step itself are moved under it: as a list of their own they
+ * would stand beside the step. Lines inside a code fence are left alone, but
+ * move with the details around them.
  */
 export function stepsAsList(text: string): string {
+  const lines = text.split("\n");
   let fenced = false;
-  return text
-    .split("\n")
-    .map((line) => {
+  /** How far in the step being read stands, when its details have to be moved under it. */
+  let beside = -1;
+  return lines
+    .map((line, i) => {
+      const indent = widthOf(/^[ \t]*/.exec(line)![0]);
+      const bare = !fenced && BARE_STEP.test(line);
+      // The step ends at the next one, and at a line that is no point of it: "Key code patterns:".
+      if (!fenced && line.trim() && (bare || indent < beside || (indent === beside && !ITEM.test(line)))) beside = -1;
       if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-      return fenced ? line : line.replace(/^(\s*)Step (\d+(?:\.\d+)*)[:：]\s*/, "$1- **Step $2:** ");
+      if (!bare) return beside >= 0 && line.trim() ? `  ${line}` : line;
+      const first = lines.slice(i + 1).find((next) => next.trim()) ?? "";
+      if (ITEM.test(first) && widthOf(/^[ \t]*/.exec(first)![0]) === indent) beside = indent;
+      return line.replace(BARE_STEP, "$1- **Step $2:** ");
     })
     .join("\n");
 }
