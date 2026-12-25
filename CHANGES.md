@@ -285,6 +285,16 @@
 
 ### Changed
 
+- **One agent understands the request, not two** (25 December). For work
+  that is built, Lumusi and Ivor wrote nearly the same brief and the same
+  questions, then reviewed and merged each other's: five to seven calls
+  before the analysis began. Lumusi now does it alone, in one call, or two
+  when there is something to ask, and also looks at what the user wants
+  it for. On
+  the same request, up to the analysis: 27 seconds instead of 77, and
+  11,000 tokens instead of 65,000. Two agents still discuss in
+  `thinking` and `brainstorming` mode and in complex tasks.
+- **"Done 标准" is written "完成标准"** in a Chinese plan.
 - **One agent reviews, not two** (25 December). In all 11 stored runs
   where Quinn and Lena both reviewed, they came to the same verdict,
   over five calls that were most of the cost of a small task. Quinn now

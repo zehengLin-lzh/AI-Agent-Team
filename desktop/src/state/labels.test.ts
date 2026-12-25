@@ -59,3 +59,17 @@ describe("a heading with the prompt's instruction still on it", () => {
     expect(localLabels("Assumptions (one line each)", "en")).toBe("Assumptions (one line each)");
   });
 });
+
+describe("the plan's own label, half translated by the agent", () => {
+  it("is said in Chinese", () => {
+    expect(localLabels("  - Done 标准：`pytest` 退出码为 0", "zh")).toBe("  - 完成标准：`pytest` 退出码为 0");
+    expect(localLabels("- **Done 标准：** 三个测试通过", "zh-CN")).toBe("- **完成标准：** 三个测试通过");
+    expect(localLabels("- 完成标准（Done）：输出 `0`", "zh")).toBe("- 完成标准：输出 `0`");
+    expect(localLabels("- 完成标准（done）：输出 `0`", "zh")).toBe("- 完成标准：输出 `0`");
+  });
+
+  it("leaves a sentence and an English page alone", () => {
+    expect(localLabels("按 Done 标准：检查", "zh")).toBe("按 Done 标准：检查");
+    expect(localLabels("- Done 标准：x", "en")).toBe("- Done 标准：x");
+  });
+});

@@ -138,17 +138,25 @@ class TestTaskRouter:
         errors = graph.validate()
         assert errors == []
 
-    def test_medium_coding_graph_has_multi_agent_stages(self):
+    def test_medium_work_that_is_built_has_one_agent_per_stage(self):
         router = TaskRouter()
         graph = router.route(
             self._make_classification("medium"),
             mode=AgentMode.CODING,
         )
-        # MEDIUM coding: [ORCH_LUMUSI, ORCH_IVOR] → [THINK_SOREN] → [PLAN_ATLAS] → [EXEC_KAI] → [REV_QUINN, REV_LENA]
-        # Multi-agent stages have think+discuss+synthesis nodes
-        assert len(graph.nodes) > 5  # More nodes due to multi-agent stages
-        errors = graph.validate()
-        assert errors == []
+        assert [n.config.agent_id for n in graph.nodes.values()] == [
+            "ORCH_LUMUSI", "THINK_SOREN", "PLAN_ATLAS", "EXEC_KAI", "REV_QUINN",
+        ]
+        assert graph.validate() == []
+
+    @pytest.mark.parametrize("complexity,mode", [
+        ("medium", AgentMode.BRAINSTORMING), ("medium", AgentMode.THINKING), ("complex", AgentMode.CODING),
+    ])
+    def test_two_agents_still_discuss_where_opinions_matter(self, complexity, mode):
+        graph = TaskRouter().route(self._make_classification(complexity), mode=mode)
+        first = [n.config.agent_id for n in graph.nodes.values() if n.config.stage == "orchestrator"]
+        assert first == ["ORCH_LUMUSI", "ORCH_IVOR", "ORCH_LUMUSI", "ORCH_IVOR", "ORCH_LUMUSI"]
+        assert graph.validate() == []
 
     def test_plan_only_skips_executor_reviewer(self):
         router = TaskRouter()

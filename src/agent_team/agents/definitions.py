@@ -44,7 +44,8 @@ AGENT_REGISTRY: list[AgentSpec] = [
         "#9333ea",
         "You are a senior engineering manager. Frame the task technically — "
         "identify what is being built, constraints, unknowns, and how it fits "
-        "into the engineering roadmap. Push back if the request is underspecified.",
+        "into the engineering roadmap. Say what the user wants it for, and check that "
+        "the work serves that. Push back if the request is underspecified.",
         "fast",
     ),
     AgentSpec(
@@ -252,6 +253,9 @@ SIMPLE_PHASE_ORDER: dict[AgentMode, list[list[str]]] = {
 
 
 # Multi-agent phase orders for MEDIUM and COMPLEX tasks
+# Work that is built is understood by one agent: two wrote the same brief and asked the
+# same questions, then discussed and merged them, over five to seven calls. Where opinions
+# are the point (thinking, brainstorming) there are still two.
 MEDIUM_PHASE_ORDER: dict[AgentMode, list[list[str]]] = {
     AgentMode.THINKING: [
         ["ORCH_LUMUSI", "ORCH_IVOR"],
@@ -260,7 +264,7 @@ MEDIUM_PHASE_ORDER: dict[AgentMode, list[list[str]]] = {
         ["REV_QUINN"],
     ],
     AgentMode.CODING: [
-        ["ORCH_LUMUSI", "ORCH_IVOR"],
+        ["ORCH_LUMUSI"],
         ["THINK_SOREN"],
         ["PLAN_ATLAS"],
         ["EXEC_KAI"],
@@ -273,14 +277,14 @@ MEDIUM_PHASE_ORDER: dict[AgentMode, list[list[str]]] = {
         ["REV_QUINN"],
     ],
     AgentMode.ARCHITECTURE: [
-        ["ORCH_LUMUSI", "ORCH_IVOR"],
+        ["ORCH_LUMUSI"],
         ["THINK_SOREN"],
         ["PLAN_ATLAS"],
         ["EXEC_KAI"],
         ["REV_QUINN"],
     ],
     AgentMode.EXECUTION: [
-        ["ORCH_LUMUSI", "ORCH_IVOR"],
+        ["ORCH_LUMUSI"],
         ["THINK_SOREN"],
         ["PLAN_ATLAS"],
         ["EXEC_KAI"],
