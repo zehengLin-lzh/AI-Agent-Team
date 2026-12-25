@@ -14,9 +14,8 @@ if TYPE_CHECKING:
 
 from agent_team.config import (
     MAX_FIX_LOOPS, MAX_TOOL_ROUNDS, MAX_CONTEXT_TOKENS, REPO_ROOT,
-    MODEL_ROUTING, SIMPLE_MODEL_ROUTING, MEDIUM_MODEL_ROUTING,
     DISCUSSION_MAX_OUTPUT_TOKENS, MAX_SUBAGENTS_PER_AGENT,
-    SUBAGENT_MAX_INPUT_TOKENS, SUBAGENT_MAX_OUTPUT_TOKENS, FAST_MODEL,
+    SUBAGENT_MAX_INPUT_TOKENS, SUBAGENT_MAX_OUTPUT_TOKENS,
     USE_TASK_GRAPH,
 )
 from agent_team.agents.definitions import (
@@ -29,7 +28,7 @@ from agent_team.agents.definitions import (
 )
 from agent_team.agents.context import build_context_for_agent, build_pattern_context
 from agent_team.agents.complexity import TaskComplexity, classify_complexity
-from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model, set_active_model
+from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model
 from agent_team.agents.closing import (
     ANSWER_FIX_INSTRUCTION, ANSWER_INSTRUCTION, ANSWER_RECHECK_INSTRUCTION, ANSWER_REVIEW_NOTE,
     BRIEF_LANGUAGE_RULE, CLOSING_FORMAT, FIX_INSTRUCTION, LANGUAGE_RULE, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing,
@@ -183,7 +182,6 @@ class AgentTeam:
         self.mcp_tools_prompt = ""
         self.mcp_registry = None
         self.token_tracker = SessionTokenTracker()
-        self._model_overrides: dict[str, str] = {}  # Fallback overrides for unavailable models
 
     async def send_status(self, message: str, phase: str = ""):
         await self.ws.send_json({
@@ -683,105 +681,17 @@ class AgentTeam:
         )
         self.phase_outputs["VERIFIED_REFERENCES"] = header + "\n\n".join(snippets)
 
-    def _swap_model_for_agent(self, agent_name: str) -> tuple[str | None, bool]:
-        """Swap to the routed model for this agent. Returns (original_model, did_swap).
-
-        .. deprecated:: Use _get_model_for_agent() + model_override instead.
-        """
-        if self.complexity == TaskComplexity.SIMPLE:
-            routed_model = SIMPLE_MODEL_ROUTING.get(agent_name) or MODEL_ROUTING.get(agent_name)
-        elif self.complexity == TaskComplexity.MEDIUM:
-            routed_model = MEDIUM_MODEL_ROUTING.get(agent_name) or MODEL_ROUTING.get(agent_name)
-        else:
-            routed_model = MODEL_ROUTING.get(agent_name)
-        if not routed_model:
-            return None, False
-        try:
-            original = get_active_model()
-            if routed_model != original:
-                set_active_model(routed_model)
-                return original, True
-        except Exception:
-            pass
-        return None, False
-
-    def _restore_model(self, original_model: str | None, did_swap: bool):
-        """Restore the original model after agent run."""
-        if did_swap and original_model:
-            try:
-                set_active_model(original_model)
-            except Exception:
-                pass
-
     def _get_model_for_agent(self, agent_name: str) -> str | None:
-        """Resolve the routed model name for an agent without mutating global state.
+        """The model for an agent with the source in use, or None for that
+        source's own active model.
 
-        Uses the current provider's model names from PROVIDER_MODELS if available,
-        falling back to the import-time routing tables.
+        Only ever a name the source itself knows: a name from another source
+        is refused by it, whatever the key.
         """
         from agent_team.llm.registry import resolve_tier_model
 
-        # Resolve tier for this agent
         spec = AGENT_REGISTRY_MAP.get(agent_name)
-        tier = spec.model_tier if spec else "fast"
-        # Map tier to model for the current source (its own tiers, or the
-        # built-in table; "auto" gets the tier itself and maps it per source).
-        tier_map = {"fast": "fast", "reasoning": "reasoning", "coding": "reasoning"}
-        routed = resolve_tier_model(tier_map.get(tier, "fast"))
-        if routed:
-            return routed
-
-        # Fallback to import-time routing tables
-        if self.complexity == TaskComplexity.SIMPLE:
-            model = SIMPLE_MODEL_ROUTING.get(agent_name) or MODEL_ROUTING.get(agent_name)
-        elif self.complexity == TaskComplexity.MEDIUM:
-            model = MEDIUM_MODEL_ROUTING.get(agent_name) or MODEL_ROUTING.get(agent_name)
-        else:
-            model = MODEL_ROUTING.get(agent_name)
-        if model and model in self._model_overrides:
-            return self._model_overrides[model]
-        return model
-
-    async def _validate_model_routing(self):
-        """Check that all routed models are available in Ollama.
-
-        If a model is not found, register a fallback override to the base MODEL.
-        Only runs for the Ollama provider (local models).
-        """
-        try:
-            from agent_team.llm.registry import get_active_provider
-            provider = get_active_provider()
-            if provider.name != "ollama":
-                return
-
-            available = await provider.list_models()
-            if not available:
-                return
-
-            # Collect all unique models needed for the current routing
-            if self.complexity == TaskComplexity.SIMPLE:
-                routing = SIMPLE_MODEL_ROUTING
-            elif self.complexity == TaskComplexity.MEDIUM:
-                routing = MEDIUM_MODEL_ROUTING
-            else:
-                routing = MODEL_ROUTING
-
-            needed = {v for v in routing.values() if v}
-            base_model = MODEL
-
-            for model in needed:
-                if model not in available:
-                    self._model_overrides[model] = base_model
-                    await self.ws.send_json({
-                        "type": "status",
-                        "phase": "setup",
-                        "message": (
-                            f"Model '{model}' not found, "
-                            f"falling back to '{base_model}'"
-                        ),
-                    })
-        except Exception:
-            pass
+        return resolve_tier_model("fast" if not spec or spec.model_tier == "fast" else "reasoning")
 
     async def run_agent(
         self, agent_name: str,
@@ -1745,7 +1655,6 @@ class AgentTeam:
             "phase": "complexity",
             "message": f"Task complexity: {self.complexity.value.upper()} → {len(phase_order)} phases",
         })
-        await self._validate_model_routing()
 
         _LEGACY_HANDLERS = {
             "ORCHESTRATOR": self.run_orchestrator,

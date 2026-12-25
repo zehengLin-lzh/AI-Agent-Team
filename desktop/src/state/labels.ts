@@ -183,7 +183,9 @@ export function localLabels(text: string, language: string | undefined): string 
   return outsideFences(text, (prose) =>
     prose
       .replace(HEADING_LINE, (line, before: string, label: string, after: string) => {
-        const known = HEADINGS_ZH[label.trim().toLowerCase()];
+        const name = label.trim().toLowerCase();
+        // "Assumptions (one line each)": what the prompt asked for, repeated with the heading.
+        const known = HEADINGS_ZH[name] ?? HEADINGS_ZH[name.replace(/ \([a-z ,]+\)$/, "")];
         return known ? `${before}${known}${after}` : line;
       })
       .replace(VERDICT, (found: string, before: string, word: string, at: number, all: string) =>
@@ -246,6 +248,9 @@ const NOTES_ZH: [RegExp, (...found: string[]) => string][] = [
   [/^(.+) could not answer \((.*)\)\. Trying it again in ([\d.]+) s\.$/, (who, why, wait) => `${who} 没能回答（${why}）。${wait} 秒后再试一次。`],
   [/^(.+) (could not answer|stopped partway) \((.*)\)\. Switching to (.+)\.$/,
     (who, what, why, next) => `${who} ${what === "stopped partway" ? "答到一半停了" : "没能回答"}（${why}）。换用 ${next}。`],
+  [/^(.+) is not installed in Ollama\. Using (.+) instead\.$/, (missing, used) => `Ollama 里没有安装 ${missing}，改用 ${used}。`],
+  [/^(.+) is unavailable → switching to (.+)$/, (gone, next) => `模型 ${gone} 已经不能用了，换用 ${next}。`],
+  [/^Rate limited → switching to (.+)$/, (next) => `被限流，换用 ${next}。`],
   [/^Rate limited, waiting (\d+)s\.\.\. \((\d+)\/(\d+)\)$/, (wait, n, of) => `被限流，等 ${wait} 秒（第 ${n} / ${of} 次）。`],
 ];
 
@@ -261,6 +266,9 @@ const NOTES_REWORDED: [string, string][] = [
  */
 const REFUSALS_ZH: [RegExp, (...found: string[]) => string][] = [
   [/^Folder not found: (.+)$/, (path) => `找不到文件夹：${path}`],
+  [/^(.+) is a Git repository, but Git is not installed on this computer\. /,
+    (path) => `${path} 是 Git 仓库，但这台电脑上没有安装 Git。请先安装（Mac 上在「终端」里运行 xcode-select --install）。`],
+  [/^Git could not open the repository at (.+?): (.*)$/, (path, why) => `Git 打不开 ${path} 这个仓库：${why}`],
   [/^Not a folder: (.+)$/, (path) => `这不是文件夹：${path}`],
   [/^Task \S+ is already working in (.+)$/, (path) => `已经有任务在 ${path} 里写文件，等它结束再开始。`],
   [/^Task is not waiting for a reply$/, () => "这个任务现在没有在等回答。"],

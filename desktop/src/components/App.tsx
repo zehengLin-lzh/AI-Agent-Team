@@ -70,7 +70,9 @@ function SetupNotice({ onSettings }: { onSettings: () => void }) {
   const refreshSetup = useStore((s) => s.refreshSetup);
   if (!connected || !setup || setup.ready) return null;
   const message =
-    setup.active_provider === "ollama"
+    setup.active_provider === "ollama" && setup.ollama_empty
+      ? t("setup.ollamaEmpty")
+      : setup.active_provider === "ollama"
       ? setup.has_any_key
         ? t("setup.ollamaDownHaveKey")
         : t("setup.ollamaDownNoKey")
@@ -290,7 +292,7 @@ export function App() {
         open={settingsOpen}
         onClose={() => {
           setSettingsOpen(false);
-          // A key may just have been added.
+          // Something may have changed outside the app meanwhile, such as Ollama being started.
           void refreshSetup();
         }}
       />

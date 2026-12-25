@@ -41,6 +41,8 @@ function FolderNote({ status }: { status: RepoStatus | null }) {
   const { t } = useTranslation();
   if (!status) return null;
   if (!status.exists) return <p className="text-fail">{t("compose.repo.missing")}</p>;
+  if (status.git_problem === "missing") return <p className="text-fail">{t("compose.repo.noGit")}</p>;
+  if (status.git_problem) return <p className="text-fail">{t("compose.repo.gitRefused", { reason: status.git_detail })}</p>;
   if (!status.can_isolate) return <p className="text-warn">{t("compose.repo.plain")}</p>;
   return (
     <p className="text-ink-soft">
@@ -74,7 +76,7 @@ export function Composer() {
   const [error, setError] = useState("");
   const folderStatus = useFolderStatus(folder.trim());
   // A task cannot start in a folder that is not there.
-  const folderMissing = folderStatus !== null && !folderStatus.exists;
+  const folderUnusable = folderStatus !== null && (!folderStatus.exists || Boolean(folderStatus.git_problem));
   // What was refused is about what was typed then: once the request, the
   // folder or the mode changes, the message no longer applies.
   useEffect(() => setError(""), [prompt, folder, mode]);
@@ -170,7 +172,7 @@ export function Composer() {
           <Button
             type="submit"
             variant="primary"
-            disabled={busy || !ready || !prompt.trim() || folderMissing}
+            disabled={busy || !ready || !prompt.trim() || folderUnusable}
             className="ml-auto"
             title={isMac ? "⌘ Return" : "Ctrl Enter"}
           >

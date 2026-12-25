@@ -7,7 +7,6 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-import httpx
 from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -17,7 +16,7 @@ from agent_team.config import REPO_ROOT
 from agent_team.agents.questions import for_readers
 from agent_team.agents.runner import ASKING_STAGES, AgentTeam
 from agent_team.events import WebSocketEmitter, CallbackEmitter
-from agent_team.llm import get_active_model, set_active_model
+from agent_team.llm import get_active_model
 from agent_team.llm.registry import (
     get_provider, set_provider, get_active_provider_name, list_providers,
 )
@@ -506,21 +505,15 @@ async def setup_status():
     A new install has neither a running Ollama nor an API key; the UI uses this
     to say so before the first task fails.
     """
-    from agent_team.config import OLLAMA_BASE_URL
     from agent_team.llm.keys import PROVIDER_KEY_NAMES, has_key
 
     active = get_active_provider_name()
     key_provider = getattr(get_provider(), "key_provider", None)
-    ollama_running = False
-    try:
-        async with httpx.AsyncClient(timeout=1.5) as client:
-            ollama_running = (await client.get(f"{OLLAMA_BASE_URL}/api/tags")).status_code == 200
-    except httpx.HTTPError:
-        pass
+    ollama = (await get_provider("ollama").health_check())["status"] if "ollama" in list_providers() else ""
     from agent_team.llm.registry import list_local_providers
 
     if active == "ollama":
-        ready = ollama_running
+        ready = ollama == "ok"
     elif key_provider:
         ready = has_key(key_provider)
     elif active == "auto" or active in list_local_providers():
@@ -534,7 +527,9 @@ async def setup_status():
         "active_provider": active,
         # Lets the UI say "add a key" only for a source that takes one.
         "needs_key": bool(key_provider),
-        "ollama_running": ollama_running,
+        "ollama_running": ollama in ("ok", "no_model"),
+        # Running, but nothing has been downloaded into it yet.
+        "ollama_empty": ollama == "no_model",
         "has_any_key": any(has_key(p) for p in PROVIDER_KEY_NAMES),
     }
 
@@ -549,12 +544,21 @@ async def health():
 
 @app.get("/models")
 async def list_models():
+    from agent_team.llm.registry import picked_model, tier_models_for
+
     provider = get_provider()
     models = await provider.list_models()
+    name = get_active_provider_name()
+    tiers = tier_models_for(name) if name != "auto" else None
+    if tiers and hasattr(provider, "tiers_in_use"):
+        tiers = provider.tiers_in_use(tiers, models)
     return {
-        "provider": get_active_provider_name(),
-        "provider_label": getattr(provider, "label", "") or get_active_provider_name(),
+        "provider": name,
+        "provider_label": getattr(provider, "label", "") or name,
         "active_model": get_active_model(),
+        # What each kind of agent uses unless a model is picked for all of them.
+        "tiers": tiers,
+        "picked": picked_model(name) is not None,
         "models": [{"name": m} for m in models],
     }
 
@@ -566,22 +570,29 @@ def _refused(status: int, message: str, **extra) -> JSONResponse:
 
 @app.post("/models/switch", dependencies=_token)
 async def switch_model(body: dict):
+    """Use one model for every agent, or go back to each agent's own ({"default": true})."""
+    from agent_team.llm.registry import pick_model, remember_choice
+
     model_name = str(body.get("model") or "").strip()
-    if not model_name:
+    default = body.get("default") is True and not model_name
+    if not model_name and not default:
         return _refused(422, "model name required")
     if get_active_provider_name() == "auto":
         # It hands each call to a source, and that source uses its own model:
         # a name set here would be used by nothing and shown as the model.
         return _refused(409, "The automatic source uses each source's own model. Switch to a source to choose its model.")
-    provider = get_provider()
-    available = await provider.list_models()
-    if available and not any(model_name in m for m in available):
-        return _refused(404, f"Model '{model_name}' not found", available=available)
-    set_active_model(model_name)
+    if default:
+        pick_model(None)
+    else:
+        available = await get_provider().list_models()
+        if available and not any(model_name in m for m in available):
+            return _refused(404, f"Model '{model_name}' not found", available=available)
+        pick_model(model_name)
+    remember_choice()
     return {
         "status": "ok",
         "provider": get_active_provider_name(),
-        "active_model": model_name,
+        "active_model": get_active_model(),
     }
 
 
@@ -592,9 +603,11 @@ async def get_providers():
 
     local = set(list_local_providers())
     results = []
-    for name in list_providers():
+    names = list_providers()
+    # Side by side: one that is slow to answer must not hold up the rest.
+    states = await asyncio.gather(*(get_provider(name).health_check() for name in names))
+    for name, health in zip(names, states):
         p = get_provider(name)
-        health = await p.health_check()
         results.append({
             "name": name,
             # What to show instead of the name, when the source has one.
@@ -611,28 +624,19 @@ async def get_providers():
 
 @app.post("/providers/switch", dependencies=_token)
 async def switch_provider(body: dict):
-    """Switch the active LLM provider. Auto-sets a valid default model."""
+    """Switch the active LLM provider. A model picked for it before still counts."""
+    from agent_team.llm.registry import remember_choice
+
     provider_name = str(body.get("provider") or "").strip()
     if not provider_name:
         return _refused(422, "provider name required")
     try:
         set_provider(provider_name)
-        # Auto-set a valid default model for the new provider
-        from agent_team.llm.registry import tier_models_for
-        provider = get_provider()
-        models = tier_models_for(provider_name) or {}
-        if provider_name == "auto" or getattr(provider, "tier_models", None):
-            # "auto": the model is whatever the answering source uses.
-            # A source with tiers of its own keeps the model it already has.
-            pass
-        elif models:
-            provider.set_active_model(models["fast"])
-        elif hasattr(provider, 'default_model'):
-            provider.set_active_model(provider.default_model)
+        remember_choice()
         return {
             "status": "ok",
             "provider": provider_name,
-            "model": provider.get_active_model(),
+            "model": get_provider().get_active_model(),
         }
     except ValueError as e:
         return _refused(404, str(e))

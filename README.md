@@ -1,6 +1,6 @@
 # Mat Agent Team — Self-Learning Local AI Agent Team
 
-A local-first AI agent team that thinks, plans, codes, and reviews — powered by Ollama. Supports 10 LLM providers, 5 modes, and self-learning memory across sessions.
+A desktop app for the Mac in which a team of AI agents analyses, plans, writes and reviews code in your projects. Every task works on its own branch and nothing reaches your files until you accept it. It runs on your own computer with the model you choose: your key for Anthropic, OpenAI, Google and seven more, or a local model through Ollama. There is a command line too.
 
 ## Demo
 
@@ -18,23 +18,32 @@ The app in this recording is the real one. What the agents say is scripted demo 
 
 ## Quick Start
 
+### The desktop app (Apple-silicon Macs)
+
+There is no download page yet: either someone gives you the `.dmg`, or you build it from this repository (needs Node.js 20+, [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/)):
+
 ```bash
-# 1. Clone the repo
-git clone <your-repo-url> "AI Agent Team"
-cd "AI Agent Team"
-
-# 2. Run setup (one-time)
-chmod +x setup.sh && ./setup.sh
-
-# 3. Pull a model
-ollama pull qwen2.5-coder:7b
-
-# 4. Launch
-mat-agent-cli     # Interactive CLI
-mat-agent         # Full stack (backend + web UI)
+git clone https://github.com/zehengLin-lzh/AI-Agent-Team.git
+cd AI-Agent-Team
+npm --prefix desktop install
+npm --prefix desktop run bundle
 ```
 
-That's it. `mat-agent-cli` gives you the interactive terminal, `mat-agent` starts the backend + Gradio web UI.
+The disk image is in `desktop/src-tauri/target/release/bundle/dmg/`. Then:
+
+1. Drag the app to Applications and open it. It is not signed by Apple, so macOS asks once: [docs/INSTALL.md](docs/INSTALL.md) ([中文](docs/INSTALL.zh.md)) shows how to allow it.
+2. Give it a model: paste an API key in Settings (the gear at the bottom left), or install [Ollama](https://ollama.com) and run `ollama pull qwen2.5-coder:7b`.
+3. Choose a project folder, say what you want, and press Start. For a Git repository you need Git (`xcode-select --install`).
+
+### The command line
+
+```bash
+cd AI-Agent-Team
+./setup.sh                          # once
+ollama pull qwen2.5-coder:7b        # or: /key set <provider> <key> inside the CLI
+mat-agent-cli                       # interactive terminal
+mat-agent                           # backend and Gradio web page
+```
 
 ---
 
@@ -68,17 +77,17 @@ That's it. `mat-agent-cli` gives you the interactive terminal, `mat-agent` start
 
 | Dependency | Install | Required? |
 |---|---|---|
-| **uv** (Python package manager) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | Yes |
-| **Ollama** (local LLM runtime) | `brew install ollama` (macOS) or [ollama.com](https://ollama.com/download) | Yes (for local mode) |
-| **A model** | `ollama pull qwen2.5-coder:7b` | Yes (for local mode) |
-| **API key** (for cloud providers) | Use `/key set <provider> <key>` in CLI | Optional |
+| **uv** (Python package manager) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | To run from this repository; the `.dmg` carries its own |
+| **An API key** for a cloud provider | Settings in the app, or `/key set <provider> <key>` in the CLI | This, or Ollama |
+| **Ollama** and one model | [ollama.com](https://ollama.com/download), then `ollama pull qwen2.5-coder:7b` | This, or an API key |
+| **Git** | `xcode-select --install` (macOS) | For tasks in a Git repository |
 
 ---
 
 ## Installation
 
 ```bash
-cd "AI Agent Team"
+cd AI-Agent-Team
 chmod +x setup.sh && ./setup.sh
 ```
 
@@ -94,30 +103,6 @@ After setup, open a new terminal (or `source ~/.zshrc`) and you're ready.
 
 ## Usage
 
-### Interactive CLI (recommended)
-
-```bash
-mat-agent-cli
-```
-
-Features:
-- Bottom status bar showing LLM, model, and mode
-- Token usage tracking per agent
-- Slash commands (`/help`, `/model`, `/mode`, `/tokens`, etc.)
-- Auto mode detection from your input
-- Plan confirmation before execution
-- Follow-up questions after each task
-
-### Full Stack (backend + web UI)
-
-```bash
-mat-agent
-```
-
-Starts:
-- **Backend API** at `http://localhost:8000`
-- **Gradio UI** at `http://127.0.0.1:7860`
-
 ### Desktop UI (tasks, live agent output)
 
 ```bash
@@ -128,7 +113,7 @@ Opens the desktop app if you have built it; otherwise builds the browser version
 
 A task's page shows one stage at a time. The stages (analysis, plan, build, review, result) are tabs across the top; the page follows the one being worked on until you pick another, and turns to the result when the run ends. Above them, one line says what the team understood you to want, and opens to the full account. When the team needs a decision it asks once, in a window of its own, as choices: pick one, pick several, write your own, or leave it to the agents. You can put the window aside and come back to it. The result page says in a sentence what was done, whether the review passed, what each file gained and lost, how long the run took and what it used, with the merge, keep and discard choices underneath. A task that only plans has the plan itself, in full, as its result.
 
-When the project folder is a git repository, each task works on its own branch in its own worktree, so your files are untouched until you say so. The Changes panel on the right shows what the task changed; from there you accept (merge into the branch you were on), keep the branch for later, or discard. Changes you have not committed are not seen by the task. A folder that is not a git repository is written to directly and has no review step. ⌘K jumps to a task by name.
+When the project folder is a git repository, each task works on its own branch in its own worktree, so your files are untouched until you say so. The Changes panel on the right shows what the task changed; from there you accept (merge into the branch you were on), keep the branch for later, or discard. Changes you have not committed are not seen by the task. A folder that is not a git repository is written to directly and has no review step. A repository on a computer where git cannot run is not treated as such a folder: the app says what is missing and does not start a task there. ⌘K jumps to a task by name.
 
 The window is laid out like an editor. The bar along the top is the git status of what you are looking at: the project, the branch the task started from and the task's own branch, how many files the task has changed with lines added and removed (click it to open Changes), and your own checkout, either clean or with its count of uncommitted files. The strip of icons at the far left shows and hides the task list and the Changes panel. In the task list, clicking a project's name folds its tasks away and clicking it again brings them back; a folded project still shows a dot when a task inside is waiting for you, has changes to review, or is running. The task list, the conversation and Changes can each be dragged wider or narrower. Text is small by default; Settings has three text sizes.
 
@@ -158,6 +143,30 @@ A bundled app opened from `bin/mat-agent-desktop` still runs this checkout with 
 **Notifications.** The desktop app posts a system notification when an agent is waiting for your answer, when a task ends with changes to review, and when a task fails, unless you are looking at that task. The Dock icon shows how many tasks are waiting on you. Switches and a test button are in Settings.
 
 The backend only accepts browser requests from `localhost`. Phone access is planned.
+
+### Interactive CLI
+
+```bash
+mat-agent-cli
+```
+
+Features:
+- Bottom status bar showing LLM, model, and mode
+- Token usage tracking per agent
+- Slash commands (`/help`, `/model`, `/mode`, `/tokens`, etc.)
+- Auto mode detection from your input
+- Plan confirmation before execution
+- Follow-up questions after each task
+
+### Full Stack (backend + web UI)
+
+```bash
+mat-agent
+```
+
+Starts:
+- **Backend API** at `http://localhost:8000`
+- **Gradio UI** at `http://127.0.0.1:7860`
 
 ### CLI Commands
 
@@ -265,22 +274,25 @@ For detailed changelogs per version, see [CHANGES.md](CHANGES.md).
 
 ## LLM Providers
 
-The system supports **10 LLM providers** (2 local + 8 frontier), all switchable at runtime via `/llm` and `/key` commands.
+The system supports **10 LLM providers** (2 local + 8 frontier), all switchable at runtime in the app's status bar or with `/llm` and `/key`.
 
 ### Supported Providers
 
-| Provider | Default Model | API Key Required |
-|---|---|---|
-| **Ollama** (default) | `qwen2.5-coder:7b` | No (local) |
-| **HuggingFace** | `mistralai/Mistral-7B-Instruct-v0.3` | `HF_TOKEN` |
-| **OpenAI** | `gpt-4o` | `OPENAI_API_KEY` |
-| **Anthropic** | `claude-sonnet-4-20250514` | `ANTHROPIC_API_KEY` |
-| **Google** | `gemini-2.5-flash` | `GOOGLE_API_KEY` |
-| **Mistral** | `mistral-large-latest` | `MISTRAL_API_KEY` |
-| **Groq** | `llama-3.3-70b-versatile` | `GROQ_API_KEY` |
-| **DeepSeek** | `deepseek-chat` | `DEEPSEEK_API_KEY` |
-| **Cohere** | `command-r-plus` | `COHERE_API_KEY` |
-| **Together** | `meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo` | `TOGETHER_API_KEY` |
+| Provider | Light agents | Analysis, planning, code, review | Key |
+|---|---|---|---|
+| **Anthropic** | `claude-haiku-5-5` | `claude-sonnet-5-6` | `ANTHROPIC_API_KEY` |
+| **OpenAI** | `gpt-6-luna` | `gpt-6.2-sol` | `OPENAI_API_KEY` |
+| **Google** | `gemini-3.5-flash-lite` | `gemini-3.8-flash` | `GOOGLE_API_KEY` |
+| **DeepSeek** | `deepseek-flash` | `deepseek-flash` | `DEEPSEEK_API_KEY` |
+| **Mistral** | `mistral-small-latest` | `mistral-large-latest` | `MISTRAL_API_KEY` |
+| **Groq** | `openai/gpt-oss-20b` | `openai/gpt-oss-120b` | `GROQ_API_KEY` |
+| **Together** | `deepseek-ai/DeepSeek-V4.1-Flash` | the same | `TOGETHER_API_KEY` |
+| **Cohere** | `command-a-plus-05-2026` | the same | `COHERE_API_KEY` |
+| **Hugging Face** | `deepseek-ai/DeepSeek-V4.1-Flash` | the same | `HF_TOKEN` |
+| **OpenRouter** | free models, read live | free models, read live | `OPENROUTER_API_KEY` |
+| **Ollama** (local) | `qwen2.5-coder:7b` | `qwen3:14b` if installed, otherwise the model you have | none |
+
+These are the defaults: `tier_models` in `src/agent_team/llm/providers.py`, and `PROVIDER_MODELS` in `src/agent_team/config.py` for Ollama. Providers retire models: when one of these is gone, the app looks at the provider's own list, moves on to another one named in the code, and says so on the task's page. A model you picked yourself is never replaced.
 
 ### API Key Management
 
@@ -306,8 +318,10 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 /llm anthropic          # Switch to Anthropic
 /llm openai             # Switch to OpenAI
 /llm ollama             # Switch back to local Ollama
-/model gpt-4o-mini      # Switch model within active provider
+/model claude-opus-5-6  # Use one model for every agent
 ```
+
+In the app, both are in the status bar. **Matched to each agent** uses the two models of the table above; picking a model uses it for every agent, until you go back. The provider and the model you chose are remembered the next time the app starts. With nothing chosen, the app starts on the first provider that has a key, in the order OpenRouter, Anthropic, OpenAI, Google, DeepSeek, Mistral, Groq, Together, Cohere, Hugging Face, and on Ollama when there is none.
 
 ### Which model to use
 
@@ -322,10 +336,10 @@ more than anything else you configure.
 | Ollama (local) | Free, offline | Depends on your machine. On 16 GB of memory, one model of about 9B parameters fits (for example `ollama pull qwen3.5:9b`, a 6.6 GB download); expect it to be slower and weaker than the cloud models. |
 
 To run a local model: install [Ollama](https://ollama.com), pull one
-model, start Ollama, then pick `ollama` as the provider. On a machine
-with little memory use the same model for both tiers (set
-`PROVIDER_MODELS["ollama"]` in `config.py`), so Ollama does not have to
-swap two models in and out.
+model, start Ollama, then pick `ollama` as the provider. One model is
+enough: an agent whose usual model is not installed uses one that is, and
+the task's page says so. On a machine with little memory that is also the
+better choice, since Ollama does not have to swap two models in and out.
 
 ### Auto: use what is available, in order
 
@@ -334,7 +348,7 @@ hands the work to the first source that can answer and moves on when
 that one fails: rate limited, out of quota, not running, or cut off
 partway. Each switch leaves one line in the task's timeline.
 
-- Default order: your own sources (below), then OpenRouter, then Ollama.
+- Default order: your own sources (below), then every provider that has a key, then Ollama.
 - Sources that cannot be used right now (no key, Ollama not running) are skipped.
 - A source that failed before producing any text is tried last for the next 10 minutes.
 - To change the order, add `"auto_order": ["openrouter", "groq", "ollama"]` to `agent_team.config.json`.
@@ -375,7 +389,7 @@ app. When it holds at least one source, the backend starts on `auto`
 with your sources first. A file that fails to load is logged and
 skipped. `AGENT_TEAM_LOCAL_PROVIDERS=off` turns the folder off.
 
-### Ollama (default — local, offline)
+### Ollama (local, offline)
 
 ```bash
 ollama pull qwen2.5-coder:7b
@@ -579,12 +593,12 @@ Local LLMs (Ollama/HuggingFace) can only use local stdio MCP servers. For remote
 **Switch provider/model at runtime:**
 ```
 /llm anthropic
-/model claude-opus-4-20250514
+/model claude-opus-5-6
 ```
 
-**Change default model** — edit `MODEL` in `src/agent_team/config.py`:
+**Change the default models**: edit `PROVIDER_MODELS` in `src/agent_team/config.py`:
 ```python
-MODEL = "qwen2.5-coder:14b"
+"ollama": {"fast": "qwen2.5-coder:7b", "reasoning": "qwen2.5-coder:14b"},
 ```
 
 **Store plans elsewhere:**
@@ -605,26 +619,15 @@ export AGENT_TEAM_PLAN_DIR="~/Documents/agent-plans"
 | `deepseek-r1:14b` | 10 GB | ★★★ | ★★★★★ |
 | `qwen2.5-coder:7b` | 5 GB | ★★★ | ★★★ |
 
-### Frontier (cloud)
+### Cloud
 
-| Provider | Top Models |
-|---|---|
-| OpenAI | `gpt-4o`, `gpt-4.1`, `o3-mini` |
-| Anthropic | `claude-sonnet-4-20250514`, `claude-opus-4-20250514` |
-| Google | `gemini-2.5-pro`, `gemini-2.5-flash` |
-| Mistral | `mistral-large-latest`, `codestral-latest` |
-| Groq | `llama-3.3-70b-versatile` (fast inference) |
-| DeepSeek | `deepseek-chat`, `deepseek-reasoner` |
-| Together | `meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo` |
+The defaults are in [Supported Providers](#supported-providers). For harder work pick a stronger model for every agent, for example `claude-opus-5-6` or `gpt-6.3-astra`; it costs more per task.
 
 ---
 
 ## Sharing / Distribution
 
-**Git:**
-```bash
-git init && git add -A && git commit -m "Initial commit"
-```
+**The app:** `npm --prefix desktop run bundle` makes a `.dmg` for other Macs; see [Desktop UI](#desktop-ui-tasks-live-agent-output) and [docs/INSTALL.md](docs/INSTALL.md).
 
 **Zip:**
 ```bash
@@ -649,7 +652,9 @@ cd "AI Agent Team"
 |---|---|
 | `mat-agent: command not found` | Run `./setup.sh` or `source ~/.zshrc` |
 | Backend won't start | Check Ollama: `ollama serve` |
-| Model not found | Run `ollama pull qwen2.5-coder:7b` |
+| Ollama has no model | Run `ollama pull qwen2.5-coder:7b` |
+| "did not accept the API key" | Enter the key again in Settings, or `/key set <provider> <key>` |
+| "Git is not installed" | `xcode-select --install` |
 | Agents give short output | Switch to a larger model (`/model qwen2.5-coder:14b`) |
 | Timeout errors | Increase timeout in `src/agent_team/config.py` |
 

@@ -19,7 +19,7 @@ const PROVIDERS: ProviderInfo[] = [
 describe("model picker", () => {
   let host: HTMLDivElement;
   let root: Root;
-  const api = { providers: vi.fn(), switchProvider: vi.fn(), switchModel: vi.fn() };
+  const api = { providers: vi.fn(), switchProvider: vi.fn(), switchModel: vi.fn(), unpickModel: vi.fn() };
   const refreshModel = vi.fn();
   const refreshSetup = vi.fn();
 
@@ -53,7 +53,7 @@ describe("model picker", () => {
     await show({ provider: "auto", provider_label: "Auto", active_model: "auto", models: [] });
 
     expect(selects()).toHaveLength(1);
-    expect(optionTexts(selects()[0])).toEqual(["自动"]);
+    expect(selects()[0].selectedOptions[0].textContent).toBe("自动");
     expect(selects()[0].title).toContain("一个答不了就换下一个");
   });
 
@@ -66,6 +66,7 @@ describe("model picker", () => {
   });
 
   it("uses the label before the list has loaded, and offers that source's models", async () => {
+    api.providers.mockReturnValue(new Promise(() => undefined));
     await show({
       provider: "mine", provider_label: "My Source", active_model: "small",
       models: [{ name: "small" }, { name: "large" }],
@@ -76,6 +77,7 @@ describe("model picker", () => {
   });
 
   it("falls back to the name with a backend that sends no label", async () => {
+    api.providers.mockReturnValue(new Promise(() => undefined));
     await show({ provider: "ollama", active_model: "qwen", models: [{ name: "qwen" }] });
     expect(optionTexts(selects()[0])).toEqual(["ollama"]);
   });
@@ -102,6 +104,42 @@ describe("model picker", () => {
     });
 
     expect(refreshSetup).toHaveBeenCalledTimes(1);
+  });
+
+  const choose = (select: HTMLSelectElement, value: string) =>
+    act(async () => {
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+  it("says each agent has its own model until one is picked for all, and can go back", async () => {
+    api.switchModel.mockReset().mockResolvedValue({});
+    api.unpickModel.mockReset().mockResolvedValue({});
+    const model = {
+      provider: "openai", active_model: "big", tiers: { fast: "x/small", reasoning: "big" },
+      models: [{ name: "big" }, { name: "huge" }],
+    };
+    await show({ ...model, picked: false });
+    expect(selects()[1].value).toBe("");
+    expect(optionTexts(selects()[1])).toEqual(["自动搭配（small / big）", "big", "huge"]);
+    await choose(selects()[1], "huge");
+    expect(api.switchModel).toHaveBeenCalledWith("huge");
+
+    await show({ ...model, active_model: "huge", picked: true });
+    expect(selects()[1].value).toBe("huge");
+    await choose(selects()[1], "");
+    expect(api.unpickModel).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again which sources are ready after a key was added", async () => {
+    api.providers.mockResolvedValue([{ name: "openai", active: true, model: "gpt", status: "no_key" }]);
+    useStore.setState({ setup: null });
+    await show({ provider: "openai", active_model: "gpt", models: [] });
+    expect(optionTexts(selects()[0])).toEqual(["openai（未就绪）"]);
+
+    api.providers.mockResolvedValue([{ name: "openai", active: true, model: "gpt", status: "ok" }]);
+    await act(async () => useStore.setState({ setup: { ready: true } as never }));
+    expect(optionTexts(selects()[0])).toEqual(["openai"]);
   });
 
   it("says which sources cannot answer before one is picked", async () => {

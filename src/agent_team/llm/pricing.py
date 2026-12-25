@@ -24,11 +24,19 @@ class ModelPrice:
 # Provider → [(model glob, price)]. Iteration order matters — first match wins.
 PRICING: dict[str, list[tuple[str, ModelPrice]]] = {
     "anthropic": [
+        ("claude-opus-5-5*",   ModelPrice( 4.00, 20.00, 0.20,  5.00)),
+        ("claude-opus-5-6*",   ModelPrice( 4.00, 20.00, 0.20,  5.00)),
+        ("claude-sonnet-5*",   ModelPrice( 2.00, 10.00, 0.10,  2.50)),
+        ("claude-haiku-5*",    ModelPrice( 0.10,  0.50, 0.01,  0.125)),
         ("claude-opus-4*",     ModelPrice(15.00, 75.00, 1.50, 18.75)),
         ("claude-sonnet-4*",   ModelPrice( 3.00, 15.00, 0.30,  3.75)),
         ("claude-haiku-4*",    ModelPrice( 0.80,  4.00, 0.08,  1.00)),
     ],
     "openai": [
+        ("gpt-6.3-astra*",     ModelPrice( 8.00, 40.00)),
+        ("gpt-6.2-sol*",       ModelPrice( 2.00, 10.00)),
+        ("gpt-6.1-terra*",     ModelPrice( 1.00,  5.00)),
+        ("gpt-6-luna*",        ModelPrice( 0.10,  0.50)),
         ("gpt-4o-mini*",       ModelPrice( 0.15,  0.60)),
         ("gpt-4o*",            ModelPrice( 2.50, 10.00)),
         ("gpt-4.1-nano*",      ModelPrice( 0.10,  0.40)),

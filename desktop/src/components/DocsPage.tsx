@@ -7,7 +7,7 @@ import { analysisRunning } from "../types";
 import { Mermaid } from "./Mermaid";
 import { COLUMN, FilterChip, PageHead, Problem, relativeTime, useLoaded } from "./pageParts";
 import { Prose } from "./Timeline";
-import { Button, chipClass } from "./ui";
+import { Button, chipClass, FailureReason } from "./ui";
 
 const GROUPS: readonly DocGroup[] = ["onboarding", "architecture", "context"];
 
@@ -232,7 +232,7 @@ export function DocsPage({ project }: { project: Project }) {
         {broke && (
           <div role="alert" className="rounded-lg border border-fail/40 bg-fail-wash p-4">
             <h2 className="font-semibold text-fail">{t(`docs.${analysis.status}`)}</h2>
-            {analysis.error && <p className="mt-1 break-words text-small text-fail">{analysis.error}</p>}
+            {analysis.error && <div className="mt-1 break-words text-small text-fail"><FailureReason text={analysis.error} /></div>}
             <p className="mt-1 text-small text-ink-soft">{t("docs.brokeHint")}</p>
             <Button className="mt-3" disabled={starting} onClick={() => void start()}>{t("docs.retry")}</Button>
           </div>

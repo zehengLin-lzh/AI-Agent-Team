@@ -152,6 +152,22 @@ describe("the new task form", () => {
     expect(host.textContent).toContain("Not a git repository");
   });
 
+  it("will not start in a repository that git cannot open, and says what to install", async () => {
+    repoStatus.mockResolvedValue({ ...plain, git_problem: "missing" });
+    await show();
+    expect(host.textContent).toContain("xcode-select --install");
+    expect(host.textContent).not.toContain("written straight");
+    expect(start().disabled).toBe(true);
+
+    repoStatus.mockResolvedValue({ ...plain, git_problem: "refused", git_detail: "fatal: dubious ownership" });
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await settle();
+    expect(host.textContent).toContain("fatal: dubious ownership");
+    expect(start().disabled).toBe(true);
+  });
+
   it("takes back what it refused once the form changes", async () => {
     // No folder and not plan-only: refused, with a message that used to stay
     // on the page after a folder had been chosen.

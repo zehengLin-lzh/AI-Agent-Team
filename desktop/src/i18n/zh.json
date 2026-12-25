@@ -60,7 +60,9 @@
       "isolated": "Git 仓库，当前分支 {{branch}}。任务在自己的分支上工作，完成后由你审改动。",
       "isolatedDetached": "Git 仓库。任务在自己的分支上工作，完成后由你审改动。",
       "dirty": "有 {{count}} 个文件未提交，不会带入任务。",
-      "dirty_other": "有 {{count}} 个文件未提交，不会带入任务。"
+      "dirty_other": "有 {{count}} 个文件未提交，不会带入任务。",
+      "noGit": "这是 Git 仓库，但这台电脑上没有安装 Git，所以不能开始任务。请打开「终端」运行 xcode-select --install，装好后再试。",
+      "gitRefused": "Git 打不开这个仓库，所以不能开始任务：{{reason}}"
     }
   },
   "task": {
@@ -98,7 +100,10 @@
     "model": "模型",
     "loading": "加载中…",
     "switchFailed": "切换失败：{{reason}}",
-    "notReady": "{{name}}（未就绪）"
+    "notReady": "{{name}}（未就绪）",
+    "byAgent": "自动搭配（{{mix}}）",
+    "byAgentHint": "轻量的 agent 用 {{fast}}，思考和写代码的用 {{reasoning}}。选一个模型，就让所有 agent 都用它。",
+    "pickedHint": "选定的模型是 {{model}}。选「自动搭配」改回按 agent 分配。"
   },
   "conn": {
     "connecting": "正在连接后端…",
@@ -233,11 +238,12 @@
     }
   },
   "setup": {
-    "ollamaDownNoKey": "还不能运行任务：没有找到正在运行的 Ollama，也没有 API key。在设置里添加一个 API key，然后在底部状态栏选择对应的服务商；或者安装并启动 Ollama。",
+    "ollamaDownNoKey": "还不能运行任务：没有找到正在运行的 Ollama，也没有 API key。在设置里添加一个 API key 就能用；或者安装并启动 Ollama。",
     "ollamaDownHaveKey": "当前选的是 Ollama，但它没有在运行。启动 Ollama，或在底部状态栏换成你有 key 的服务商。",
     "keyMissing": "当前选的服务商 {{provider}} 还没有 API key。在设置里添加，或在底部状态栏换一个服务商。",
     "sourceDown": "当前选的来源「{{provider}}」现在用不了，任务会失败。在底部状态栏换一个来源，或点「重新检查」。",
-    "recheck": "重新检查"
+    "recheck": "重新检查",
+    "ollamaEmpty": "Ollama 在运行，但里面还没有模型。打开「终端」运行 ollama pull qwen2.5-coder:7b，下载完点「重新检查」；或在设置里添加一个 API key。"
   },
   "notify": {
     "questionTitle": "{{title}}：{{agent}} 在等你回答",
@@ -260,7 +266,9 @@
     "detached": "未在分支上",
     "dirtyHint": "你自己还没提交的文件。任务看不到它们；合并时如果会覆盖它们，会被拦下。",
     "cleanHint": "你的仓库里没有未提交的文件。",
-    "noChanges": "还没有改动"
+    "noChanges": "还没有改动",
+    "noGit": "没有安装 Git",
+    "refused": "Git 打不开"
   },
   "rail": {
     "label": "面板",
@@ -638,5 +646,22 @@
     "agreedDone": "讨论里的约定都处理完了，接受的在 Rules 里。",
     "fromChat": "来自聊天：{{title}}",
     "fromDeleted": "来自一个已经删除的讨论"
+  },
+  "failure": {
+    "detail": "服务商返回的原文",
+    "someProvider": "模型服务商",
+    "noKey": "{{provider}} 还没有 API key。在设置里添加，或在底部状态栏换一个来源。",
+    "noSource": "没有可用的模型来源。在设置里添加一个 API key，或启动 Ollama。",
+    "ollamaEmpty": "Ollama 里还没有模型。打开「终端」运行 ollama pull qwen2.5-coder:7b，下载完再试。",
+    "ollamaDown": "Ollama 没有在运行。打开 Ollama 应用后再试，或在底部状态栏换一个来源。",
+    "declined": "模型拒绝了这个请求。换个说法，或换一个模型再试。",
+    "empty": "{{provider}} 没有返回任何文字，可能是思考用完了字数。再试一次，或换一个模型。",
+    "noCredit": "{{provider}} 账户的额度用完了。到它的网站充值，或在底部状态栏换一个来源。",
+    "badKey": "{{provider}} 不接受这个 API key。请在设置里检查，或重新填一个。",
+    "tooLong": "内容太长，超过了这个模型一次能读的量。换一个模型，或把任务拆小。",
+    "busy": "{{provider}} 现在太忙，或请求太频繁被限流了。过一会儿再试，或换一个来源。",
+    "model": "{{provider}} 没有这个模型，或你的账户用不了它。在底部状态栏换一个模型。",
+    "offline": "连不上{{provider}}。检查网络后再试。",
+    "noResult": "「{{stage}}」这一步没有得到任何内容，所以没有结果。"
   }
 }

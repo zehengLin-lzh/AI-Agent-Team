@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from agent_team.server.tasks_api import API_TOKEN_ENV, repo_router, router
 from agent_team.tasks import (
-    Review, ReviewRefused, TaskConflictError, TaskManager, TaskStatus, TaskStore,
+    Review, ReviewRefused, TaskConflictError, TaskInputError, TaskManager, TaskStatus, TaskStore,
 )
 from agent_team.tasks import worktree as wt
 
@@ -111,6 +111,32 @@ class TestInspect:
         git(empty, "init", "-q")
         info = wt.inspect(empty)
         assert info.is_repo and not info.can_isolate
+
+    def test_a_repository_git_cannot_open_is_not_an_ordinary_folder(self, repo, tmp_path, monkeypatch):
+        """Treated as one, a task would write straight into it with nothing to review."""
+        plain = tmp_path / "plain"
+        plain.mkdir()
+        monkeypatch.setattr(wt, "git_runs", lambda: False)
+        info = wt.inspect(repo / "docs")
+        assert info.git_problem == "missing" and not info.is_repo and not info.can_isolate
+        assert Path(info.root) == repo.resolve()
+        assert wt.inspect(plain).git_problem is None
+
+        monkeypatch.setattr(wt, "git_runs", lambda: True)
+        real = wt._git
+        monkeypatch.setattr(wt, "_git", lambda cwd, *args, **k: subprocess.CompletedProcess(
+            args, 128, "", "fatal: detected dubious ownership in repository") if "rev-parse" in args else real(cwd, *args, **k))
+        info = wt.inspect(repo)
+        assert info.git_problem == "refused" and "dubious ownership" in info.git_detail
+
+    def test_git_that_only_offers_to_be_installed_does_not_count(self, tmp_path, monkeypatch):
+        fake = tmp_path / "bin" / "git"
+        fake.parent.mkdir()
+        fake.write_text("#!/bin/sh\necho 'xcode-select: note: No developer tools were found' >&2\nexit 1\n")
+        fake.chmod(0o755)
+        monkeypatch.setattr(wt, "_git_checked", (float("-inf"), False))
+        monkeypatch.setenv("PATH", str(fake.parent))
+        assert wt.git_runs() is False
 
     def test_branch_name(self):
         assert wt.branch_name("abcdef123", "Add login rate-limit!") == "task/add-login-rate-limit-abcdef"
@@ -239,6 +265,18 @@ class TestIsolation:
         task = manager.create("Read", execution_path=str(repo))
         await _finish(manager, task.id)
         assert "hello" in seen["app"] and "draft" in (repo / "app.py").read_text()
+
+    @pytest.mark.asyncio
+    async def test_nothing_is_written_into_a_repository_when_git_cannot_run(self, repo, store, trees, monkeypatch):
+        monkeypatch.setattr(wt, "git_runs", lambda: False)
+        manager = TaskManager(store, writing(EDIT), worktrees_dir=trees)
+        before = (repo / "app.py").read_text()
+        with pytest.raises(TaskInputError, match="Git is not installed"):
+            manager.create("change it", execution_path=str(repo))
+        assert store.list_tasks() == [] and (repo / "app.py").read_text() == before
+        # Reading is fine: a plan writes nothing.
+        assert manager.create("plan it", execution_path=str(repo), plan_only=True).id
+        await manager.shutdown()
 
     @pytest.mark.asyncio
     async def test_two_tasks_on_one_repository_do_not_collide(self, repo, store, trees):

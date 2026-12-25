@@ -125,6 +125,8 @@ export class ApiClient {
 
   models = () => this.request<ModelInfo>("GET", "/models");
   switchModel = (model: string) => this.request<unknown>("POST", "/models/switch", { model });
+  /** Back to each agent using the model that suits its work. */
+  unpickModel = () => this.request<unknown>("POST", "/models/switch", { default: true });
   providers = async () =>
     (await this.request<{ providers: ProviderInfo[] }>("GET", "/providers")).providers;
   switchProvider = (provider: string) =>

@@ -78,12 +78,17 @@ function GitBar({ review }: { review?: ReviewToggle }) {
           <span className={mono}>{standing}</span>
         </span>
       )}
-      {repo && repo.exists && !repo.is_repo && !taskBranch && (
+      {repo?.git_problem && (
+        <span className={`${chipClass} text-fail! max-sm:hidden`} title={repo.git_problem === "missing" ? t("compose.repo.noGit") : repo.git_detail}>
+          {t(repo.git_problem === "missing" ? "git.noGit" : "git.refused")}
+        </span>
+      )}
+      {repo && repo.exists && !repo.is_repo && !repo.git_problem && !taskBranch && (
         <span className={`${chipClass} max-sm:hidden`} title={t("task.notIsolatedHint")}>
           {t("git.notRepo")}
         </span>
       )}
-      {repo && !repo.exists && <span className={`${chipClass} text-fail`}>{t("compose.repo.missing")}</span>}
+      {repo && !repo.exists && <span className={`${chipClass} text-fail!`}>{t("compose.repo.missing")}</span>}
 
       {review && stats && (
         <button

@@ -58,7 +58,26 @@ async def set_key(provider: str, body: SetKeyRequest):
             detail="That does not look like an API key (8-512 characters, no spaces or quotes).",
         )
     keys.save_key(provider, value)
+    await _use_if_nothing_else_works(provider)
     return _status()
+
+
+async def _use_if_nothing_else_works(provider: str) -> None:
+    """Switch to the provider whose key was just added, when the source in use
+    cannot answer. The first key someone adds is the one they mean to use."""
+    from agent_team.llm import registry
+
+    if registry.get_active_provider_name() == provider or provider not in registry.list_providers():
+        return
+    source = registry.get_provider()
+    key_provider = getattr(source, "key_provider", None)
+    if key_provider:
+        works = keys.has_key(key_provider)
+    else:
+        works = (await source.health_check()).get("status") == "ok"
+    if not works:
+        registry.set_provider(provider)
+        registry.remember_choice()
 
 
 @router.delete("/{provider}")

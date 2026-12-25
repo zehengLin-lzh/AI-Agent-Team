@@ -14,7 +14,7 @@ The classifier is a two-stage hybrid:
 
 1. **Fast path** — regex/keyword ladder. Covers the large majority of obvious
    inputs in ~1 ms.
-2. **Slow path** — one ``FAST_MODEL`` LLM call with a few-shot prompt and a
+2. **Slow path** — one LLM call with a few-shot prompt and a
    small slice of prior history. Only fires when the fast path's confidence
    is below ``FAST_PATH_THRESHOLD``.
 
