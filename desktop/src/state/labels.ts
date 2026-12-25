@@ -210,8 +210,12 @@ export function localLabels(text: string, language: string | undefined): string 
   );
 }
 
+// "Done 标准：…", "完成标准（Done）：…": the plan's own label, half translated by the agent.
+const DONE_MIXED = /^([ \t]*(?:[-*][ \t]+)?(?:\*\*)?)(?:Done[ \t]*(?:的)?标准|(?:完成)?标准[ \t]*[（(][Dd]one[)）])(?=(?:\*\*)?[ \t]*[:：])/;
+
 /** "Context used: none" → "用到的上下文: 无". The value itself is the agent's and stays. */
 function lineLabel(line: string): string {
+  line = line.replace(DONE_MIXED, "$1完成标准");
   const found = LINE_LABEL.exec(line);
   if (!found) return line;
   const [all, before, label, after] = found;

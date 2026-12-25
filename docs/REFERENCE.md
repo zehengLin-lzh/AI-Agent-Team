@@ -123,12 +123,12 @@ Legacy single-agent pipeline for quick, focused tasks.
 | 03 Execute | EXECUTOR | Write code, generate output |
 | 04 Verify | REVIEWER | Quality review, fix loops (up to 3) |
 
-### Medium Tasks (7 LLM calls)
-Dual orchestrator, one reviewer, with named agents.
+### Medium Tasks (5 or 6 LLM calls)
+One named agent per stage.
 
 | Phase | Agents | Role |
 |---|---|---|
-| 01 Intake | Lumusi → Ivor | Engineering manager + product manager discuss the task |
+| 01 Intake | Lumusi | Engineering manager — what is wanted, what for, and what is unclear. In `thinking` and `brainstorming` mode Ivor (product manager) joins the discussion |
 | 02 Think | Soren | Systems architect — deep analysis |
 | 03 Plan | Atlas | Project lead — execution plan |
 | 04 Execute | Kai | Senior implementer — write code |
