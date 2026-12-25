@@ -59,7 +59,17 @@ _LEGACY = re.compile(r"WAITING_FOR_USER:\s*(.+?)(?:\n\n|\Z)", re.DOTALL)
 _QUESTION = re.compile(r"^(?:\*\*)?Q\s*\d*\s*[:：.)]\s*(.+?)(?:\*\*)?$", re.IGNORECASE)
 _TYPE = re.compile(r"^TYPE\s*[:：]\s*(\w+)", re.IGNORECASE)
 _OPTION = re.compile(r"^(?:[-*•]|\(?[a-zA-Z0-9]{1,2}[.)])\s+(.+)$")
-_OTHER = re.compile(r"^(other|others|其他|其它)\b", re.IGNORECASE)
+# An "other" choice the agent added although it was told not to: every client
+# already offers a way to type an answer. Only the bare placeholder is one:
+# "Other", "Other (please specify)", "其他", "其他方式（请直接输入）". An
+# option that merely starts that way ("Other files too", "其他文件也一起改")
+# is a real answer. (No \b here: it never matches between two Chinese
+# characters, which is how "其他方式（…）" used to get through.)
+_OTHER = re.compile(
+    r"^(?:others?(?:\s+option)?|something\s+else|其[他它](?:方式|方案|选项|做法|想法|情况)?)"
+    r"\s*(?:[（(][^（()）]*[)）]|[:：,，\-—–]\s*.*)?[\s。.]*$",
+    re.IGNORECASE,
+)
 
 
 def parse_questions(output: str) -> list[dict]:

@@ -35,6 +35,23 @@ class TestParsing:
             {"id": "q2", "text": "Which markets?", "multi": True, "options": ["China", "Overseas"]},
         ]
 
+    @pytest.mark.parametrize("option", [
+        "Other", "others", "Other (please specify)", "Other: please describe", "Other option",
+        "Something else", "其他", "其它", "其他（请说明）", "其他方式（请直接输入）", "其他方案(自己写)",
+        "其他，请说明", "其他。",
+    ])
+    def test_drops_an_other_choice_the_agent_added_anyway(self, option):
+        """Every client already offers a way to type an answer; a second one is noise."""
+        text = f"---QUESTIONS---\nQ: Which one?\nTYPE: single\n- First\n- Second\n- {option}\n---END_QUESTIONS---"
+        assert parse_questions(text)[0]["options"] == ["First", "Second"]
+
+    @pytest.mark.parametrize("option", [
+        "Other files too", "Otherwise keep it", "其他文件也一起改", "其他人审过再合并", "其它模块暂时不动",
+    ])
+    def test_keeps_an_answer_that_only_starts_like_other(self, option):
+        text = f"---QUESTIONS---\nQ: Which one?\nTYPE: single\n- First\n- {option}\n---END_QUESTIONS---"
+        assert parse_questions(text)[0]["options"] == ["First", option]
+
     def test_forgives_the_ways_models_bend_the_format(self):
         text = (
             "--- QUESTIONS ---\n"

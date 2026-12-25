@@ -16,7 +16,8 @@ from pydantic import BaseModel, ConfigDict
 
 from agent_team.security.validator import ValidationError, validate_plan_input
 from agent_team.server.auth import (  # noqa: F401 — API_TOKEN_ENV re-exported
-    API_TOKEN_ENV, WS_UNAUTHORIZED, require_token, ws_authorized,
+    API_TOKEN_ENV, WS_UNAUTHORIZED, close_quietly, require_token, ws_authorized,
+    ws_from_allowed_page,
 )
 from agent_team.tasks import (
     ReviewRefused, TaskConflictError, TaskInputError, TaskManager, TaskNotFoundError,
@@ -209,9 +210,11 @@ async def stream_task(websocket: WebSocket, task_id: str, after: int = 0):
     The client may send {"type": "reply", "content": "..."} to answer a
     waiting_for_user event. Disconnecting does not affect the task.
     """
+    if not await ws_from_allowed_page(websocket):
+        return
     await websocket.accept()
     if not await ws_authorized(websocket):
-        await websocket.close(code=WS_UNAUTHORIZED)
+        await close_quietly(websocket, WS_UNAUTHORIZED)
         return
     manager: TaskManager = websocket.app.state.task_manager
     try:
@@ -254,10 +257,7 @@ async def stream_task(websocket: WebSocket, task_id: str, after: int = 0):
         results = await asyncio.gather(sender, reader, return_exceptions=True)
     # The stream ended on its own (task finished) rather than by disconnect.
     if not any(isinstance(r, WebSocketDisconnect) for r in results):
-        try:
-            await websocket.close()
-        except RuntimeError:
-            pass
+        await close_quietly(websocket)
 
 
 repo_router = APIRouter(tags=["tasks"])

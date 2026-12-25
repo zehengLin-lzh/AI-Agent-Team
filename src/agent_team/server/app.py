@@ -20,7 +20,10 @@ from agent_team.llm import get_active_model, set_active_model
 from agent_team.llm.registry import (
     get_provider, set_provider, get_active_provider_name, list_providers,
 )
-from agent_team.server.auth import WS_UNAUTHORIZED, require_token, ws_authorized
+from agent_team.server.auth import (
+    LOCAL_ORIGIN_REGEX, WS_UNAUTHORIZED, close_quietly, require_token, ws_authorized,
+    ws_from_allowed_page,
+)
 from agent_team.server.models import (
     AskMode, AskRequest, AskResponse,
     ChatRequest, ChatResponse,
@@ -216,14 +219,9 @@ app.include_router(discussions_router)
 app.include_router(settings_router)
 
 # Browsers may call this API only from a page served by this machine or
-# from the desktop shell. A wildcard here would let any website the user
-# visits start tasks and write API keys on their computer. Non-browser
-# clients (the CLI, curl) send no Origin and are unaffected.
-LOCAL_ORIGIN_REGEX = (
-    r"^(https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
-    r"|tauri://localhost"
-    r"|https?://tauri\.localhost)$"
-)
+# from the desktop shell (see LOCAL_ORIGIN_REGEX). Non-browser clients (the
+# CLI, curl) send no Origin and are unaffected. WebSockets are outside CORS,
+# so those routes check the same rule themselves.
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=LOCAL_ORIGIN_REGEX,
@@ -260,11 +258,13 @@ async def meta():
 #   uvicorn ... --ws-ping-interval 30 --ws-ping-timeout 300
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    if not await ws_from_allowed_page(websocket):
+        return
     await websocket.accept()
     # A run here spends the model's quota like a task does, so it takes the
     # same token. Without one set, nothing is checked.
     if not await ws_authorized(websocket):
-        await websocket.close(code=WS_UNAUTHORIZED)
+        await close_quietly(websocket, WS_UNAUTHORIZED)
         return
     try:
         raw = await websocket.receive_text()

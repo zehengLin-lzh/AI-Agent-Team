@@ -13,6 +13,10 @@ const underWindowButtons = isDesktopApp && isMac;
 // A chip is "inline-flex", and beside it a bare "hidden" loses: both set
 // `display` and the stylesheet lists "inline-flex" later. Chips that only
 // show from some width up are hidden with a max-* variant instead.
+//
+// The branches are the part of the bar that gives way. They are clipped, so
+// that a name which does not shrink is cut off instead of being drawn under
+// the chip after it; and the search box narrows before the chips are cut.
 
 export interface ReviewToggle {
   shown: boolean;
@@ -55,7 +59,7 @@ function GitBar({ review }: { review?: ReviewToggle }) {
 
       {taskBranch && (
         <span
-          className="hidden min-w-0 items-center gap-1.5 text-ink-soft sm:flex"
+          className="hidden min-w-0 items-center gap-1.5 overflow-hidden text-ink-soft sm:flex"
           title={base ? t("git.flowHint", { branch: taskBranch, base }) : taskBranch}
         >
           <GitBranch size={13} aria-hidden className="shrink-0" />
@@ -69,7 +73,7 @@ function GitBar({ review }: { review?: ReviewToggle }) {
         </span>
       )}
       {standing && (
-        <span className="hidden min-w-0 items-center gap-1.5 text-ink-soft sm:flex">
+        <span className="hidden min-w-0 items-center gap-1.5 overflow-hidden text-ink-soft sm:flex">
           <GitBranch size={13} aria-hidden className="shrink-0" />
           <span className={mono}>{standing}</span>
         </span>
@@ -157,7 +161,7 @@ export function TopBar({
       <button
         type="button"
         onClick={onSearch}
-        className={`${chipClass} w-9 shrink-0 cursor-pointer justify-center hover:bg-hover sm:w-56 sm:justify-start`}
+        className={`${chipClass} w-9 shrink-0 cursor-pointer justify-center hover:bg-hover sm:w-56 sm:min-w-9 sm:shrink-[4] sm:justify-start`}
         aria-label={t("jump.open")}
       >
         <Search size={13} aria-hidden className="shrink-0" />

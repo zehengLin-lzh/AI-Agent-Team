@@ -1,5 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
+import i18n from "i18next";
+import { CODE_SPAN, localRefusal } from "../state/labels";
 import type { TaskStatus } from "../types";
 
 const STATUS_COLOR: Record<TaskStatus, string> = {
@@ -110,6 +112,22 @@ export function composingKey(event: { keyCode: number; nativeEvent: { isComposin
   return Boolean(event.nativeEvent.isComposing) || event.keyCode === 229;
 }
 
+/** An error in words for the user; what the backend refused, in the interface's language. */
 export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return localRefusal(error instanceof Error ? error.message : String(error), i18n.language);
+}
+
+/** Plain text with its `code` spans set as code. */
+export function Inline({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(CODE_SPAN).map((part, i) =>
+        i % 2 ? (
+          <code key={i} className="rounded bg-code px-1 font-mono text-[0.9em]">{part}</code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
 }
