@@ -69,7 +69,8 @@ SYSTEM_FREE = _FREE + _PLAN_FORMAT        # a chat that belongs to no project
 
 TEAM_REQUEST = """The user and the project lead have been discussing the work below. Take it from \
 here as a team: weigh the options, challenge the weak points, and give the user one clear \
-recommendation with the reasoning behind it. Do not write code.
+recommendation with the reasoning behind it. Do not write code. The user reads your answer as it \
+stands: leave out anything meant for another agent, such as who works next or how files are to be output.
 
 ## The discussion so far
 {transcript}

@@ -140,6 +140,25 @@ def strip_questions(output: str) -> str:
     return re.sub(r"WAITING_FOR_USER:.*?(?:\n\n|\Z)", "", text, flags=re.DOTALL).rstrip()
 
 
+_HANDOFF = re.compile(r"-{3}\s*HANDOFF\s*-{3}.*?(?:-{3}\s*END_HANDOFF\s*-{3}|\Z)", re.DOTALL)
+# "-> Routing to: EXECUTOR", with or without the arrow: who works next, for the pipeline.
+_ROUTING = re.compile(r"^[ \t]*(?:(?:->|→)[ \t]*)?Routing to[ \t]*[:：].*$\n?", re.MULTILINE)
+_OWN_NAME = re.compile(r"\A\s*\[[^\]\n]{1,40}\][ \t]*(?:\n|\Z)")
+
+
+def for_readers(output: str) -> str:
+    """An agent's output as a person reads it, wherever it is kept or shown.
+
+    Without what it wrote for the pipeline (the handoff to the next stage, the
+    line saying who works next, its questions block) and without its own name on a line of its own on top.
+    What is kept outside a task's own page (a project's artifacts, a team's
+    reply in a discussion) is kept like this: nobody reads the handoff there,
+    and a later round that is shown the text should not take it for its own.
+    """
+    text = strip_questions(_ROUTING.sub("", _HANDOFF.sub("", output or "")))
+    return _OWN_NAME.sub("", text).strip()
+
+
 def clarifications_text(rounds: list[dict], may_ask: bool) -> str:
     """What the user has already answered, for every later agent call."""
     parts: list[str] = []

@@ -338,3 +338,48 @@ class TestReplyCarriesAnswers:
         assert reply == {"content": "Part time", "answers": answers}
         # The pipeline itself only needs the text.
         assert json.loads([e["data"]["message"] for e in events if e["type"] == "status"][0]) == {"content": "Part time"}
+
+
+class TestForReaders:
+    """What is kept or shown outside a task's own page is the agent's text, not its notes to the pipeline."""
+
+    PLAN = (
+        "[Atlas]\n\n**Execution plan:**\n\nStep 1: Change `todo.py` -> todo.py (MODIFY) -> Executor: EXECUTOR\n\n"
+        "---HANDOFF---\n{\n  \"assumptions\": [\"due is a date\"]\n}\n---END_HANDOFF---\n"
+    )
+
+    def test_drops_the_handoff_and_the_agents_own_name(self):
+        from agent_team.agents.questions import for_readers
+
+        text = for_readers(self.PLAN)
+        assert text.startswith("**Execution plan:**")
+        assert "HANDOFF" not in text and "assumptions" not in text and "[Atlas]" not in text
+        assert "Step 1: Change `todo.py`" in text            # the plan itself is all there
+
+    def test_drops_a_handoff_that_was_cut_off_and_a_questions_block(self):
+        from agent_team.agents.questions import for_readers
+
+        assert for_readers("The plan.\n\n---HANDOFF---\n{\"a\": 1") == "The plan."
+        assert for_readers("The plan.\n\n--- HANDOFF ---\n{}\n--- END_HANDOFF ---\nAfter.") == "The plan.\n\n\nAfter."
+        assert for_readers("Before.\n---QUESTIONS---\nQ: Which?\n- a\n- b\n---END_QUESTIONS---") == "Before."
+
+    def test_drops_the_line_that_says_who_works_next(self):
+        from agent_team.agents.questions import for_readers
+
+        assert for_readers("The plan.\n\n-> Routing to: EXECUTOR\n") == "The plan."
+        assert for_readers("The plan.\n→ Routing to：EXECUTOR\n\nAfter.") == "The plan.\n\nAfter."
+        kept = "Requests are sent on by `router.py`, Routing to: the nearest host."
+        assert for_readers(kept) == kept
+
+    @pytest.mark.parametrize("text", [
+        "[x] done\n[ ] not done",                       # a checklist is not a name
+        "[Read more](https://example.com) first",       # nor is a link
+        "See [Atlas] for the plan.",                    # nor a name inside a sentence
+        "A plain answer.",
+        "",
+    ])
+    def test_leaves_everything_else_as_it_was(self, text):
+        from agent_team.agents.questions import for_readers
+
+        assert for_readers(text) == text
+

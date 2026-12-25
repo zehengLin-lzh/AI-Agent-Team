@@ -363,6 +363,72 @@
 
 ### Fixed
 
+- **What a trial of documents, discussions and chats showed** (25
+  December). All of them run with a real model for the first time.
+  - *Waiting for the team names its agents.* A short round showed
+    "ORCHESTRATOR is thinking…"; it now shows Lumusi and Atlas, as a
+    task's page does.
+  - *The team's reply is written to you.* It could end with an
+    instruction for the next agent ("output the whole file…") and kept
+    "-> Routing to: EXECUTOR" in the stored text. The team is told who
+    reads the answer, and the routing line is dropped when it is kept.
+  - *Suggested rules do not repeat the repository's own.* The analysis
+    was shown the rules kept in the app but not `CLAUDE.md` and the
+    other rule files, so it suggested them again. It is given both.
+  - *More of a review in Chinese.* "Disagreements between the two
+    reviews" was longer than the headings the page looked at, and
+    MINOR ISSUES, NEEDS REVISION, SOUND, WEAK and NOT VERIFIED had no
+    translation.
+  - *Rules read from configuration follow the interface's language.*
+    They were shown in English everywhere. They are still kept, and
+    given to agents, in English.
+  - *A long reply is shown from its first line.* The page went to the
+    end of the conversation, which for a reply taller than the page
+    meant scrolling back up to start reading.
+
+- **What the first real run in a project showed** (25 December). A task
+  run with a real model in the build that has projects, whose review
+  sent the work back once.
+  - *A kept plan reads as a plan.* A project's Artifacts page showed
+    the planner's output as it was stored: its own name on a line on
+    top, `Step 1:` lines run together, `(MODIFY)` and `-> Executor:
+    EXECUTOR`, and the `---HANDOFF---` block it writes for the next
+    stage. The page now reads a plan or an answer as the task's own
+    page does (`readableText`), with its fixed labels in the reader's
+    language, and Copy gives what is read. A document or a query is a
+    file's content and stays as written. New artifacts are also stored
+    without the handoff, the questions block and the name line
+    (`for_readers` in `agents/questions.py`).
+  - *The team's reply in a discussion, the same.* "Ask the team" keeps
+    the planner's text as the team's message, so it carried the same
+    markers. It is cleaned when it is kept, and read as a task's page
+    reads it.
+  - *The note under a review no longer says a round is going on once
+    it is over.* "The review asked for changes. Fixing them (one
+    round)." stayed under the review after the task had finished. The
+    note now says what happened ("…: one more round to fix them."),
+    which is true during the round and after it; tasks that stored the
+    older sentence show the new one.
+  - *A rule has a size.* A rule of any length was accepted, and a
+    rule is handed whole to every agent that works under it. One rule's
+    text, and its detail, may now be 12,000 characters at most, as a
+    rule file is; a longer one is refused when it is added or changed,
+    in the interface's language.
+  - *Buttons have their own colours, sizes and weights.* `styles.css`
+    reset every button to the text around it (`font: inherit; color:
+    inherit`) outside any cascade layer, where it beat every utility
+    class. So the main button had dark text on blue, Discard was not
+    red, a finished stage was not green, and buttons meant to be small
+    were not. The reset is in the base layer now. The task list's
+    headings, which would have turned out the faintest grey, use the
+    more readable one.
+  - *A refused rule says so once.* The rules page showed the same
+    refusal on top of the page and again in the form.
+  - *A task started from a discussion shows its request cleanly.* The
+    request quotes what was said in the discussion ("> …"), and on one
+    line the quote marks ran into the text. The line shows the plan's
+    title; unfolded, the request is all there.
+
 - **What a real run of 25 December showed, and the regression after it.**
   - *Code names in a question read as code.* An agent that wrote
     `` `all_items` `` in a question or in one of its options had the

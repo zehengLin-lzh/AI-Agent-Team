@@ -350,6 +350,15 @@ class TestDiscussions:
                            ).json()["detail"] == "请先说说想讨论什么。"
         long = client.post("/discussions", json={"content": "x" * 60_000})
         assert long.status_code == 422 and "too long" in long.json()["detail"]
+        # A rule goes to the agents whole, so it has a size too: on the way in, and when it is changed.
+        long_rule = client.post(f"/projects/{project['id']}/rules", json={"text": "x" * 12_001}, headers=zh)
+        assert long_rule.status_code == 422 and long_rule.json()["detail"] == "这条规则太长了（最多 12000 个字符）。"
+        assert client.post(f"/projects/{project['id']}/rules", json={"text": "ok", "detail": "y" * 12_001}).status_code == 422
+        kept = client.post(f"/projects/{project['id']}/rules", json={"text": "r " + "x" * 11_990})
+        assert kept.status_code == 201
+        grown = client.patch(f"/projects/{project['id']}/rules/{kept.json()['id']}", json={"text": "x" * 12_001})
+        assert grown.status_code == 422 and "too long" in grown.json()["detail"]
+        assert client.delete(f"/projects/{project['id']}/rules/{kept.json()['id']}").status_code == 204
 
         # Text that cannot be stored is refused, not a crash.
         for body in ({"text": "bad \ud800 rule"}, {"text": "bad \x00 rule"}):

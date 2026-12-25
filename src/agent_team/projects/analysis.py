@@ -35,6 +35,7 @@ Progress = Callable[[int, int, str], None]
 
 FILES_TOKENS = 6000        # project files shown to the model for one piece of writing
 MAX_SUGGESTED_RULES = 8
+MAX_RULE_FILES_CHARS = 12_000   # of the repository's own rule files, shown when rules are suggested
 ARCHIVE_TIMEOUT_S = 120
 
 LANGUAGES = {"zh": "Simplified Chinese", "en": "English"}
@@ -275,8 +276,13 @@ def check_rule(raw: dict, files: list[str], language: str = "en") -> SuggestedRu
 
 
 async def analyse(base: str | Path, model: Model, *, language: str = "en",
-                  progress: Progress | None = None, known_rules: list[str] | None = None) -> AnalysisResult:
-    """Write the project's documents from the files under `base`."""
+                  progress: Progress | None = None, known_rules: list[str] | None = None,
+                  rule_files: list[tuple[str, str]] | None = None) -> AnalysisResult:
+    """Write the project's documents from the files under `base`.
+
+    `known_rules` are the rules kept for the project, and `rule_files` the
+    repository's own rule files (name, text): neither is suggested again.
+    """
     base = Path(base)
     tell = progress or (lambda step, total, message: None)
     language_name = LANGUAGES.get(language, LANGUAGES["en"])
@@ -361,6 +367,9 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
 
     advance(words["rules"])
     already = "\n".join(f"- {text}" for text in (known_rules or [])) or "(none)"
+    written = "\n\n".join(f"### {name}\n{text}" for name, text in (rule_files or []))[:MAX_RULE_FILES_CHARS]
+    if written:
+        already += f"\n\nThe repository's own rule files, which are in force as they are:\n\n{written}"
     try:
         raw = await model(
             "You read a software project and propose rules that an engineer or coding agent working "
@@ -374,7 +383,8 @@ async def analyse(base: str | Path, model: Model, *, language: str = "en",
             "list that show the convention}. At most "
             f"{MAX_SUGGESTED_RULES} items; fewer is fine; [] if nothing is clear.",
             f"{await material('convention style pattern i18n component route test config')}\n\n---\n\n"
-            f"Project brief:\n{result.brief}\n\nRules the project already has (do not repeat them):\n{already}",
+            f"Project brief:\n{result.brief}\n\nRules the project already has. Do not suggest one again, whether whole, in part "
+            f"or in other words:\n{already}",
         )
         seen = {text.casefold() for text in (known_rules or [])}
         suggested = parse_rules(raw)

@@ -1068,7 +1068,7 @@ class AgentTeam:
             return exec_out
 
         self.fix_loop_count += 1
-        await self.send_status("The review asked for changes. Fixing them (one round).", "fix")
+        await self.send_status("The review asked for changes: one more round to fix them.", "fix")
         revision = await self.run_agent(
             executor, carry_on=(exec_out, FIX_INSTRUCTION.format(review=review)),
         )
@@ -1112,7 +1112,7 @@ class AgentTeam:
             return answer
 
         self.fix_loop_count += 1
-        await self.send_status("The review asked for changes. Writing the answer again (one round).", "fix")
+        await self.send_status("The review asked for changes: the answer is written once more.", "fix")
         revision = (await self.run_agent(
             writer, carry_on=(answer, ANSWER_FIX_INSTRUCTION.format(review=review)),
         )).strip()

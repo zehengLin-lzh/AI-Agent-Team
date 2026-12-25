@@ -3,17 +3,21 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/client";
 import { planKey, useStore } from "../state/store";
 import { projectLabel } from "../state/tasks";
+import { agentName } from "../state/timeline";
 import type { Discussion, DiscussionMessage, DiscussionPlan } from "../types";
 import { Problem } from "./pageParts";
 import { RuleText } from "./RulesPage";
+import { readableText } from "../state/sections";
 import { Prose } from "./Timeline";
 import { Button, chipClass, composingKey, selectClass } from "./ui";
 
 /** The column the conversation is set in, as on a task's page. */
 const COLUMN = "mx-auto w-full max-w-[46rem] px-5";
+/** The room left above a long reply when it is shown from its first line, in pixels. */
+const REPLY_MARGIN = 16;
 
 function Message({ message, free }: { message: DiscussionMessage; free: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   if (message.role === "user") {
     return (
       <li data-role="user" className="ml-auto max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-accent-wash px-3 py-2">
@@ -35,7 +39,12 @@ function Message({ message, free }: { message: DiscussionMessage; free: boolean 
           </span>
         )}
       </p>
-      <Prose plain text={message.content} />
+      {message.kind === "team" ? (
+        // The team's reply is its planner's own text: read as on a task's page.
+        <Prose text={readableText(message.content, i18n.language)} />
+      ) : (
+        <Prose plain text={message.content} />
+      )}
     </li>
   );
 }
@@ -224,9 +233,15 @@ export function DiscussionPage({ id, project: wanted, free: startFree = false }:
   }, [reconnects]);
 
   // A new message, or the wait for one, is shown: the page follows the conversation down.
+  // A reply taller than the page is shown from its first line, not from its last.
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    const reply = pending ? null : el.querySelector("ol > li:last-child[data-role=assistant]");
+    if (!reply) return;
+    const above = el.getBoundingClientRect().top + REPLY_MARGIN - reply.getBoundingClientRect().top;
+    if (above > 0) el.scrollTop -= above;
   }, [count, pending]);
 
   const send = async (content: string, team = false) => {
@@ -336,7 +351,7 @@ export function DiscussionPage({ id, project: wanted, free: startFree = false }:
                   ? t("discussion.replying")
                   : /\s/.test(thread.pending_note)
                     ? thread.pending_note
-                    : t("discussion.agentThinking", { name: thread.pending_note })}
+                    : t("discussion.agentThinking", { name: agentName(thread.pending_note) })}
               </p>
             )}
             {thread?.error && !pending && (

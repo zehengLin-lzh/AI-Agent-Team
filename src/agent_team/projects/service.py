@@ -16,6 +16,7 @@ import subprocess
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+from agent_team.agents.questions import for_readers
 from agent_team.files.snapshot import build_project_snapshot
 from agent_team.projects import discussions as talk
 from agent_team.projects.analysis import TOTAL_STEPS, WORDS, AnalysisResult, analyse_commit
@@ -453,6 +454,9 @@ class ProjectService:
         self.read_configuration(project, await asyncio.to_thread(self.scan, project.root))
         known = [r.text for r in self.store.list_rules(project_id) if r.status is not RuleStatus.PROPOSED]
 
+        # The exported file is a copy of the rules already named above.
+        rule_files = [(r.text, r.detail) for r in read_rule_files(project.root) if r.id != EXPORTED_RULE]
+
         async def model(system: str, user: str) -> str:
             return await self._llm(system, [{"role": "user", "content": user}], 0.2)
 
@@ -460,7 +464,7 @@ class ProjectService:
             self.store.set_analysis(project_id, step=step, total=total, message=message)
 
         result = await analyse_commit(project.root, info.head, model, language=language,
-                                      progress=progress, known_rules=known)
+                                      progress=progress, known_rules=known, rule_files=rule_files)
         if self.store.get_project(project_id) is None:
             return                              # removed while it was being analysed
         self._keep(project, info.head, result)
@@ -541,7 +545,8 @@ class ProjectService:
         if not task.project_id or self.store.get_project(task.project_id) is None:
             return
         named = getattr(getattr(team, "complexity", None), "value", "") != "simple"
-        plan = (team.phase_outputs.get("PLANNER") or "").strip()
+        # Kept as a person reads it: the planner's handoff to the executor is not part of the plan.
+        plan = for_readers(team.phase_outputs.get("PLANNER") or "")
         if plan and not getattr(team, "reuse_plan", False):
             self.store.add_artifact(ArtifactRecord(
                 id="", project_id=task.project_id, task_id=task.id, created_at="",

@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 
 from agent_team.config import REPO_ROOT
+from agent_team.agents.questions import for_readers
 from agent_team.agents.runner import ASKING_STAGES, AgentTeam
 from agent_team.events import WebSocketEmitter, CallbackEmitter
 from agent_team.llm import get_active_model, set_active_model
@@ -153,7 +154,8 @@ async def _team_round(request: str, folder: str | None, on_status) -> str:
     text = team.phase_outputs.get("PLANNER") or team.phase_outputs.get("STAGE_PLANNER") or ""
     if not text.strip() and answer.get("error"):
         raise RuntimeError(answer["error"])
-    return text
+    # The discussion keeps and shows what the team said, not what it wrote for its own next stage.
+    return for_readers(text)
 
 
 PARENT_PID_ENV = "AGENT_TEAM_PARENT_PID"

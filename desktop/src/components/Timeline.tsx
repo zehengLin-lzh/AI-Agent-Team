@@ -41,6 +41,13 @@ export function Prose({ text, plain = false }: { text: string; plain?: boolean }
   );
 }
 
+/**
+ * A request on one line. A task started from a discussion asks for the plan's
+ * title and then quotes what the user said ("> …"); on one line the quote
+ * marks run into the text, so only what stands before them is shown there.
+ */
+const headline = (request: string) => request.split(/\n\s*\n(?=> )/)[0];
+
 /** "42 s", "1 min 52 s": how long something took. */
 function useSpan() {
   const { t } = useTranslation();
@@ -301,7 +308,7 @@ function BriefBar({
         >
           <Chevron size={14} aria-hidden className="shrink-0 text-ink-faint" />
           <span className="shrink-0 text-small text-ink-soft">{t(brief ? "brief.want" : "brief.request")}</span>
-          <span className={open ? "sr-only" : "min-w-0 flex-1 truncate"}><Inline text={brief?.understanding ?? request} /></span>
+          <span className={open ? "sr-only" : "min-w-0 flex-1 truncate"}><Inline text={brief?.understanding ?? (open ? request : headline(request))} /></span>
         </button>
         {pending.length > 0 ? (
           <button

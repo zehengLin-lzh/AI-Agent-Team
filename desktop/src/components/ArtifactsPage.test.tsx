@@ -79,6 +79,56 @@ describe("a project's artifacts", () => {
     expect(withText(page.host, "article button", "Copied")).toBeDefined();
   });
 
+  describe("a plan as its planner wrote it", () => {
+    const raw = [
+      "[Atlas]", "", "**Execution plan:**", "",
+      "Step 1: Add `due` -> todo.py (MODIFY) -> Executor: EXECUTOR",
+      "  - Parse the date first.",
+      "Step 2: Add tests -> tests/test_todo.py (MODIFY) -> Executor: EXECUTOR",
+      "", "---HANDOFF---", '{"assumptions": ["due is a date"]}', "---END_HANDOFF---",
+    ].join("\n");
+    const open = async (language: string) => {
+      page.unmount();
+      await i18n.changeLanguage(language);
+      artifact.mockImplementationOnce(async (_project: string, id: string) => ({ ...list.find((a) => a.id === id)!, content: raw }));
+      page = await mount(<ArtifactsPage project={makeProject({ id: "p1" })} />);
+      return page.host.querySelector("article .prose-agent")!;
+    };
+
+    it("reads as on the task's page: no handoff, no name on top, the steps as a list", async () => {
+      const prose = await open("en");
+      expect(prose.textContent).not.toMatch(/HANDOFF|assumptions|\[Atlas\]/);
+      expect(prose.querySelectorAll("li").length).toBeGreaterThanOrEqual(2);
+      expect(prose.textContent).toContain("Step 1");
+    });
+
+    it("has its fixed labels in Chinese for a Chinese reader", async () => {
+      const prose = await open("zh");
+      expect(prose.textContent).not.toMatch(/HANDOFF|Execution plan|Step \d|MODIFY|Executor/);
+      expect(prose.textContent).toContain("执行计划");
+      expect(prose.textContent).toContain("第 1 步");
+    });
+
+    it("copies what is read, not the handoff", async () => {
+      await open("en");
+      const writeText = vi.fn(async (_text: string) => {});
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      await click(withText(page.host, "article button", "Copy"));
+      expect(writeText.mock.calls[0][0]).not.toMatch(/HANDOFF|\[Atlas\]/);
+      expect(writeText.mock.calls[0][0]).toContain("Step 1");
+    });
+  });
+
+  it("shows a document as it was written, markers and all", async () => {
+    page.unmount();
+    const doc = summary({ id: "d1", kind: "document", title: "Notes", agent: "Kai" });
+    artifacts.mockImplementationOnce(async () => [doc]);
+    artifact.mockImplementationOnce(async () => ({ ...doc, content: "Step 1: stays as written\n\n[Atlas]" }));
+    page = await mount(<ArtifactsPage project={makeProject({ id: "p1" })} />);
+    expect(page.host.querySelector("article .prose-agent")!.textContent).toContain("Step 1: stays as written");
+    expect(page.host.querySelector("article .prose-agent")!.textContent).toContain("[Atlas]");
+  });
+
   it("says so when there are none", async () => {
     page.unmount();
     artifacts.mockResolvedValueOnce([]);

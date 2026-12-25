@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { readableText } from "../state/sections";
 import { useStore } from "../state/store";
 import type { ArtifactKind, ArtifactSummary, Project } from "../types";
 import { COLUMN, FilterChip, PageHead, Problem, relativeTime, useLoaded } from "./pageParts";
@@ -10,18 +11,25 @@ const KINDS: readonly ArtifactKind[] = ["plan", "answer", "document", "query"];
 
 /** One artifact, read in full: fetched when it is picked, since the list carries no content. */
 function Reader({ project, summary }: { project: Project; summary: ArtifactSummary }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const api = useStore((s) => s.api);
   const select = useStore((s) => s.select);
   const hasTask = useStore((s) => Boolean(summary.task_id && s.tasks.some((task) => task.id === summary.task_id)));
   const loaded = useLoaded(`${project.id}:${summary.id}`, () => api!.artifact(project.id, summary.id));
   const [copied, setCopied] = useState(false);
   const artifact = loaded.value;
+  // A plan or an answer is what an agent of the team wrote: read here as on its
+  // task's page, without what it wrote for the next stage and with its fixed
+  // labels in the reader's language. A document or a query is a file's content
+  // and stays as it was written.
+  const said = artifact && (artifact.kind === "plan" || artifact.kind === "answer");
+  const text = artifact ? (said ? readableText(artifact.content, i18n.language) : artifact.content) : "";
 
   const copy = async () => {
     if (!artifact) return;
     try {
-      await navigator.clipboard.writeText(artifact.content);
+      // What is copied is what is read.
+      await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -52,7 +60,7 @@ function Reader({ project, summary }: { project: Project; summary: ArtifactSumma
           // A query is code, not prose.
           <pre className="overflow-x-auto rounded-md border border-line bg-code p-3 font-mono text-small leading-relaxed">{artifact.content}</pre>
         ) : (
-          <Prose plain text={artifact.content} />
+          <Prose plain={!said} text={text} />
         )}
       </div>
     </article>

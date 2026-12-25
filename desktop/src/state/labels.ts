@@ -12,6 +12,7 @@ const HEADINGS_ZH: Record<string, string> = {
   "alternative perspective": "另一种看法",
   "analysis": "分析",
   "api contracts": "接口约定",
+  "assumptions": "假设",
   "assumptions tested": "检验过的假设",
   "blind spots identified": "发现的盲点",
   "code review": "代码检查",
@@ -23,6 +24,7 @@ const HEADINGS_ZH: Record<string, string> = {
   "database schema": "数据库结构",
   "delivery report": "交付报告",
   "deployment": "部署",
+  "disagreements between the two reviews": "两份评审的分歧",
   "edge cases": "边界情况",
   "execution plan": "执行计划",
   "execution review": "运行检查",
@@ -33,6 +35,7 @@ const HEADINGS_ZH: Record<string, string> = {
   "file tree": "文件结构",
   "findings": "发现",
   "findings (each with its evidence)": "发现（附依据）",
+  "gaps worth noting": "值得注意的缺口",
   "implicit requirements": "隐含的要求",
   "import map": "导入关系",
   "integration notes": "衔接说明",
@@ -43,6 +46,7 @@ const HEADINGS_ZH: Record<string, string> = {
   "mental compilation": "推演检查",
   "mental compilation check": "推演检查",
   "missing considerations": "没考虑到的地方",
+  "non-blocking observations": "不影响通过的意见",
   "notes": "说明",
   "plan compliance": "是否按计划",
   "powerful combinations": "有力的组合",
@@ -75,6 +79,12 @@ const VERDICTS_ZH: [string, string][] = [
   ["COMPLETE", "完成"],
   ["PARTIAL", "部分满足"],
   ["CLEAN", "没有问题"],
+  ["MINOR ISSUES", "有小问题"],
+  ["NEEDS REVISION", "需要修改"],
+  ["NEEDS WORK", "需要修改"],
+  ["NOT VERIFIED", "未核实"],
+  ["SOUND", "站得住"],
+  ["WEAK", "站不住"],
   ["MET", "满足"],
 ];
 
@@ -84,7 +94,7 @@ const MARK_DETAILS_ZH: Record<string, string> = { "append only": "只在末尾�
 
 // A line that is nothing but a label: "#### Code review", "**Tests**", "Unknowns:",
 // "Self-verification:", "Findings (each with its evidence):".
-const HEADING_LINE = /^([ \t]*(?:#{1,6}[ \t]+|\*\*)?)([A-Za-z][A-Za-z &-]{2,34}?(?: \([a-z ,]+\))?)((?:\*\*)?[ \t]*[:：]?[ \t]*(?:\*\*)?[ \t]*)$/gm;
+const HEADING_LINE = /^([ \t]*(?:#{1,6}[ \t]+|\*\*)?)([A-Za-z][A-Za-z &-]{2,48}?(?: \([a-z ,]+\))?)((?:\*\*)?[ \t]*[:：]?[ \t]*(?:\*\*)?[ \t]*)$/gm;
 // A verdict stands right after a colon and ends the line or is followed by a remark.
 const VERDICT = new RegExp(
   `([:：][ \\t]*(?:\\*\\*)?[ \\t]*)(${VERDICTS_ZH.map(([word]) => word).join("|")})(?=(?:\\*\\*)?[ \\t]*(?:$|--|—|-[ \\t]|[.。,，;；(（]))`,
@@ -176,7 +186,9 @@ export function localLabels(text: string, language: string | undefined): string 
         const known = HEADINGS_ZH[label.trim().toLowerCase()];
         return known ? `${before}${known}${after}` : line;
       })
-      .replace(VERDICT, (_m, before: string, word: string) => before + (VERDICTS_ZH.find(([w]) => w === word.toUpperCase())?.[1] ?? word))
+      .replace(VERDICT, (found: string, before: string, word: string, at: number, all: string) =>
+        // How strong an argument is has its own words: see `lineLabel`.
+        /Strength of argument(?:\*\*)?$/.test(all.slice(0, at)) ? found : before + (VERDICTS_ZH.find(([w]) => w === word.toUpperCase())?.[1] ?? word))
       .replace(MARKED, (_m, before: string, word: string) => `${before}${MARKED_ZH[word.toLowerCase()]}`)
       .replace(MISSING, "$1缺少")
       .replace(NOTHING, (_m, before: string) => `${before}没有发现`)
@@ -221,8 +233,10 @@ const NOTES_ZH: [RegExp, (...found: string[]) => string][] = [
   [/^Read the project: (\d+) files?, (\d+) shown to the agents in full(?:, (\d+) not shown)?\.$/,
     (all, shown, hidden) => `读了项目：共 ${all} 个文件，${shown} 个完整交给了 agent${hidden ? `，${hidden} 个没有给` : ""}。`],
   [/^The project folder is empty\.$/, () => "项目文件夹是空的。"],
-  [/^The review asked for changes\. Fixing them \(one round\)\.$/, () => "评审要求修改，正在改一轮。"],
-  [/^The review asked for changes\. Writing the answer again \(one round\)\.$/, () => "评审要求修改，正在重写一次答案。"],
+  // Worded so that it stays true once the round is over: the note is still
+  // there when the task has finished. The older wording said "Fixing them".
+  [/^The review asked for changes(?:\. Fixing them \(one round\)\.|: one more round to fix them\.)$/, () => "评审要求修改：按评审意见重改了一轮。"],
+  [/^The review asked for changes(?:\. Writing the answer again \(one round\)\.|: the answer is written once more\.)$/, () => "评审要求修改：答案重写了一次。"],
   [/^Stopped before every file was written\. Still missing: (.+)\.$/, (missing) => `文件没有写完就停了。还缺：${missing}。`],
   [/^The request names (.+), and the answer does not write (?:it|them)\.$/, (missing) => `请求里提到了 ${missing}，但这次没有写出来。`],
   [/^Warning: rewritten without the agents having seen the whole file: (.+)\. Check these changes line by line\.$/,
@@ -233,6 +247,12 @@ const NOTES_ZH: [RegExp, (...found: string[]) => string][] = [
   [/^(.+) (could not answer|stopped partway) \((.*)\)\. Switching to (.+)\.$/,
     (who, what, why, next) => `${who} ${what === "stopped partway" ? "答到一半停了" : "没能回答"}（${why}）。换用 ${next}。`],
   [/^Rate limited, waiting (\d+)s\.\.\. \((\d+)\/(\d+)\)$/, (wait, n, of) => `被限流，等 ${wait} 秒（第 ${n} / ${of} 次）。`],
+];
+
+/** Notes whose English wording changed: what older tasks stored, and how it reads now. */
+const NOTES_REWORDED: [string, string][] = [
+  ["The review asked for changes. Fixing them (one round).", "The review asked for changes: one more round to fix them."],
+  ["The review asked for changes. Writing the answer again (one round).", "The review asked for changes: the answer is written once more."],
 ];
 
 /**
@@ -261,10 +281,46 @@ export function localRefusal(text: string, language: string | undefined): string
 }
 
 export function localNote(text: string, language: string | undefined): string {
-  if (!language?.toLowerCase().startsWith("zh")) return text;
   const line = text.trim();
+  if (!language?.toLowerCase().startsWith("zh")) {
+    // A task run before the note was reworded still says the round is going on.
+    for (const [older, now] of NOTES_REWORDED) if (line === older) return now;
+    return text;
+  }
   for (const [pattern, say] of NOTES_ZH) {
     const found = pattern.exec(line);
+    if (found) return say(...found.slice(1));
+  }
+  return text;
+}
+
+const RULE_PARTS_ZH: Record<string, string> = { "tests": "测试", "type check": "类型检查", "lint": "代码检查", "build": "构建" };
+/** "（`web/`）" for a rule about one folder; nothing for one about the whole project. */
+const inFolder = (folder?: string) => (folder ? `（${folder}）` : "");
+
+/**
+ * Rules the backend reads out of a project's configuration
+ * (`projects/rules.py`). They are kept in English, as agents get them;
+ * a sentence this does not know is shown as it is.
+ */
+const READ_RULES_ZH: [RegExp, (...found: string[]) => string][] = [
+  [/^Run the (Python|Rust|Go) tests(?: in (`[^`]+`))? with (`[^`]+`)(?:; it runs only (.+))?$/,
+    (language, folder, command, only) => `用 ${command} 运行 ${language} 测试${inFolder(folder)}${only ? `，只跑 ${only.replaceAll(", ", "、")}` : ""}`],
+  [/^Python ([^`;]+?)(?: in (`[^`]+`))?(?:; the package lives in (`[^`]+`))?$/,
+    (version, folder, home) => `Python ${version}${inFolder(folder)}${home ? `，包在 ${home}` : ""}`],
+  [/^(`[^`]+`|The JavaScript project): ((?:(?:tests|type check|lint|build) `[^`]+`(?:, |$))+)$/,
+    (subject, parts) => `${subject.startsWith("`") ? subject : "JavaScript 项目"}：${parts.replace(/(tests|type check|lint|build)(?= `)/g, (part) => RULE_PARTS_ZH[part]).replaceAll("`, ", "`，")}`],
+  [/^Make targets(?: in (`[^`]+`))?: (.+)$/, (folder, targets) => `可用的 make 命令${inFolder(folder)}：${targets.replaceAll(", ", "、")}`],
+  [/^Do not edit lock files by hand: (.+?)( and others)?$/, (files, more) => `不要手动修改锁文件：${files.replaceAll(", ", "、")}${more ? " 等" : ""}`],
+  [/^Secrets go in `\.env`, which is not committed; add every new variable to (`[^`]+`)$/,
+    (example) => `密钥放在 \`.env\` 里，不提交；每个新变量都要加到 ${example}`],
+];
+
+/** A rule read from the project's own files, in the reader's language. */
+export function localRule(text: string, language: string | undefined): string {
+  if (!language?.toLowerCase().startsWith("zh")) return text;
+  for (const [pattern, say] of READ_RULES_ZH) {
+    const found = pattern.exec(text);
     if (found) return say(...found.slice(1));
   }
   return text;

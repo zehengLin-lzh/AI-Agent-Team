@@ -136,7 +136,7 @@ function ProjectHeading({
         aria-expanded={open}
         title={[path, t(open ? "list.collapse" : "list.expand")].filter(Boolean).join("\n")}
         onClick={onToggle}
-        className="group flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-small text-ink-faint hover:bg-hover hover:text-ink-soft"
+        className="group flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-small text-ink-soft hover:bg-hover hover:text-ink"
       >
         <Chevron size={12} aria-hidden className="shrink-0" />
         <Folder size={12} aria-hidden className="shrink-0" />
@@ -242,7 +242,7 @@ function SectionHeading({
         aria-expanded={open}
         aria-controls={open ? controls : undefined}
         onClick={onToggle}
-        className="flex h-6 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-small font-medium text-ink-faint hover:bg-hover hover:text-ink-soft"
+        className="flex h-6 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-small font-medium text-ink-soft hover:bg-hover hover:text-ink"
       >
         <Chevron size={11} aria-hidden className="shrink-0" />
         <span className="truncate">{label}</span>
@@ -418,7 +418,7 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
               <button
                 type="button"
                 onClick={() => go(() => show({ kind: "newDiscussion", project: project.id }))}
-                className="h-6 w-full cursor-pointer rounded-md px-2 text-left text-small text-ink-faint hover:bg-hover hover:text-ink-soft"
+                className="h-6 w-full cursor-pointer rounded-md px-2 text-left text-small text-ink-soft hover:bg-hover hover:text-ink"
               >
                 {t("project.startDiscussion")}
               </button>

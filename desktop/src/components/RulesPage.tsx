@@ -2,17 +2,23 @@ import { ChevronDown, ChevronRight, Pencil, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { RulePatch } from "../api/client";
+import { localRule } from "../state/labels";
 import { useStore } from "../state/store";
 import type { Project, Rule, RuleOrigin } from "../types";
 import { analysisRunning } from "../types";
 import { COLUMN, FilterChip, PageHead, Problem, useLoaded } from "./pageParts";
 import { Button, IconButton, chipClass, fieldClass } from "./ui";
 
-/** Rule text with its `code` spans set as code: a rule is one line, so not a whole markdown block. */
-export function RuleText({ text }: { text: string }) {
+/**
+ * Rule text with its `code` spans set as code: a rule is one line, so not a whole markdown block.
+ * A rule the app read from configuration files is worded by the app, so it is said in the reader's language.
+ */
+export function RuleText({ text, origin }: { text: string; origin?: string }) {
+  const { i18n } = useTranslation();
+  const said = origin === "extracted" ? localRule(text, i18n.language) : text;
   return (
     <>
-      {text.split(/(`[^`]+`)/).map((part, i) =>
+      {said.split(/(`[^`]+`)/).map((part, i) =>
         part.length > 2 && part.startsWith("`") && part.endsWith("`") ? (
           <code key={i} className="rounded bg-code px-1 py-px font-mono text-[0.88em]">{part.slice(1, -1)}</code>
         ) : (
@@ -190,7 +196,7 @@ function ActiveRule({
   return (
     <li data-rule={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3 py-2 first:border-t-0">
       <span className={`min-w-0 flex-1 basis-64 [overflow-wrap:anywhere] ${off ? "text-ink-faint line-through" : ""}`}>
-        <RuleText text={rule.text} />
+        <RuleText text={rule.text} origin={rule.origin} />
       </span>
       <Scope paths={rule.paths} />
       {rule.evidence.length > 0 && (
@@ -221,7 +227,7 @@ function IgnoredRule({ rule, onRestore }: { rule: Rule; onRestore: () => void })
   const { t } = useTranslation();
   return (
     <li data-rule={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3 py-2 first:border-t-0">
-      <span className="min-w-0 flex-1 basis-64 text-ink-soft [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
+      <span className="min-w-0 flex-1 basis-64 text-ink-soft [overflow-wrap:anywhere]"><RuleText text={rule.text} origin={rule.origin} /></span>
       <Scope paths={rule.paths} />
       <Button className="h-6" onClick={onRestore}>{t("rules.restore")}</Button>
     </li>
@@ -232,10 +238,13 @@ function IgnoredRule({ rule, onRestore }: { rule: Rule; onRestore: () => void })
 export function ProposedRule({
   rule,
   onPatch,
+  onEdit,
   compact = false,
 }: {
   rule: Rule;
   onPatch: (patch: RulePatch) => Promise<void>;
+  /** As `onPatch`, but a refusal is thrown: the edit form shows it itself. */
+  onEdit?: (patch: RulePatch) => Promise<void>;
   /** On a task's page: no evidence to unfold, no editing. */
   compact?: boolean;
 }) {
@@ -252,7 +261,7 @@ export function ProposedRule({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="shrink-0 rounded-full border border-wait-line bg-wait-wash px-1.5 text-mini font-medium text-wait">{t("rules.suggestion")}</span>
         {compact || !hasMore ? (
-          <span className="min-w-0 flex-1 basis-64 [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
+          <span className="min-w-0 flex-1 basis-64 [overflow-wrap:anywhere]"><RuleText text={rule.text} origin={rule.origin} /></span>
         ) : (
           <button
             type="button"
@@ -262,7 +271,7 @@ export function ProposedRule({
             className="flex min-w-0 flex-1 basis-64 cursor-pointer items-start gap-1 rounded text-left hover:text-accent"
           >
             <Chevron size={13} aria-hidden className="mt-1 shrink-0 text-ink-faint" />
-            <span className="min-w-0 [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
+            <span className="min-w-0 [overflow-wrap:anywhere]"><RuleText text={rule.text} origin={rule.origin} /></span>
           </button>
         )}
         {!compact && <Scope paths={rule.paths} />}
@@ -296,7 +305,7 @@ export function ProposedRule({
           <RuleForm
             initial={{ text: rule.text, paths: rule.paths }}
             submitLabel={t("rules.accept")}
-            onSubmit={(changed) => onPatch({ ...changed, status: "active" })}
+            onSubmit={(changed) => (onEdit ?? onPatch)({ ...changed, status: "active" })}
             onCancel={() => setEditing(false)}
           />
         </div>
@@ -405,17 +414,16 @@ export function RulesPage({ project }: { project: Project }) {
   const count = (status: Rule["status"]) => counted.filter((rule) => rule.status === status).length;
   const shown = filter === "ignored" ? ignored : all.filter((rule) => filter === "all" || rule.status === filter);
 
-  /** Do something to the rules, then show the result: the list here, the counts in the sidebar. */
+  /**
+   * Do something to the rules, then show the result: the list here, the
+   * counts in the sidebar. A refusal goes to whoever asked: a form shows it
+   * by its fields, `quietly` shows it on top of the page. Never both.
+   */
   const change = async (act: () => Promise<Rule[]>) => {
     setError(null);
     setExported(null);
-    try {
-      loaded.set(await act());
-      void refreshProject(project.id);
-    } catch (failure) {
-      setError(failure);
-      throw failure;
-    }
+    loaded.set(await act());
+    void refreshProject(project.id);
   };
   const rules = () => loaded.value ?? [];
   const patch = (rule: Rule, body: RulePatch) =>
@@ -423,7 +431,7 @@ export function RulesPage({ project }: { project: Project }) {
       const fresh = await api!.patchRule(project.id, rule.id, body);
       return rules().map((r) => (r.id === fresh.id ? fresh : r));
     });
-  const quietly = (work: Promise<void>) => void work.catch(() => {});
+  const quietly = (work: Promise<void>) => work.catch(setError);
   /**
    * Accept every suggestion of one group. The backend accepts all of a
    * project's, or all of one discussion's, in one call; when this group is
@@ -518,7 +526,7 @@ export function RulesPage({ project }: { project: Project }) {
                 proposed.length > 1 && (
                   <Button
                     className="h-6"
-                    onClick={() => quietly(acceptGroup(origin, proposed))}
+                    onClick={() => void quietly(acceptGroup(origin, proposed))}
                   >
                     {t("rules.acceptAll")}
                   </Button>
@@ -531,22 +539,22 @@ export function RulesPage({ project }: { project: Project }) {
                 <ul className="rounded-lg border border-line">
                   {mine.map((rule) =>
                     rule.status === "ignored" ? (
-                      <IgnoredRule key={rule.id} rule={rule} onRestore={() => quietly(patch(rule, { status: "proposed" }))} />
+                      <IgnoredRule key={rule.id} rule={rule} onRestore={() => void quietly(patch(rule, { status: "proposed" }))} />
                     ) : rule.status === "proposed" ? (
-                      <ProposedRule key={rule.id} rule={rule} onPatch={(body) => patch(rule, body)} />
+                      <ProposedRule key={rule.id} rule={rule} onPatch={(body) => quietly(patch(rule, body))} onEdit={(changed) => patch(rule, changed)} />
                     ) : (
                       <ActiveRule
                         key={rule.id}
                         rule={rule}
-                        onPatch={(body) => quietly(patch(rule, body))}
+                        onPatch={(body) => void quietly(patch(rule, body))}
                         onEdit={rule.origin === "user" && rule.editable ? (changed) => patch(rule, changed) : undefined}
                         onDelete={
                           rule.origin === "user"
                             ? () =>
-                                change(async () => {
+                                quietly(change(async () => {
                                   await api!.deleteRule(project.id, rule.id);
                                   return rules().filter((r) => r.id !== rule.id);
-                                }).catch(() => {})
+                                }))
                             : undefined
                         }
                       />
