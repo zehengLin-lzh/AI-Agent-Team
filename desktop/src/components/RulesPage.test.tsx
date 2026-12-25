@@ -398,4 +398,17 @@ describe("a project's rules", () => {
     await click(withText(page.host, "[role=alert] button", "Try again"));
     expect(row("x1")).not.toBeNull();
   });
+
+  it("turns running the project's tests on and off, and says when nobody was asked yet", async () => {
+    const setRunTests = vi.fn(async () => project);
+    useStore.setState({ api: { ...api, setRunTests } as unknown as ApiClient });
+    page = await mount(<RulesPage project={{ ...project, run_tests: "" }} />);
+    const toggle = () => page.host.querySelector<HTMLElement>("[role=switch][aria-label^='Run this project']")!;
+    expect(page.host.textContent).toContain("You have not been asked yet");
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    await click(toggle());
+    await flush();
+    expect(setRunTests).toHaveBeenCalledWith("p1", true);
+    expect(refreshProject).toHaveBeenCalledWith("p1");
+  });
 });

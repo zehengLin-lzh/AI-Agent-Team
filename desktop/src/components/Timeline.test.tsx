@@ -835,4 +835,62 @@ describe("the task page", () => {
     expect([...host.querySelectorAll("code")].map((code) => code.textContent)).toEqual(expect.arrayContaining(["rename()", "todo.py"]));
   });
 });
+
+  describe("the project's tests", () => {
+    const built = (): TaskEvent[] => [
+      ev("user_message", { content: "Add a discount" }),
+      ev("task_status", { status: "running" }),
+      ev("stages", { stages: ["orchestrator", "planner", "executor", "reviewer"] }),
+      ...turn("PLAN_ATLAS", "Atlas", "1. Write discount.py"),
+    ];
+    const asked = () => [
+      ...built(),
+      ev("waiting_for_user", { agent: "REV_QUINN", about: "tests", question: "May this project's tests be run before each review?", questions: [] }),
+      ev("task_status", { status: "waiting_for_user" }),
+    ];
+    const tests = (data: Record<string, unknown>) => ev("tests", { command: "pytest", passed: null, failed: null, output: "", reason: "", detail: "", ...data });
+    const button = (name: string) => [...page.querySelectorAll("button")].find((b) => b.textContent === name)!;
+
+    it("asks on the page, saying what is run and where, and sends either answer", async () => {
+      const reply = render(asked());
+      expect(page.querySelector("[role=dialog]")).toBeNull();
+      expect(page.textContent).toContain("code an agent has just written");
+      await act(async () => button("Don't run them").click());
+      expect(reply).toHaveBeenLastCalledWith("Don't run them", []);
+      act(() => root.render(null));
+      const again = render(asked());
+      await act(async () => button("Run them").click());
+      expect(again).toHaveBeenLastCalledWith("Run them", []);
+    });
+
+    it("stops asking once answered, and does not count it among the questions", () => {
+      render([...asked(), ev("user_reply", { content: "Run them", answers: [] }), ev("task_status", { status: "running" })]);
+      expect(button("Run them")).toBeUndefined();
+      expect(page.textContent).not.toContain("answered");
+    });
+
+    it("shows the last result over the review and on the result page", () => {
+      const events = [
+        ...built(), ...turn("EXEC_KAI", "Kai", "Done."), ev("stage", { stage: "reviewer" }),
+        tests({ status: "failed", passed: 21, failed: 2, output: "E assert 1 == 2" }),
+        tests({ status: "running" }),
+        tests({ status: "passed", passed: 23, failed: 0 }),
+        ...turn("REV_QUINN", "Quinn", "Fine."), ev("complete", {}), ev("task_status", { status: "completed" }),
+      ];
+      render(events);
+      expect(page.textContent).toContain("23 passed");
+      act(() => [...page.querySelectorAll<HTMLElement>("[role=tab]")].find((b) => b.textContent?.includes("Review"))!.click());
+      expect(page.querySelector("section[aria-label=Tests]")!.textContent).toContain("23 passed");
+      expect(page.textContent).not.toContain("E assert");
+    });
+
+    it("says while they run, and why there is no result", () => {
+      render([...built(), ...turn("EXEC_KAI", "Kai", "Done."), ev("stage", { stage: "reviewer" }), tests({ status: "running" })]);
+      expect(page.querySelector("section[aria-label=Tests]")!.textContent).toContain("Running");
+      act(() => root.render(null));
+      render([...built(), ...turn("EXEC_KAI", "Kai", "Done."), ev("stage", { stage: "reviewer" }),
+        tests({ status: "not_run", reason: "missing", detail: "node_modules" })]);
+      expect(page.textContent).toContain("The tests need node_modules, which is not installed");
+    });
+  });
 });

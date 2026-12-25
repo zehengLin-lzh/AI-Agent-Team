@@ -4,7 +4,7 @@ import type { Task } from "../types";
 import { explainFailure } from "./failures";
 import { withoutCodeMarks } from "./labels";
 import { loadPrefs, noticesFor, oneLine, waitingCount, worthSending, type Notice } from "./notify";
-import { waitsForPlan } from "./tasks";
+import { asksAboutTests, waitsForPlan } from "./tasks";
 
 const sent = new Set<string>();
 
@@ -13,6 +13,9 @@ function wording(notice: Notice): { title: string; body: string } {
   const t = i18n.t.bind(i18n);
   if (notice.kind === "question" && waitsForPlan(task)) {
     return { title: t("notify.planTitle", { title: task.title }), body: t("notify.planBody") };
+  }
+  if (notice.kind === "question" && asksAboutTests(task)) {
+    return { title: t("notify.testsTitle", { title: task.title }), body: t("tests.ask") };
   }
   if (notice.kind === "question") {
     return {

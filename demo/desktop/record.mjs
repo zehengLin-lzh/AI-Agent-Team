@@ -201,6 +201,11 @@ try {
   await until(build, "the plan", 60_000);
   await sleep(1800);
   await click(build, "the button that starts the build");
+  // Asked once per project: may its tests be run on what the agents write?
+  const tests = byText("button", "Run them");
+  await until(tests, "the question about the tests");
+  await sleep(2200);
+  await click(tests, "the button that allows them");
   await moveTo(620, 560);
   // It finishes on the result page: what was done, and each file it changed.
   const merge = byText("[role=tabpanel] button", "main");

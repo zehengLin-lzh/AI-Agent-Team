@@ -6,6 +6,19 @@
 
 ### Added
 
+- **The project's tests are run before the review** (25 December). A
+  reviewer can only read, so it returned good work because "the tests
+  were not run". The tests now run on what was written, in a throwaway
+  copy inside a macOS sandbox (no writing elsewhere, no internet, no
+  keys), and the reviewer is given the result. You are asked once per
+  project, since this runs code an agent has just written; the switch
+  is on the project's Rules page. The result is shown over the review
+  and on the result page. Python (pytest, unittest) and JavaScript
+  (`npm test`, `node --test`) are recognised, with the packages the
+  project already has; nothing is installed. What the sandbox refuses,
+  a missing package or a test that never ends is reported as "not run",
+  never as a fault in the work. pytest is now installed with the app.
+
 - **Projects, with their rules, documents and artifacts** (25 December).
   A folder a task runs in is now a project that is kept: `projects`,
   with its own store in `data/projects.db`. Under each project the task
@@ -271,6 +284,12 @@
     backend stops are marked `interrupted` and are not resumed.
 
 ### Changed
+
+- **One agent reviews, not two** (25 December). In all 11 stored runs
+  where Quinn and Lena both reviewed, they came to the same verdict,
+  over five calls that were most of the cost of a small task. Quinn now
+  reviews alone, in one call, with the test results and with the user's
+  side of things in her brief.
 
 - **You accept the plan before anything is built** (25 December). When
   the plan is written the task waits: build it, or say what should change

@@ -66,6 +66,30 @@ def _normalize(path: str) -> str:
     return str(Path(path).expanduser().resolve())
 
 
+class TestConsent:
+    """Whether one project's tests may be run, read when it matters and kept once answered.
+
+    The tests run code an agent has just written, so nothing is run until the
+    user has said yes for that project. Two tasks may be at work in it at once:
+    the answer given to one holds for the other.
+    """
+    __test__ = False        # not a test class, whatever its name says to pytest
+
+    def __init__(self, store: ProjectStore, project_id: str, original: Path):
+        self._store = store
+        self._project_id = project_id
+        self.original = original        # the user's own copy of the folder the task works in
+
+    def get(self) -> str:
+        """"" (not asked yet), "yes" or "no". A project taken off the list meanwhile is a no."""
+        project = self._store.get_project(self._project_id)
+        return project.run_tests if project else "no"
+
+    def set(self, answer: str) -> None:
+        if self._store.get_project(self._project_id) is not None:
+            self._store.update_project(self._project_id, run_tests="yes" if answer == "yes" else "no")
+
+
 class ProjectService:
     def __init__(self, store: ProjectStore, tasks=None, *, llm: Llm | None = None,
                  team_round: TeamRound | None = None):
@@ -196,7 +220,7 @@ class ProjectService:
             "source": project.source, "git_url": project.git_url, "created_at": project.created_at,
             "head": head[:8] if head else None,
             "stale": bool(project.docs_version and analysis.commit and head and head != analysis.commit),
-            "languages": project.languages, "files": project.files,
+            "languages": project.languages, "files": project.files, "run_tests": project.run_tests,
             "analysis": {**analysis.to_dict(), "commit": analysis.commit[:8] if analysis.commit else None},
             "counts": self._counts(project),
         }
@@ -535,6 +559,19 @@ class ProjectService:
             brief=self.store.get_docs(project.id).brief, subdir="" if subdir == "." else subdir,
             local_model=_local_model(),
         )
+
+    def test_consent(self, task) -> "TestConsent | None":
+        """What the user said about running the tests of a task's project; None without a project."""
+        project = self.store.get_project(task.project_id) if task.project_id else None
+        if project is None:
+            return None
+        folder = Path(task.repo_path) / task.repo_subdir if task.repo_path else Path(_normalize(task.execution_path))
+        return TestConsent(self.store, project.id, folder)
+
+    def set_run_tests(self, project_id: str, allowed: bool) -> Project:
+        project = self.get(project_id)
+        self.store.update_project(project.id, run_tests="yes" if allowed else "no")
+        return self.get(project_id)
 
     def record_run(self, task, team) -> None:
         """Keep what a finished run produced, and count the rules it carried."""

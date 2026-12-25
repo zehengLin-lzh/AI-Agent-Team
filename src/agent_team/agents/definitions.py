@@ -129,13 +129,17 @@ AGENT_REGISTRY: list[AgentSpec] = [
         "Surface integration mismatches.",
         "coding",
     ),
-    # -- Reviewer (2 agents) --
+    # -- Reviewer --
+    # One reviews. In every stored run where both did, they came to the same
+    # verdict, over five calls. Lena stays known for the runs she took part in.
     AgentSpec(
         "REV_QUINN", "Quinn", "QA Lead", "reviewer",
         "#f43f5e",
         "You are a senior QA lead. Validate output against the plan and solution. "
         "Check correctness, completeness, consistency, and constraint adherence. "
-        "Distinguish blocking issues (must fix) from non-blocking observations.",
+        "Distinguish blocking issues (must fix) from non-blocking observations. "
+        "Look at it as the person who will use it as well: something technically "
+        "correct can still fail them if it is confusing or leaves out what they need.",
         "reasoning",
     ),
     AgentSpec(
@@ -253,34 +257,34 @@ MEDIUM_PHASE_ORDER: dict[AgentMode, list[list[str]]] = {
         ["ORCH_LUMUSI", "ORCH_IVOR"],
         ["THINK_SOREN"],
         ["PLAN_ATLAS"],
-        ["REV_QUINN", "REV_LENA"],
+        ["REV_QUINN"],
     ],
     AgentMode.CODING: [
         ["ORCH_LUMUSI", "ORCH_IVOR"],
         ["THINK_SOREN"],
         ["PLAN_ATLAS"],
         ["EXEC_KAI"],
-        ["REV_QUINN", "REV_LENA"],
+        ["REV_QUINN"],
     ],
     AgentMode.BRAINSTORMING: [
         ["ORCH_LUMUSI", "ORCH_IVOR"],
         ["THINK_SOREN"],
         ["PLAN_ATLAS"],
-        ["REV_QUINN", "REV_LENA"],
+        ["REV_QUINN"],
     ],
     AgentMode.ARCHITECTURE: [
         ["ORCH_LUMUSI", "ORCH_IVOR"],
         ["THINK_SOREN"],
         ["PLAN_ATLAS"],
         ["EXEC_KAI"],
-        ["REV_QUINN", "REV_LENA"],
+        ["REV_QUINN"],
     ],
     AgentMode.EXECUTION: [
         ["ORCH_LUMUSI", "ORCH_IVOR"],
         ["THINK_SOREN"],
         ["PLAN_ATLAS"],
         ["EXEC_KAI"],
-        ["REV_QUINN", "REV_LENA"],
+        ["REV_QUINN"],
     ],
 }
 
@@ -290,7 +294,7 @@ COMPLEX_PHASE_ORDER: dict[AgentMode, list[list[str]]] = {
         ["THINK_SOREN", "THINK_MIKA"],
         ["THINK_VERA"],
         ["PLAN_ATLAS", "PLAN_NORA"],
-        ["REV_QUINN", "REV_LENA"],
+        ["REV_QUINN"],
     ],
     AgentMode.CODING: [
         ["ORCH_LUMUSI", "ORCH_IVOR"],
@@ -299,14 +303,14 @@ COMPLEX_PHASE_ORDER: dict[AgentMode, list[list[str]]] = {
         ["PLAN_ATLAS", "PLAN_NORA"],
         ["EXEC_KAI", "EXEC_DEV"],
         ["EXEC_SAGE"],
-        ["REV_QUINN", "REV_LENA"],
+        ["REV_QUINN"],
     ],
     AgentMode.BRAINSTORMING: [
         ["ORCH_LUMUSI", "ORCH_IVOR"],
         ["THINK_SOREN", "THINK_MIKA"],
         ["THINK_VERA"],
         ["PLAN_ATLAS", "PLAN_NORA"],
-        ["REV_QUINN", "REV_LENA"],
+        ["REV_QUINN"],
     ],
     AgentMode.ARCHITECTURE: [
         ["ORCH_LUMUSI", "ORCH_IVOR"],
@@ -315,7 +319,7 @@ COMPLEX_PHASE_ORDER: dict[AgentMode, list[list[str]]] = {
         ["PLAN_ATLAS", "PLAN_NORA"],
         ["EXEC_KAI", "EXEC_DEV"],
         ["EXEC_SAGE"],
-        ["REV_QUINN", "REV_LENA"],
+        ["REV_QUINN"],
     ],
     AgentMode.EXECUTION: [
         ["ORCH_LUMUSI", "ORCH_IVOR"],
@@ -324,7 +328,7 @@ COMPLEX_PHASE_ORDER: dict[AgentMode, list[list[str]]] = {
         ["PLAN_ATLAS", "PLAN_NORA"],
         ["EXEC_KAI", "EXEC_DEV"],
         ["EXEC_SAGE"],
-        ["REV_QUINN", "REV_LENA"],
+        ["REV_QUINN"],
     ],
 }
 

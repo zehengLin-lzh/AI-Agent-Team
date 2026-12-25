@@ -124,7 +124,7 @@ Legacy single-agent pipeline for quick, focused tasks.
 | 04 Verify | REVIEWER | Quality review, fix loops (up to 3) |
 
 ### Medium Tasks (7 LLM calls)
-Dual orchestrator + reviewer with named agents.
+Dual orchestrator, one reviewer, with named agents.
 
 | Phase | Agents | Role |
 |---|---|---|
@@ -132,7 +132,7 @@ Dual orchestrator + reviewer with named agents.
 | 02 Think | Soren | Systems architect — deep analysis |
 | 03 Plan | Atlas | Project lead — execution plan |
 | 04 Execute | Kai | Senior implementer — write code |
-| 05 Review | Quinn → Lena | QA lead + user advocate review quality |
+| 05 Review | Quinn | QA lead; is given the result of the project's own tests |
 
 ### Complex Tasks (10+ LLM calls)
 Full 12-agent pipeline with parallel groups and synthesis.
@@ -145,7 +145,7 @@ Full 12-agent pipeline with parallel groups and synthesis.
 | 03 Plan | Atlas → Nora | Project lead + dependency mapper |
 | 04 Execute | Kai → Dev | Implementer + artifact builder |
 | 04b Integrate | Sage | Integration specialist — merge outputs |
-| 05 Review | Quinn → Lena | QA lead + user advocate |
+| 05 Review | Quinn | QA lead; is given the result of the project's own tests |
 
 Each multi-agent stage uses **sequential discussion**: Agent 1 produces output, Agent 2 reviews it and adds their perspective, then the lead agent synthesizes both into a single canonical output for downstream stages. Stages communicate via structured `---HANDOFF---` blocks with pass/blocked status.
 
@@ -400,6 +400,7 @@ curl -X POST localhost:8000/tasks -H 'Content-Type: application/json' \
 - **Replying over the stream**: send `{"type": "reply", "content": "..."}` on the WebSocket.
 - **Questions**: a `waiting_for_user` event has the whole ask as text in `question` and, question by question, in `questions`: `[{id, text, multi, options}]` (no options means a typed answer). A client that shows them one by one can send `answers: [{question, answer}]` with its reply; `content` is still required and is what the agents read. Understanding and planning are the only stages that ask, each at most once.
 - **The plan**: before a task builds, it sends a `waiting_for_user` event with `"about": "plan"`. Reply `Build it` to go on; any other reply is taken as a change, and the plan is written and shown again. A task made from a discussion's plan does not ask.
+- **The project's tests**: before each review the backend runs the project's own tests on what was written, and gives the reviewer the result. It asks first, once per project, with a `waiting_for_user` event whose `about` is `"tests"`: reply `Run them` to allow it, anything else refuses. The answer is kept as the project's `run_tests` (`""`, `"yes"`, `"no"`) and changed with `PATCH /projects/{id}` `{"run_tests": true}`, or on the project's Rules page. A `tests` event carries `status` (`running`, `passed`, `failed`, `not_run`), `command`, `passed`, `failed`, the end of the `output`, `failed_before` (they failed without this work too), and a `reason` when nothing was run. The tests run in a throwaway copy of the folder, without its `.env` files, inside macOS's `sandbox-exec`: they can write only there, reach only this computer's own address, and cannot read `~/.ssh`, the keychain and the like, or the app's own data. They still run code nobody has read, which is why you are asked. pytest, unittest, `npm test` and `node --test` are recognised; packages are taken from the project's own `.venv` or `node_modules` and never installed. They are stopped after 120 seconds. On other systems nothing is run. The command line does not run them.
 - **Stages**: a `stages` event lists the stages this run goes through, in order (`orchestrator`, `thinker`, `planner`, `executor`, `reviewer`), so a client can show progress.
 - **Outcome**: a run that was reviewed sends an `outcome` event before `complete`: `{summary, verdict}`, read from the two lines every review now closes with. `summary` is one or two sentences on what was done, in the user's language; `verdict` is `approved`, `needs_work` or empty. Either may be empty when the reviewer left its line out.
 - **Isolation**: a task that writes into a git repository with at least one commit gets a branch (`task/<title>-<id>`) and a worktree under `data/worktrees/` (`AGENT_TEAM_WORKTREES_DIR`), cut from `HEAD`. When it ends with changes its `review` is `pending` until you accept or discard. A merge that would conflict or overwrite uncommitted changes is refused with 409 `{code, message, files}` and leaves the repository as it was.

@@ -220,6 +220,8 @@ class GraphExecutor:
                 plan_settled = True
                 if hasattr(self.team, "settle_plan"):
                     await self.team.settle_plan(self.graph)
+                if hasattr(self.team, "settle_tests"):
+                    await self.team.settle_tests()
 
             if len(ready) == 1:
                 await self._execute_node(ready[0])
@@ -249,6 +251,9 @@ class GraphExecutor:
                 perspectives = self._peer_perspectives(node)
                 if perspectives:
                     instruction = f"{instruction}\n\nAll perspectives:\n{perspectives}".strip()
+                if node.config.stage == "reviewer" and hasattr(self.team, "check_the_work"):
+                    results = await self.team.check_the_work(self.graph.stage_output("executor"))
+                    instruction = f"{instruction}\n\n{results}".strip()
                 output = await self.team.run_agent(
                     node.config.agent_id,
                     extra_instruction=instruction,

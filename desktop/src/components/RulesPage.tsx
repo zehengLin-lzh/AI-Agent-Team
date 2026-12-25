@@ -431,6 +431,11 @@ export function RulesPage({ project }: { project: Project }) {
       const fresh = await api!.patchRule(project.id, rule.id, body);
       return rules().map((r) => (r.id === fresh.id ? fresh : r));
     });
+  const allowTests = async (allowed: boolean) => {
+    setError(null);
+    await api!.setRunTests(project.id, allowed);
+    await refreshProject(project.id);
+  };
   const quietly = (work: Promise<void>) => work.catch(setError);
   /**
    * Accept every suggestion of one group. The backend accepts all of a
@@ -469,6 +474,16 @@ export function RulesPage({ project }: { project: Project }) {
         <Button onClick={() => setAdding(true)}>{t("rules.add")}</Button>
         <Button onClick={() => void onExport()}>{t("rules.export")}</Button>
       </PageHead>
+
+      {project.run_tests !== undefined && (
+        <section className="mb-3 flex items-start gap-2.5 rounded-lg border border-line px-3 py-2.5">
+          <span className="mt-0.5"><Switch on={project.run_tests === "yes"} label={t("tests.setting")} onChange={(on) => void quietly(allowTests(on))} /></span>
+          <div className="min-w-0">
+            <p className="font-medium">{t("tests.setting")}</p>
+            <p className="mt-0.5 max-w-[78ch] text-small text-ink-soft">{t(project.run_tests ? "tests.settingHint" : "tests.settingUnasked")}</p>
+          </div>
+        </section>
+      )}
 
       <div role="group" aria-label={t("rules.filter")} className="flex flex-wrap gap-1.5">
         <FilterChip pressed={filter === "all"} onClick={() => setFilter("all")}>{t("rules.filterAll")} {counted.length}</FilterChip>

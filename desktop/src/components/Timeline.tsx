@@ -9,7 +9,7 @@ import {
   type AgentItem, type QuestionItem, type Result, type ResultFile, type Section, type Step, type StepKey,
 } from "../state/sections";
 import { localNote } from "../state/labels";
-import { shortCount, usedTokens, type Timeline as TimelineState } from "../state/timeline";
+import { shortCount, usedTokens, type TestResult, type Timeline as TimelineState } from "../state/timeline";
 import type { AskedQuestion, ChangedFile, ReplyAnswer } from "../types";
 import { isActive } from "../types";
 import { QuestionForm } from "./QuestionForm";
@@ -177,6 +177,10 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 /** What the backend takes as "build this plan as it stands"; anything else is a change to it. */
 const PLAN_ACCEPTED = "Build it";
+
+/** What the backend takes as "their tests may be run", now and in later tasks of the project. */
+const TESTS_ALLOWED = "Run them";
+const TESTS_REFUSED = "Don't run them";
 
 /** Every turn of a stage, for the reader who wants to see how it got there. */
 function Turns({ turns, label, closeOn }: { turns: AgentItem[]; label: string; closeOn: number }) {
@@ -432,6 +436,74 @@ function PlanDecision({ planned, onReply }: { planned: boolean; onReply: (conten
   );
 }
 
+/** Asked once per project: running the tests runs code an agent has just written. */
+function TestsDecision({ onReply }: { onReply: (content: string) => Promise<void> }) {
+  const { t } = useTranslation();
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const send = async (content: string) => {
+    setSending(true);
+    setError("");
+    try {
+      await onReply(content);
+    } catch (e) {
+      setError(errorMessage(e));
+      setSending(false);
+    }
+  };
+  return (
+    <section aria-label={t("tests.label")} className="mb-4 rounded-lg border border-wait-line bg-raised px-3.5 py-3 shadow-lg">
+      <p className="font-medium">{t("tests.ask")}</p>
+      <p className="mt-1 max-w-[78ch] text-small text-ink-soft">{t("tests.why")}</p>
+      <p className="mt-1 max-w-[78ch] text-small text-ink-soft">{t("tests.held")}</p>
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        <Button variant="primary" disabled={sending} onClick={() => void send(TESTS_ALLOWED)}>
+          {sending ? t("ask.sending") : t("tests.allow")}
+        </Button>
+        <Button disabled={sending} onClick={() => void send(TESTS_REFUSED)}>{t("tests.refuse")}</Button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-small text-fail">{error}</p>}
+    </section>
+  );
+}
+
+/** "23 passed", "2 failed, 21 passed": how the tests went, in a few words. */
+function useTestWords() {
+  const { t } = useTranslation();
+  return ({ status, passed, failed }: TestResult): string => {
+    if (status === "passed") return passed ? t("tests.passed", { count: passed }) : t("tests.passedAll");
+    if (status === "failed") return failed ? t("tests.failed", { count: failed, passed: passed ?? 0 }) : t("tests.failedAll");
+    return t(status === "running" ? "tests.running" : "tests.notRun");
+  };
+}
+
+/** Over the review: what the tests said, which is what the reviewer was given to go by. */
+function TestsLine({ tests, live }: { tests: TestResult; live: boolean }) {
+  const { t } = useTranslation();
+  const words = useTestWords();
+  if (tests.status === "running" && !live) return null;       // the run stopped while they ran
+  const tone = { passed: "text-done", failed: "text-fail", running: "text-ink-soft", not_run: "text-ink-soft" }[tests.status];
+  return (
+    <section aria-label={t("tests.title")} className="mb-3 rounded-lg bg-surface px-3 py-2 text-small">
+      <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span className="font-medium">{t("tests.title")}</span>
+        <span className={tone}>{words(tests)}</span>
+        {tests.command && <code className="min-w-0 font-mono text-mini text-ink-soft [overflow-wrap:anywhere]">{tests.command}</code>}
+      </p>
+      {tests.status === "not_run" && (
+        <p className="mt-0.5 text-ink-soft">{t(`tests.reason.${tests.reason || "setup"}`, { detail: tests.detail })}</p>
+      )}
+      {tests.failedBefore && <p className="mt-0.5 text-ink-soft">{t("tests.failedBefore")}</p>}
+      {tests.status !== "passed" && tests.output && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-accent hover:underline">{t("tests.output")}</summary>
+          <pre className="mt-1 max-h-72 overflow-auto rounded-md border border-line bg-code p-3 font-mono text-mini leading-snug">{tests.output}</pre>
+        </details>
+      )}
+    </section>
+  );
+}
+
 function StagePanel({ section, closeOn, whole }: { section: Stage; closeOn: number; whole?: boolean }) {
   const { t } = useTranslation();
   const { turns, stage } = section;
@@ -614,6 +686,7 @@ function ResultPanel({
 }) {
   const { t, i18n } = useTranslation();
   const span = useSpan();
+  const testWords = useTestWords();
   const { end, review, files, errors, warnings, stumbled, models, seconds, reviewed } = result;
   const outcome = timeline.outcome;
   const status = end?.status;
@@ -667,6 +740,14 @@ function ResultPanel({
               tone={verdict === "approved" ? "text-done" : verdict === "needs_work" ? "text-warn" : "text-ink-soft"}
             >
               {t(`verdict.${verdict || "none"}`)}
+            </Figure>
+          )}
+          {timeline.tests && timeline.tests.status !== "running" && timeline.tests.reason !== "no_tests" && (
+            <Figure
+              label={t("tests.title")}
+              tone={timeline.tests.status === "passed" ? "text-done" : timeline.tests.status === "failed" ? "text-fail" : "text-ink-soft"}
+            >
+              {testWords(timeline.tests)}
             </Figure>
           )}
           {seconds != null && seconds > 0 && <Figure label={t("result.took")}>{span(seconds)}</Figure>}
@@ -800,9 +881,11 @@ export function Timeline({
   const stages = sections.filter((s): s is Stage => s.kind === "stage");
   const request = sections.find((s) => s.kind === "request");
   const everyAsk = timeline.items.filter((i): i is QuestionItem => i.kind === "question");
-  const asked = everyAsk.filter((q) => !q.aboutPlan);
+  const asked = everyAsk.filter((q) => !q.aboutPlan && !q.aboutTests);
   const plans = everyAsk.filter((q) => q.aboutPlan);
   const undecided = timeline.status === "waiting_for_user" ? plans.find((q) => q.answer === undefined) : undefined;
+  const lastAsk = everyAsk.at(-1);
+  const testsAsked = timeline.status === "waiting_for_user" && lastAsk?.aboutTests && lastAsk.answer === undefined ? lastAsk : undefined;
   const wishes = plans.filter((q) => q.answer && q.answer !== PLAN_ACCEPTED);
   const answered = asked.filter((q) => q.answer !== undefined);
   const pending = timeline.status === "waiting_for_user" ? asked.findLast((q) => q.answer === undefined) : undefined;
@@ -858,6 +941,7 @@ export function Timeline({
           onAsk={() => setAsking(true)}
         />
       )}
+      {testsAsked && onReply && <TestsDecision key={testsAsked.id} onReply={(content) => onReply(content, [])} />}
       {selected ? (
         <div
           role={tabs.length ? "tabpanel" : undefined}
@@ -879,9 +963,10 @@ export function Timeline({
               {selected === "plan" && wishes.map((q) => (
                 <p key={q.id} className="mb-2 text-small text-ink-soft [overflow-wrap:anywhere]">{t("plan.asked", { wish: q.answer })}</p>
               ))}
+              {selected === "review" && timeline.tests && <TestsLine tests={timeline.tests} live={active} />}
               {section ? (
                 <StagePanel key={section.id} section={section} closeOn={answered.length} whole={selected === "plan" && Boolean(undecided)} />
-              ) : !(selected === "plan" && undecided) && (
+              ) : !(selected === "plan" && undecided) && !(testsAsked || (selected === "review" && timeline.tests?.status === "running" && active)) && (
                 <p className="text-ink-faint">
                   {t(active && tabs.some((tab) => tab.key === selected && tab.state === "current") ? "section.thinking" : "section.notStarted")}
                 </p>

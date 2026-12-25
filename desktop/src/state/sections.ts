@@ -109,7 +109,7 @@ export function buildSections(timeline: Timeline): { sections: Section[]; steps:
         if (worthShowing(item)) (lastStage ? lastStage.notes : early).push(item);
         break;
       case "question":
-        if (item.aboutPlan) break;      // shown with the plan it is about
+        if (item.aboutPlan || item.aboutTests) break;      // asked on the page itself
         sections.push({ kind: "question", id: item.id, item, stage: stageOf(item.agent) });
         break;
       case "review":
@@ -149,10 +149,11 @@ function buildSteps(timeline: Timeline, sections: Section[]): Step[] {
   const status = timeline.status;
   const over = status !== null && !isActive(status);
   let current: StepKey | null = null;
+  const lastAsk = timeline.items.findLast((i) => i.kind === "question");
   if (over) {
     current = status === "completed" ? null : "result";
-  } else if (status === "waiting_for_user") {
-    current = timeline.items.findLast((i) => i.kind === "question")?.aboutPlan ? "plan" : "ask";
+  } else if (status === "waiting_for_user" && !lastAsk?.aboutTests) {
+    current = lastAsk?.aboutPlan ? "plan" : "ask";
   } else {
     const open = Object.values(timeline.open);
     const item = timeline.items[open.length ? Math.max(...open) : -1];

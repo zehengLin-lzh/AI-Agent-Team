@@ -112,6 +112,10 @@ export type TaskLine =
 export const waitsForPlan = (task: Task): boolean =>
   task.status === "waiting_for_user" && task.pending_question?.about === "plan";
 
+/** The task waits to be told whether the project's tests may be run. */
+export const asksAboutTests = (task: Task): boolean =>
+  task.status === "waiting_for_user" && task.pending_question?.about === "tests";
+
 export function taskLine(task: Task, agent: string | null): TaskLine {
   if (task.status === "waiting_for_user") return waitsForPlan(task) ? { kind: "waiting", plan: true } : { kind: "waiting" };
   if (task.status === "running") return { kind: "running", agent };

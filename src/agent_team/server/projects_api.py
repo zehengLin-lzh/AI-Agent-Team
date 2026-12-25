@@ -27,7 +27,7 @@ import asyncio
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 from agent_team.projects import (
     ProjectConflictError, ProjectInputError, ProjectNotFoundError, ProjectService,
@@ -57,6 +57,12 @@ class AddProjectRequest(BaseModel):
     url: str = ""           # git: what to clone
     dest: str = ""          # git: the folder to clone into
     analyze: bool = False
+
+
+class ProjectChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_tests: StrictBool       # may its tests be run before a review
 
 
 class RuleRequest(BaseModel):
@@ -175,6 +181,15 @@ async def delete_project(project_id: str, projects: ProjectService = Depends(get
         projects.delete(project_id)
     except _HANDLED as exc:
         raise _fail(exc)
+
+
+@router.patch("/{project_id}")
+async def change_project(project_id: str, body: ProjectChange,
+                         projects: ProjectService = Depends(get_projects)):
+    try:
+        return await _described(projects, projects.set_run_tests(project_id, body.run_tests))
+    except _HANDLED as exc:
+        raise _fail(exc) from None
 
 
 @router.post("/{project_id}/analysis", status_code=202)

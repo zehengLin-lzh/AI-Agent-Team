@@ -86,6 +86,9 @@ class TaskRouter:
         elif plan_only:
             phase_order = [g for g in phase_order if not _exec_rev_ids.intersection(g)]
 
+        # A domain's review criteria are about files; without a build there are none.
+        builds = any(_stage_for_agent(group[0]) == "executor" for group in phase_order)
+
         graph = TaskGraph()
         prev_stage_nodes: list[str] = []
 
@@ -109,7 +112,7 @@ class TaskRouter:
                 extra = ""
                 if domain_plugin and stage_name == "executor":
                     extra = domain_plugin.get_executor_prompt()
-                elif domain_plugin and stage_name == "reviewer":
+                elif domain_plugin and stage_name == "reviewer" and builds:
                     extra = domain_plugin.get_reviewer_prompt()
                 graph.add_node(TaskNode(
                     id=node_id,

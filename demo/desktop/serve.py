@@ -246,6 +246,36 @@ def build_pipeline(text: dict, speed: float):
             context.block(agent)
         await emitter.emit("project_context", context.report())
 
+    async def may_test(emitter, task):
+        """The project's answer about running its tests, asked for once, as the real pipeline does."""
+        from agent_team.server import app as backend
+        consent = backend._projects.test_consent(task) if backend._projects else None
+        if consent is not None and not consent.get():
+            ask = "May this project's tests be run before each review?"
+            await emitter.emit("waiting_for_user", {
+                "agent": "REV_QUINN", "about": "tests", "question": ask,
+                "questions": [{"id": "q1", "text": ask, "multi": False, "options": ["Run them", "Don't run them"]}],
+            })
+            consent.set("yes" if (await emitter.receive()).get("content") == "Run them" else "no")
+        return consent
+
+    async def tested(emitter, task, consent) -> None:
+        """Run the sample project's tests for real, and show how they went."""
+        from agent_team.files.testrun import TestReport, TestRun, sandbox_works
+        await emitter.emit("stage", {"stage": "reviewer"})
+        if consent is None:
+            return
+        if not sandbox_works():
+            report = TestReport("not_run", reason="no_sandbox")
+        elif consent.get() != "yes":
+            report = TestReport("not_run", reason="refused")
+        else:
+            await emitter.emit("tests", {"status": "running"})
+            async with TestRun(task.execution_path, {}) as run:
+                report = await run.run()
+            await pause(0.8)
+        await emitter.emit("tests", report.to_dict())
+
     async def planned(emitter, task) -> None:
         """A task that builds the plan a discussion reached: no question, no planning."""
         await emitter.emit("status", {"message": text["reading"], "phase": "setup"})
@@ -253,7 +283,9 @@ def build_pipeline(text: dict, speed: float):
         await emitter.emit("stages", {"stages": ["executor", "reviewer"]})
         write(task, {"discount.py": DISCOUNT_PY, "checkout.py": CHECKOUT_PY,
                      "tests/test_discount.py": TEST_DISCOUNT_PY, "tests/test_checkout.py": TEST_CHECKOUT_PY})
+        consent = await may_test(emitter, task)
         await say(emitter, "EXEC_KAI", text["kai"])
+        await tested(emitter, task, consent)
         await say(emitter, "REV_QUINN", text["quinn"])
         await emitter.emit("outcome", {"summary": text["summary"], "verdict": "approved"})
         await rules_carried(emitter, task, ["EXEC_KAI", "REV_QUINN"])
@@ -282,6 +314,7 @@ def build_pipeline(text: dict, speed: float):
             if (await emitter.receive()).get("content") == "Build it":
                 break
             await say(emitter, "PLAN_ATLAS", text["atlas"])
+        consent = await may_test(emitter, task)
         await emitter.emit("stage", {"stage": "executor"})
         write(task, {"discount.py": DISCOUNT_PY})
         await pause(0.8)
@@ -292,6 +325,7 @@ def build_pipeline(text: dict, speed: float):
             "README.md": SEED_FILES["README.md"]
             + "\nPass a discount code as `checkout(cart, code)`. An unknown or expired code\nleaves the price unchanged and the note says why.\n",
         })
+        await tested(emitter, task, consent)
         await say(emitter, "REV_QUINN", text["quinn"])
         await emitter.emit("outcome", {"summary": text["summary"], "verdict": "approved"})
         await rules_carried(emitter, task, ["PLAN_ATLAS", "EXEC_KAI", "REV_QUINN"])

@@ -50,6 +50,7 @@ async def build_team(
     announce_mcp: bool = False,
     project=None,
     confirm_plan: bool = False,
+    tests=None,
 ) -> AgentTeam:
     """Create an AgentTeam and attach MCP tools — shared by /ws, /ask and tasks.
 
@@ -64,6 +65,7 @@ async def build_team(
         prior_phase_outputs=prior_phase_outputs,
         project=project,
         confirm_plan=confirm_plan,
+        tests=tests,
     )
     if session_context:
         team.session_context = session_context
@@ -124,6 +126,7 @@ async def _run_task_pipeline(emitter: TaskEmitter, task: Task) -> None:
         project=projects.context_for_task(task) if projects else None,
         # A plan that came from a discussion was accepted there.
         confirm_plan=not task.prior_plan,
+        tests=projects.test_consent(task) if projects else None,
     )
     try:
         await team.run(task.prompt, mode=task.mode)
