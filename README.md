@@ -472,6 +472,8 @@ A suggested rule does nothing until you accept it. Active rules are added to the
 
 **Discussions** are for talking work through before anyone writes code. One agent (Atlas) answers each message, having read the project's rules, brief and the files the message is about; it changes nothing. "Ask the team" runs one round of the brainstorming pipeline instead. Once it is clear what to build, the discussion carries a plan, and "Implement this plan" starts a coding task that builds that plan as it stands, skipping the planning stage.
 
+**Chats** are discussions that belong to no project, for ideas and questions that need no repository. Nothing is read and nothing is changed. If a chat does arrive at a plan, it can be built in a project you pick.
+
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/projects` | Add a project: `{source: "local", path}` or `{source: "git", url, dest}`, with `analyze: true` to write its documents straight away |
@@ -484,9 +486,10 @@ A suggested rule does nothing until you accept it. Active rules are added to the
 | POST | `/projects/{id}/rules/accept-all`, `/rules/export` | Accept every suggestion; write the rule file |
 | GET | `/projects/{id}/artifacts`, `/artifacts/{id}` | What tasks produced |
 | POST | `/projects/{id}/discussions` | Start a discussion: `{content}` |
-| GET | `/discussions`, `/discussions/{id}` | Discussions (poll while `pending`) |
+| POST | `/discussions` | Start a chat that belongs to no project: `{content}` |
+| GET | `/discussions`, `/discussions/{id}` | Discussions and chats (a chat has `project_id: null`; poll while `pending`) |
 | POST | `/discussions/{id}/messages` | `{content}`, or `{team: true}` for a round by the whole team |
-| POST | `/discussions/{id}/implement` | Start the coding task; returns `{task, discussion}` |
+| POST | `/discussions/{id}/implement` | Start the coding task; returns `{task, discussion}`. A chat names where: `{project_id}` |
 
 The analysis is a small in-repo implementation behind one function (`projects/analysis.py: analyse`), so a dedicated analyser can replace it without touching the rest.
 
@@ -647,3 +650,17 @@ cd "AI Agent Team"
 | Model not found | Run `ollama pull qwen2.5-coder:7b` |
 | Agents give short output | Switch to a larger model (`/model qwen2.5-coder:14b`) |
 | Timeout errors | Increase timeout in `src/agent_team/config.py` |
+
+---
+
+## License
+
+Mat Agent Team is source-available under the [Business Source License 1.1](LICENSE) (BUSL-1.1).
+
+- **Non-production use** (development, testing, evaluation, education, research) is permitted without restriction.
+- **Production use** is permitted under the Additional Use Grant in [LICENSE](LICENSE), with one exception: you may not offer Mat Agent Team to third parties on a hosted or embedded basis as an offering that competes with the Licensor's paid version(s).
+- On **2030-12-25** (the Change Date), or four years after a version is first published, whichever comes first, that version converts to the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
+For licensing outside the Additional Use Grant, open an issue on this repository.
+
+Copyright (c) 2026 Zeheng Lin.
