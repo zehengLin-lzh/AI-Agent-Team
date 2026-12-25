@@ -79,6 +79,7 @@ export function pageProject(s: {
   if (!page) return null;
   if (page.kind === "project") return page.id;
   if (page.kind === "newDiscussion") return page.project;
+  if (page.kind === "newChat") return null;
   return s.discussions.find((d) => d.id === page.id)?.project_id ?? null;
 }
 

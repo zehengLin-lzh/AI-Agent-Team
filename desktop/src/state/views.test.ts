@@ -39,6 +39,14 @@ describe("views", () => {
     expect(viewHash({ kind: "newDiscussion", project: "p1" })).toBe("#/");
   });
 
+  it("gives the form that starts a chat an address to come back to, but no tab", () => {
+    expect(viewHash({ kind: "newChat" })).toBe("#/chat/new");
+    expect(parseHash("#/chat/new")).toEqual({ kind: "newChat" });
+    expect(tabKey({ kind: "newChat" })).toBeNull();
+    for (const hash of ["#/chat", "#/chat/", "#/chat/new/x", "#/chat/c1"]) expect(parseHash(hash)).toBeNull();
+    expect(viewOf({ selected: null, page: { kind: "newChat" } })).toEqual({ kind: "newChat" });
+  });
+
   it("shows the page when there is one, else the selected task, else the new-task form", () => {
     expect(viewOf({ selected: null, page: null })).toEqual({ kind: "compose" });
     expect(viewOf({ selected: "t1", page: null })).toEqual({ kind: "task", id: "t1" });

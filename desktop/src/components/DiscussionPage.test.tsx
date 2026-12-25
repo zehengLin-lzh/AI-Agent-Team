@@ -20,6 +20,7 @@ describe("a discussion", () => {
     getDiscussion: vi.fn(),
     postMessage: vi.fn(),
     createDiscussion: vi.fn(),
+    createChat: vi.fn(),
     implementDiscussion: vi.fn(),
     savePlan: vi.fn(async () => ({})),
     getProject: vi.fn(async () => makeProject()),
@@ -263,6 +264,140 @@ describe("a discussion", () => {
       expect(page.host.querySelector("textarea")).toBeNull();
       await click(withText(page.host, "button", "Import project"));
       expect(useStore.getState().importOpen).toBe(true);
+    });
+  });
+
+  describe("a chat that belongs to no project", () => {
+    const chat = makeDiscussion({
+      id: "c1", project_id: null, title: "Tabs or spaces",
+      messages: [
+        said("m1", "Tabs or spaces?"),
+        // A backend that listed files here anyway would not be believed: a chat reads none.
+        answered("m2", "Spaces, **four** of them.", { read: ["Sidebar.tsx"] }),
+      ],
+    });
+    const planned = {
+      ...chat,
+      plan: { title: "Reindent with spaces", steps: ["Run the formatter"], files: [], markdown: "" },
+      conventions: ["Indent with four spaces"],
+    };
+    const panel = () => page.host.querySelector<HTMLElement>("aside")!;
+    const showChat = (thread: Discussion) => {
+      useStore.setState({ page: { kind: "discussion", id: "c1" } });
+      return show(thread, <DiscussionPage id="c1" />);
+    };
+
+    it("starts with its first message and needs no project to exist", async () => {
+      const created = makeDiscussion({ id: "c9", project_id: null, title: "Tabs or spaces", pending: true, messages: [said("m1", "Tabs or spaces?")] });
+      api.createChat.mockResolvedValue(created);
+      api.getDiscussion.mockResolvedValue(created);
+      useStore.setState({ projects: [], page: { kind: "newChat" } });
+      await show(null, <DiscussionPage free />);
+
+      expect(page.host.querySelector("h1")?.textContent).toBe("New chat");
+      expect(page.host.textContent).toContain("Belongs to no project. Reads and changes no files.");
+      expect(page.host.textContent).not.toContain("Import one first");
+      expect(page.host.querySelector("select")).toBeNull();
+      expect(box().placeholder).toBe("What do you want to talk about?");
+      expect(withText(page.host, "button", "Ask the team")).toBeUndefined();
+      expect(send().disabled).toBe(true);
+
+      await typeInto(box(), "Tabs or spaces?");
+      await click(send());
+      await flush();
+      expect(api.createChat).toHaveBeenCalledWith("Tabs or spaces?");
+      expect(api.createDiscussion).not.toHaveBeenCalled();
+      const state = useStore.getState();
+      expect(state.page).toEqual({ kind: "discussion", id: "c9" });
+      expect(state.discussions.map((d) => [d.id, d.project_id])).toEqual([["c9", null]]);
+      expect(state.tabs).toEqual(["discussion:c9"]);
+      expect(location.hash).toBe("#/discussion/c9");
+    });
+
+    it("says in Chinese what the user was promised", async () => {
+      await i18n.changeLanguage("zh");
+      useStore.setState({ projects: [], page: { kind: "newChat" } });
+      await show(null, <DiscussionPage free />);
+      expect(page.host.textContent).toContain("不属于任何项目。不读也不改任何文件。");
+      expect(box().placeholder).toBe("想聊什么？");
+    });
+
+    it("says it belongs to no project, and never what was read", async () => {
+      await showChat(chat);
+      const header = page.host.querySelector("header")!;
+      expect(header.textContent).toContain("Chat");
+      expect(header.textContent).toContain("Belongs to no project. Reads and changes no files.");
+      const answer = page.host.querySelector("li[data-role=assistant]")!;
+      expect(answer.textContent).toContain("Atlas");
+      expect(answer.textContent).not.toContain("Read");
+      expect(answer.textContent).not.toContain("Sidebar.tsx");
+    });
+
+    it("can ask the whole team, like a project's discussion", async () => {
+      api.postMessage.mockResolvedValue({ ...chat, pending: true });
+      api.getDiscussion.mockResolvedValue({ ...chat, pending: true });
+      await showChat(chat);
+      await click(withText(page.host, "button", "Ask the team"));
+      expect(api.postMessage).toHaveBeenCalledWith("c1", "", true);
+    });
+
+    it("carries its plan out in the project that is chosen, and goes to the task", async () => {
+      useStore.setState({ projects: [makeProject({ id: "p1", name: "shop" }), makeProject({ id: "p2", name: "api" })] });
+      const task = makeTask({ id: "t9", title: "Reindent with spaces", discussion_id: "c1", project_id: "p2" });
+      api.implementDiscussion.mockResolvedValue({ task, discussion: { ...planned, task_id: "t9" } });
+      await showChat(planned);
+
+      const label = panel().querySelector("label")!;
+      expect(label.textContent).toContain("Implement in");
+      const select = label.querySelector("select")!;
+      expect([...select.options].map((o) => o.textContent)).toEqual(["shop", "api"]);
+      // The first project, until another is picked.
+      expect(select.value).toBe("p1");
+      // With no project of its own, there are no Artifacts to keep the plan in.
+      expect(withText(panel(), "button", "Only save to Artifacts")).toBeUndefined();
+
+      await act(async () => {
+        select.value = "p2";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await click(withText(panel(), "button", "Carry out this plan"));
+
+      expect(api.implementDiscussion).toHaveBeenCalledWith("c1", "p2");
+      const state = useStore.getState();
+      expect(state.selected).toBe("t9");
+      expect(location.hash).toBe("#/task/t9");
+      // The chat is still nobody's; the project it was carried out in is read again.
+      expect(state.threads.c1.project_id).toBeNull();
+      expect(state.threads.c1.task_id).toBe("t9");
+      expect(api.getProject).toHaveBeenCalledWith("p2");
+    });
+
+    it("carries it out in the first project when none is picked", async () => {
+      const task = makeTask({ id: "t9", discussion_id: "c1", project_id: "p1" });
+      api.implementDiscussion.mockResolvedValue({ task, discussion: { ...planned, task_id: "t9" } });
+      await showChat(planned);
+      await click(withText(panel(), "button", "Carry out this plan"));
+      expect(api.implementDiscussion).toHaveBeenCalledWith("c1", "p1");
+    });
+
+    it("asks for a project to be imported when there is none to carry the plan out in", async () => {
+      useStore.setState({ projects: [], importOpen: false });
+      await showChat(planned);
+      expect(panel().textContent).toContain("Carrying out a plan needs a project");
+      expect(panel().querySelector("select")).toBeNull();
+      expect(withText(panel(), "button", "Carry out this plan")).toBeUndefined();
+      expect(withText(panel(), "button", "Only save to Artifacts")).toBeUndefined();
+
+      await click(withText(panel(), "button", "Import project"));
+      expect(useStore.getState().importOpen).toBe(true);
+      expect(api.implementDiscussion).not.toHaveBeenCalled();
+    });
+
+    it("offers the task once the plan is carried out, and no project to pick", async () => {
+      await showChat({ ...planned, task_id: "t9" });
+      expect(panel().querySelector("select")).toBeNull();
+      await click(withText(panel(), "button", "Open the task carrying it out"));
+      expect(useStore.getState().selected).toBe("t9");
     });
   });
 

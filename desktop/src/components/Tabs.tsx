@@ -1,4 +1,4 @@
-import { BookOpen, MessagesSquare, Package, Plus, ScrollText, X } from "lucide-react";
+import { BookOpen, MessageCircle, MessagesSquare, Package, Plus, ScrollText, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
@@ -18,7 +18,7 @@ interface OpenTab {
 
 /**
  * What is open, side by side like editor tabs: tasks, a project's pages,
- * discussions. The plus at the end starts a new task.
+ * discussions, chats. The plus at the end starts a new task.
  */
 export function Tabs() {
   const { t } = useTranslation();
@@ -53,9 +53,12 @@ export function Tabs() {
     if (target.kind === "discussion") {
       const discussion = discussions.find((d) => d.id === target.id);
       if (!discussion) return [];
+      // A chat that belongs to no project is told apart from a project's discussion.
+      const free = discussion.project_id === null;
+      const Icon = free ? MessageCircle : MessagesSquare;
       return [{
-        key, view: target, title: discussion.title, hint: `${discussion.title} — ${t("discussion.kind")}`,
-        mark: <MessagesSquare size={13} aria-hidden className="shrink-0 text-ink-faint" />,
+        key, view: target, title: discussion.title, hint: `${discussion.title} — ${t(free ? "chat.kind" : "discussion.kind")}`,
+        mark: <Icon size={13} aria-hidden className="shrink-0 text-ink-faint" />,
       }];
     }
     return [];
@@ -107,7 +110,7 @@ export function Tabs() {
           );
         })}
       </div>
-      {/* The two forms that start something are tabs only while they are in view. */}
+      {/* The forms that start something are tabs only while they are in view. */}
       {here === null && (
         <button
           type="button"
@@ -115,8 +118,14 @@ export function Tabs() {
           aria-selected
           className={`flex shrink-0 items-center gap-1.5 border-r border-line px-3 font-medium ${tabClass(true)}`}
         >
-          {view.kind === "newDiscussion" ? <MessagesSquare size={13} aria-hidden /> : <Plus size={13} aria-hidden />}
-          {t(view.kind === "newDiscussion" ? "nav.newDiscussion" : "nav.newTask")}
+          {view.kind === "newChat" ? (
+            <MessageCircle size={13} aria-hidden />
+          ) : view.kind === "newDiscussion" ? (
+            <MessagesSquare size={13} aria-hidden />
+          ) : (
+            <Plus size={13} aria-hidden />
+          )}
+          {t(view.kind === "newChat" ? "chat.new" : view.kind === "newDiscussion" ? "nav.newDiscussion" : "nav.newTask")}
         </button>
       )}
       {view.kind !== "compose" && (

@@ -10,7 +10,8 @@
     "closeMenu": "Hide tasks",
     "new": "New",
     "newDiscussion": "New discussion",
-    "importProject": "Import project…"
+    "importProject": "Import project…",
+    "chats": "Chats"
   },
   "status": {
     "queued": "Queued",
@@ -262,7 +263,8 @@
     "label": "Panels",
     "tasks": "Task list",
     "changes": "Changes",
-    "noChanges": "This task has no changes to review"
+    "noChanges": "This task has no changes to review",
+    "chats": "Chat"
   },
   "stage": {
     "understand": "Understanding the request",
@@ -549,6 +551,11 @@
     "newHint": "Talk it through first; no code is written. Once there is a plan, the team can carry it out in one click.",
     "project": "Project",
     "needProject": "A discussion belongs to a project. Import one first.",
+    "deleteLabel": "Delete the discussion “{{title}}”",
+    "deleteAsk": "Delete the discussion “{{title}}”? It cannot be brought back.",
+    "delete": "Delete",
+    "deleting": "Deleting…",
+    "keep": "Keep it",
     "plan": {
       "title": "Plan draft",
       "hint": "Kept up to date as you talk",
@@ -562,6 +569,23 @@
       "saved": "Saved to Artifacts.",
       "openTask": "Open the task carrying it out",
       "implementHint": "Starts a coding task with this plan, on a branch of its own. The discussion stays here."
+    }
+  },
+  "chat": {
+    "kind": "Chat",
+    "new": "New chat",
+    "hint": "Belongs to no project. Reads and changes no files.",
+    "newHint": "Ask a question or talk an idea through; no project is needed. If a plan comes out of it, you can pick a project to carry it out in.",
+    "firstPlaceholder": "What do you want to talk about?",
+    "safe": "A chat changes no files",
+    "empty": "Chats here belong to no project, and read and change no files. Ask a question, or talk an idea through.",
+    "start": "Start a chat",
+    "deleteLabel": "Delete the chat “{{title}}”",
+    "deleteAsk": "Delete the chat “{{title}}”? It cannot be brought back.",
+    "plan": {
+      "where": "Implement in",
+      "needProject": "Carrying out a plan needs a project. Import one first.",
+      "implementHint": "Starts a coding task with this plan in the project chosen, on a branch of its own. The chat stays here, and still belongs to no project."
     }
   },
   "taskRules": {

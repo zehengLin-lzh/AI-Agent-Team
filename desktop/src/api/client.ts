@@ -161,11 +161,16 @@ export class ApiClient {
     (await this.request<{ discussions: DiscussionSummary[] }>("GET", "/discussions")).discussions;
   createDiscussion = (project: string, content: string) =>
     this.request<Discussion>("POST", `/projects/${project}/discussions`, { content });
+  /** Start a chat that belongs to no project. */
+  createChat = (content: string) => this.request<Discussion>("POST", "/discussions", { content });
   getDiscussion = (id: string) => this.request<Discussion>("GET", `/discussions/${id}`);
   postMessage = (id: string, content: string, team = false) =>
     this.request<Discussion>("POST", `/discussions/${id}/messages`, team ? { content, team } : { content });
-  implementDiscussion = (id: string) =>
-    this.request<{ task: Task; discussion: Discussion }>("POST", `/discussions/${id}/implement`);
+  /** `project` says where a chat that belongs to no project is carried out; a project's discussion needs none. */
+  implementDiscussion = (id: string, project?: string) =>
+    this.request<{ task: Task; discussion: Discussion }>(
+      "POST", `/discussions/${id}/implement`, project ? { project_id: project } : undefined,
+    );
   savePlan = (id: string) => this.request<Artifact>("POST", `/discussions/${id}/save-plan`);
   deleteDiscussion = (id: string) => this.request<null>("DELETE", `/discussions/${id}`);
 

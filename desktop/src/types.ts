@@ -281,7 +281,8 @@ export interface ProjectDocs {
 
 export interface DiscussionSummary {
   id: string;
-  project_id: string;
+  /** The project it is about; null for a chat that belongs to no project. */
+  project_id: string | null;
   title: string;
   created_at: string;
   updated_at: string;

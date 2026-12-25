@@ -10,7 +10,7 @@ import { Button, chipClass, selectClass } from "./ui";
 /** The column the conversation is set in, as on a task's page. */
 const COLUMN = "mx-auto w-full max-w-[46rem] px-5";
 
-function Message({ message }: { message: DiscussionMessage }) {
+function Message({ message, free }: { message: DiscussionMessage; free: boolean }) {
   const { t } = useTranslation();
   if (message.role === "user") {
     return (
@@ -24,8 +24,8 @@ function Message({ message }: { message: DiscussionMessage }) {
     <li data-role="assistant" data-kind={message.kind}>
       <p className="mb-1 flex flex-wrap items-center gap-2 text-small">
         <span className="font-semibold">{message.kind === "team" ? t("discussion.team") : message.agent}</span>
-        {message.read.length > 0 && (
-          // What the answer rests on: the files the agent was shown.
+        {!free && message.read.length > 0 && (
+          // What the answer rests on: the files the agent was shown. A chat that belongs to no project reads none.
           <span className={`${chipClass} h-5 max-w-full`} title={message.read.join("\n")}>
             <span className="truncate">
               {t("discussion.read")} <span className="font-mono">{message.read.join(t("discussion.readJoin"))}</span>
@@ -45,6 +45,12 @@ function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: Discuss
   const implementPlan = useStore((s) => s.implementPlan);
   const refreshProject = useStore((s) => s.refreshProject);
   const select = useStore((s) => s.select);
+  const projects = useStore((s) => s.projects);
+  const setImportOpen = useStore((s) => s.setImportOpen);
+  // A chat that belongs to no project is carried out in one the user picks.
+  const free = discussion.project_id === null;
+  const [chosen, setChosen] = useState("");
+  const target = projects.some((p) => p.id === chosen) ? chosen : projects[0]?.id;
   const [busy, setBusy] = useState<"implement" | "save" | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -99,33 +105,56 @@ function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: Discuss
       )}
       {error != null && <Problem error={error} />}
       {saved && <p role="status" className="text-small text-done">{t("discussion.plan.saved")}</p>}
+      {free && !discussion.task_id &&
+        (target ? (
+          <label className="flex flex-col gap-1">
+            <span className="text-small font-medium">{t("chat.plan.where")}</span>
+            <select value={target} onChange={(e) => setChosen(e.target.value)} className={`${selectClass} h-8 py-0`}>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <div data-need-project>
+            <p className="text-ink-soft">{t("chat.plan.needProject")}</p>
+            <Button className="mt-2" onClick={() => setImportOpen(true)}>{t("nav.importProject")}</Button>
+          </div>
+        ))}
       <div className="flex flex-wrap gap-2">
         {discussion.task_id ? (
           // Carried out once: the way on is to the task, not to a second one.
           <Button variant="primary" onClick={() => select(discussion.task_id)}>{t("discussion.plan.openTask")}</Button>
-        ) : (
+        ) : free && !target ? null : (
           <Button
             variant="primary"
             disabled={busy !== null || discussion.pending}
-            onClick={() => void run("implement", () => implementPlan(discussion.id))}
+            onClick={() =>
+              void run("implement", () => (free ? implementPlan(discussion.id, target) : implementPlan(discussion.id)))
+            }
           >
             {t(busy === "implement" ? "discussion.plan.implementing" : "discussion.plan.implement")}
           </Button>
         )}
-        <Button
-          disabled={busy !== null}
-          onClick={() =>
-            void run("save", async () => {
-              await api!.savePlan(discussion.id);
-              setSaved(true);
-              void refreshProject(discussion.project_id);
-            })
-          }
-        >
-          {t("discussion.plan.save")}
-        </Button>
+        {/* A chat that belongs to no project has no Artifacts to keep its plan in. */}
+        {discussion.project_id !== null && (
+          <Button
+            disabled={busy !== null}
+            onClick={() =>
+              void run("save", async () => {
+                await api!.savePlan(discussion.id);
+                setSaved(true);
+                if (discussion.project_id) void refreshProject(discussion.project_id);
+              })
+            }
+          >
+            {t("discussion.plan.save")}
+          </Button>
+        )}
       </div>
-      {!discussion.task_id && <p className="text-small text-ink-soft">{t("discussion.plan.implementHint")}</p>}
+      {!discussion.task_id && (!free || target) && (
+        <p className="text-small text-ink-soft">{t(free ? "chat.plan.implementHint" : "discussion.plan.implementHint")}</p>
+      )}
     </div>
   );
 }
@@ -134,14 +163,19 @@ function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: Discuss
  * A discussion: talk about a project without writing code. One agent
  * answers; the whole team can be asked in when that is worth the wait.
  * With no `id` it is one not started yet, which begins with its first message.
+ *
+ * A chat is the same page for a conversation that belongs to no project:
+ * nothing is read, and a plan is carried out in a project chosen then.
+ * `free` starts one; an existing one says so itself.
  */
-export function DiscussionPage({ id, project: wanted }: { id?: string; project?: string | null }) {
+export function DiscussionPage({ id, project: wanted, free: startFree = false }: { id?: string; project?: string | null; free?: boolean }) {
   const { t } = useTranslation();
   const thread = useStore((s) => (id ? s.threads[id] : undefined));
   const summary = useStore((s) => (id ? s.discussions.find((d) => d.id === id) : undefined));
   const projects = useStore((s) => s.projects);
   const loadDiscussion = useStore((s) => s.loadDiscussion);
   const startDiscussion = useStore((s) => s.startDiscussion);
+  const startChat = useStore((s) => s.startChat);
   const sendMessage = useStore((s) => s.sendMessage);
   const setImportOpen = useStore((s) => s.setImportOpen);
   const [draft, setDraft] = useState("");
@@ -151,7 +185,11 @@ export function DiscussionPage({ id, project: wanted }: { id?: string; project?:
   const [chosen, setChosen] = useState(wanted ?? "");
   const scroller = useRef<HTMLDivElement>(null);
 
-  const projectId = thread?.project_id ?? summary?.project_id ?? (projects.some((p) => p.id === chosen) ? chosen : projects[0]?.id);
+  const known = thread ?? summary;
+  const free = known ? known.project_id === null : !id && startFree;
+  const projectId = free
+    ? undefined
+    : (known?.project_id ?? (projects.some((p) => p.id === chosen) ? chosen : projects[0]?.id));
   const project = projects.find((p) => p.id === projectId);
   const pending = Boolean(thread?.pending);
   const count = thread?.messages.length ?? 0;
@@ -179,6 +217,7 @@ export function DiscussionPage({ id, project: wanted }: { id?: string; project?:
     setError(null);
     try {
       if (id) await sendMessage(id, content, team);
+      else if (free) await startChat(content);
       else if (projectId) await startDiscussion(projectId, content);
       setDraft("");
     } catch (failure) {
@@ -209,7 +248,8 @@ export function DiscussionPage({ id, project: wanted }: { id?: string; project?:
     }
   };
 
-  if (!id && projects.length === 0) {
+  // Only a project's discussion needs a project to be there; a chat does not.
+  if (!id && !free && projects.length === 0) {
     return (
       <div className={`${COLUMN} py-8`}>
         <h1 className="text-title font-semibold">{t("nav.newDiscussion")}</h1>
@@ -223,9 +263,9 @@ export function DiscussionPage({ id, project: wanted }: { id?: string; project?:
     <div className="@container flex h-full min-h-0 flex-col">
       <header className="shrink-0 border-b border-line">
         <div className="flex min-h-8 flex-wrap items-center gap-x-3 px-5 py-1 text-small">
-          <span className="shrink-0 font-medium">{t("discussion.kind")}</span>
+          <span className="shrink-0 font-medium">{t(free ? "chat.kind" : "discussion.kind")}</span>
           <span className="min-w-0 flex-1 basis-40 truncate text-ink-soft">
-            {t("discussion.hint", { project: project?.name ?? "" })}
+            {free ? t("chat.hint") : t("discussion.hint", { project: project?.name ?? "" })}
           </span>
         </div>
       </header>
@@ -236,10 +276,10 @@ export function DiscussionPage({ id, project: wanted }: { id?: string; project?:
           <div className={`${COLUMN} selectable py-5`}>
             {!id && (
               <div className="mb-4">
-                <h1 className="text-title font-semibold">{t("discussion.newTitle")}</h1>
-                <p className="mt-1 text-ink-soft">{t("discussion.newHint")}</p>
-                {/* Asked only when the discussion was not started from inside a project. */}
-                {!projects.some((p) => p.id === wanted) ? (
+                <h1 className="text-title font-semibold">{t(free ? "chat.new" : "discussion.newTitle")}</h1>
+                <p className="mt-1 text-ink-soft">{t(free ? "chat.newHint" : "discussion.newHint")}</p>
+                {/* Asked only when the discussion was not started from inside a project; a chat has none to ask about. */}
+                {!free && !projects.some((p) => p.id === wanted) ? (
                   <label className="mt-3 flex max-w-xs flex-col gap-1">
                     <span className="text-small font-medium">{t("discussion.project")}</span>
                     <select value={projectId ?? ""} onChange={(e) => setChosen(e.target.value)} className={`${selectClass} h-8 py-0`}>
@@ -256,7 +296,7 @@ export function DiscussionPage({ id, project: wanted }: { id?: string; project?:
             {thread && (
               <ol aria-label={thread.title} className="flex flex-col gap-4">
                 {thread.messages.map((message) => (
-                  <Message key={message.id} message={message} />
+                  <Message key={message.id} message={message} free={free} />
                 ))}
               </ol>
             )}
@@ -302,11 +342,11 @@ export function DiscussionPage({ id, project: wanted }: { id?: string; project?:
                 }}
                 rows={2}
                 aria-label={t("discussion.say")}
-                placeholder={t(id ? "discussion.placeholder" : "discussion.firstPlaceholder")}
+                placeholder={t(id ? "discussion.placeholder" : free ? "chat.firstPlaceholder" : "discussion.firstPlaceholder")}
                 className="block w-full resize-none bg-transparent px-3 py-2 placeholder:text-ink-faint focus-visible:outline-none"
               />
               <div className="flex flex-wrap items-center gap-2 px-2 pb-2">
-                <span className="min-w-0 flex-1 basis-32 truncate pl-1 text-small text-ink-faint">{t("discussion.safe")}</span>
+                <span className="min-w-0 flex-1 basis-32 truncate pl-1 text-small text-ink-faint">{t(free ? "chat.safe" : "discussion.safe")}</span>
                 {id && (
                   <Button
                     disabled={sending || pending}
@@ -316,7 +356,7 @@ export function DiscussionPage({ id, project: wanted }: { id?: string; project?:
                     {t("discussion.askTeam")}
                   </Button>
                 )}
-                <Button type="submit" variant="primary" disabled={sending || pending || !draft.trim() || (!id && !projectId)}>
+                <Button type="submit" variant="primary" disabled={sending || pending || !draft.trim() || (!id && !free && !projectId)}>
                   {t("discussion.send")}
                 </Button>
               </div>

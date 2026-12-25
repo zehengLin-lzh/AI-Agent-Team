@@ -64,6 +64,15 @@ describe("groupProjects", () => {
     expect(groups[0].discussions.map((d) => d.id)).toEqual(["d1"]);
   });
 
+  it("lists a chat that belongs to no project under no project, and makes no group for it", () => {
+    const groups = groupProjects(
+      [makeTask({ id: "e", project_id: null, repo_path: null, execution_path: null })],
+      [shop],
+      [makeDiscussion({ id: "c1", project_id: null }), makeDiscussion({ id: "d1", project_id: "p1" })],
+    );
+    expect(Object.fromEntries(groups.map((g) => [g.path, g.discussions.map((d) => d.id)]))).toEqual({ "/work/shop": ["d1"], "": [] });
+  });
+
   it("still lifts a project with a question waiting above a newer one", () => {
     const groups = groupProjects(
       [makeTask({ id: "a", project_id: "p1", status: "waiting_for_user" }), makeTask({ id: "e", project_id: null, repo_path: null, execution_path: null })],

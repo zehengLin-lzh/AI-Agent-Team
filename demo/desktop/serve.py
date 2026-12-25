@@ -323,10 +323,11 @@ def build_project_model(text: dict, speed: float):
     async def model(system_prompt: str = "", messages: list | None = None, **_) -> str:
         await asyncio.sleep(0.5 * speed)
         asked = (messages or [{}])[-1].get("content", "").rsplit("---", 1)[-1]
-        if "belongs to no project" in system_prompt:
+        said = sum(1 for m in messages or [] if m["role"] == "user")
+        if "belongs to no project" in system_prompt and said < 2:
             return text["chat"]
         if system_prompt.startswith("You are Atlas"):
-            if sum(1 for m in messages or [] if m["role"] == "user") < 2:
+            if said < 2:
                 return text["talk_question"]
             steps = "\n".join(f"- {step}" for step in text["plan_steps"])
             return (f"{text['talk_plan']}\n\n<plan>\ntitle: {text['plan_title']}\nsteps:\n{steps}\n"

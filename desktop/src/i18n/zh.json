@@ -10,7 +10,8 @@
     "closeMenu": "隐藏任务列表",
     "new": "新建",
     "newDiscussion": "新讨论",
-    "importProject": "导入项目…"
+    "importProject": "导入项目…",
+    "chats": "聊天"
   },
   "status": {
     "queued": "排队中",
@@ -261,7 +262,8 @@
     "label": "面板",
     "tasks": "任务列表",
     "changes": "改动",
-    "noChanges": "这个任务没有可审的改动"
+    "noChanges": "这个任务没有可审的改动",
+    "chats": "聊天"
   },
   "stage": {
     "understand": "理解需求",
@@ -548,6 +550,11 @@
     "newHint": "先聊清楚，不写代码。聊出计划后可以一键交给团队实现。",
     "project": "项目",
     "needProject": "讨论要在一个项目里进行。先导入一个项目。",
+    "deleteLabel": "删除讨论“{{title}}”",
+    "deleteAsk": "删除讨论“{{title}}”？删了就找不回来。",
+    "delete": "删除",
+    "deleting": "正在删除…",
+    "keep": "留着",
     "plan": {
       "title": "计划草稿",
       "hint": "随讨论更新",
@@ -561,6 +568,23 @@
       "saved": "已存到 Artifacts。",
       "openTask": "打开实现这个计划的任务",
       "implementHint": "会新建一个编码任务，带上这份计划，在自己的分支里做。讨论留在这里。"
+    }
+  },
+  "chat": {
+    "kind": "聊天",
+    "new": "新聊天",
+    "hint": "不属于任何项目。不读也不改任何文件。",
+    "newHint": "问个问题，或者聊个想法，不需要项目。聊出计划后，可以选一个项目来实现。",
+    "firstPlaceholder": "想聊什么？",
+    "safe": "聊天不会改任何文件",
+    "empty": "这里的聊天不属于任何项目，不读也不改任何文件。问个问题，或者聊个想法。",
+    "start": "开始一个聊天",
+    "deleteLabel": "删除聊天“{{title}}”",
+    "deleteAsk": "删除聊天“{{title}}”？删了就找不回来。",
+    "plan": {
+      "where": "在哪个项目里实现",
+      "needProject": "实现计划需要一个项目。先导入一个。",
+      "implementHint": "会在选中的项目里新建一个编码任务，带上这份计划，在自己的分支里做。聊天留在这里，仍然不属于任何项目。"
     }
   },
   "taskRules": {

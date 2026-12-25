@@ -83,6 +83,99 @@ describe("where the window is", () => {
     expect(location.hash).toBe("#/");
   });
 
+  it("opens the form that starts a chat, with an address but no tab", () => {
+    useStore.getState().show({ kind: "newChat" });
+    expect(useStore.getState().page).toEqual({ kind: "newChat" });
+    expect(location.hash).toBe("#/chat/new");
+    expect(useStore.getState().tabs).toEqual([]);
+  });
+
+  it("shows a list from the rail, hides the panel when that list is pressed again, and remembers both", () => {
+    const { togglePanel, setLayout } = useStore.getState();
+    setLayout({ sidebarOpen: true, panel: "tasks" });
+    const layout = () => useStore.getState().layout;
+    const saved = () => JSON.parse(localStorage.getItem("matAgent.layout")!);
+
+    togglePanel("chats");
+    expect(layout()).toMatchObject({ sidebarOpen: true, panel: "chats" });
+    expect(saved()).toMatchObject({ sidebarOpen: true, panel: "chats" });
+    togglePanel("chats");
+    expect(layout()).toMatchObject({ sidebarOpen: false, panel: "chats" });
+    togglePanel("tasks");
+    expect(layout()).toMatchObject({ sidebarOpen: true, panel: "tasks" });
+    togglePanel("tasks");
+    expect(layout()).toMatchObject({ sidebarOpen: false, panel: "tasks" });
+    expect(saved()).toMatchObject({ sidebarOpen: false, panel: "tasks" });
+  });
+
+  it("starts a chat that belongs to no project and opens it", async () => {
+    const chat = makeDiscussion({ id: "c1", project_id: null, title: "Tabs or spaces", updated_at: "2026-02-01T00:00:00" });
+    const createChat = vi.fn(async () => chat);
+    const getProject = vi.fn();
+    useStore.setState({ api: { createChat, getDiscussion: vi.fn(async () => chat), getProject } as unknown as ApiClient });
+    await useStore.getState().startChat("Tabs or spaces?");
+    expect(createChat).toHaveBeenCalledWith("Tabs or spaces?");
+    const state = useStore.getState();
+    expect(state.page).toEqual({ kind: "discussion", id: "c1" });
+    expect(state.discussions.map((d) => [d.id, d.project_id])).toEqual([["c1", null], ["d1", "p1"]]);
+    expect(state.tabs).toEqual(["discussion:c1"]);
+    expect(getProject).not.toHaveBeenCalled();
+  });
+
+  it("carries a chat's plan out in the project named, and reads that project again", async () => {
+    const chat = makeDiscussion({ id: "c1", project_id: null, task_id: "t9" });
+    const task = makeTask({ id: "t9", project_id: "p1", discussion_id: "c1" });
+    const implementDiscussion = vi.fn(async () => ({ task, discussion: chat }));
+    const getProject = vi.fn(async () => makeProject({ id: "p1" }));
+    useStore.setState({ api: { implementDiscussion, getProject } as unknown as ApiClient });
+    await useStore.getState().implementPlan("c1", "p1");
+    expect(implementDiscussion).toHaveBeenCalledWith("c1", "p1");
+    expect(useStore.getState().selected).toBe("t9");
+    expect(useStore.getState().threads.c1.project_id).toBeNull();
+    expect(getProject).toHaveBeenCalledWith("p1");
+  });
+
+  it("deletes a discussion: it leaves the list, its tab closes, and the window moves on", async () => {
+    const deleteDiscussion = vi.fn(async () => null);
+    const getProject = vi.fn(async () => makeProject({ id: "p1" }));
+    const chat = makeDiscussion({ id: "c1", project_id: null });
+    useStore.setState({
+      api: { deleteDiscussion, getProject, getDiscussion: vi.fn(async () => chat) } as unknown as ApiClient,
+      discussions: [chat, makeDiscussion({ id: "d1" })], threads: { c1: chat },
+    });
+    useStore.getState().select("t1");
+    useStore.getState().openDiscussion("c1");
+    expect(useStore.getState().tabs).toEqual(["t1", "discussion:c1"]);
+
+    await useStore.getState().deleteDiscussion("c1");
+    let state = useStore.getState();
+    expect(deleteDiscussion).toHaveBeenCalledWith("c1");
+    expect(state.discussions.map((d) => d.id)).toEqual(["d1"]);
+    expect(state.threads.c1).toBeUndefined();
+    expect(state.tabs).toEqual(["t1"]);
+    // The neighbour takes its place.
+    expect(state.selected).toBe("t1");
+    expect(state.page).toBeNull();
+    expect(getProject).not.toHaveBeenCalled();
+
+    // A project's discussion that is not open: nothing moves, and the project's counts are read again.
+    await useStore.getState().deleteDiscussion("d1");
+    state = useStore.getState();
+    expect(state.discussions).toEqual([]);
+    expect(state.selected).toBe("t1");
+    expect(getProject).toHaveBeenCalledWith("p1");
+  });
+
+  it("keeps a discussion when the backend refuses to delete it", async () => {
+    const deleteDiscussion = vi.fn(async () => {
+      throw new Error("no");
+    });
+    useStore.setState({ api: { deleteDiscussion } as unknown as ApiClient, tabs: ["discussion:d1"] });
+    await expect(useStore.getState().deleteDiscussion("d1")).rejects.toThrow("no");
+    expect(useStore.getState().discussions.map((d) => d.id)).toEqual(["d1"]);
+    expect(useStore.getState().tabs).toEqual(["discussion:d1"]);
+  });
+
   it("remembers which lists are folded, per project", () => {
     const { toggleSection } = useStore.getState();
     toggleSection("/work/shop", "discussions");
@@ -168,8 +261,9 @@ describe("coming back after a reload", () => {
     "/meta": { name: "x", version: "1", modes: ["coding"], token_required: false },
     "/tasks": { tasks: [] },
     "/projects": { projects: [makeProject({ id: "p1" })] },
-    "/discussions": { discussions: [makeDiscussion({ id: "d1" })] },
+    "/discussions": { discussions: [makeDiscussion({ id: "d1" }), makeDiscussion({ id: "c1", project_id: null })] },
     "/discussions/d1": makeDiscussion({ id: "d1" }),
+    "/discussions/c1": makeDiscussion({ id: "c1", project_id: null }),
   };
   const fetched: string[] = [];
   const start = async (hash: string, tabs: string[] = []) => {
@@ -206,6 +300,27 @@ describe("coming back after a reload", () => {
     await start("#/discussion/d1");
     expect(useStore.getState().page).toEqual({ kind: "discussion", id: "d1" });
     await vi.waitFor(() => expect(fetched).toContain("/discussions/d1"));
+  });
+
+  it("returns to a chat the address names, with the chats as the list beside it", async () => {
+    useStore.getState().setLayout({ panel: "tasks" });
+    await start("#/discussion/c1");
+    expect(useStore.getState().page).toEqual({ kind: "discussion", id: "c1" });
+    expect(useStore.getState().layout.panel).toBe("chats");
+    expect(JSON.parse(localStorage.getItem("matAgent.layout")!).panel).toBe("chats");
+  });
+
+  it("returns to the form that starts a chat, with the chats as the list beside it", async () => {
+    useStore.getState().setLayout({ panel: "tasks" });
+    await start("#/chat/new");
+    expect(useStore.getState().page).toEqual({ kind: "newChat" });
+    expect(useStore.getState().layout.panel).toBe("chats");
+  });
+
+  it("leaves the task list beside a project's discussion the address names", async () => {
+    useStore.getState().setLayout({ panel: "tasks" });
+    await start("#/discussion/d1");
+    expect(useStore.getState().layout.panel).toBe("tasks");
   });
 
   it("stays on the new-task form when the address names something that is gone", async () => {

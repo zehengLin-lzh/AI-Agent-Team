@@ -67,7 +67,8 @@ export function groupProjects(tasks: Task[], projects: Project[], discussions: D
   }
   for (const project of projects) groupAt(project.root, project);
   for (const discussion of discussions) {
-    const project = byId.get(discussion.project_id);
+    // A chat that belongs to no project is listed in the chats panel, never under one.
+    const project = discussion.project_id ? byId.get(discussion.project_id) : undefined;
     if (project) groupAt(project.root, project).discussions.push(discussion);
   }
   const latest = (group: ProjectGroup) =>

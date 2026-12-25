@@ -1,6 +1,7 @@
-import { FileDiff, ListTodo, Search, Settings } from "lucide-react";
+import { FileDiff, ListTodo, MessageCircle, Search, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { SidePanel } from "../state/store";
 import type { ReviewToggle } from "./TopBar";
 
 function RailButton({
@@ -33,17 +34,19 @@ function RailButton({
 
 /** The narrow strip at the far left: what is shown beside the conversation, and the way to settings. */
 export function Rail({
-  listShown,
+  panel,
   waiting,
   review,
-  onToggleList,
+  onPanel,
   onSearch,
   onSettings,
 }: {
-  listShown: boolean;
+  /** The list the side panel shows; null while the panel is hidden. */
+  panel: SidePanel | null;
   waiting: number;
   review?: ReviewToggle;
-  onToggleList: () => void;
+  /** A list's button was pressed: show that list, or hide the panel when it is the one shown. */
+  onPanel: (panel: SidePanel) => void;
   onSearch: () => void;
   onSettings: () => void;
 }) {
@@ -53,9 +56,12 @@ export function Rail({
       aria-label={t("rail.label")}
       className="hidden w-11 shrink-0 flex-col items-center gap-1 border-r border-line bg-surface py-1.5 md:flex"
     >
-      <RailButton label={t("rail.tasks")} pressed={listShown} onClick={onToggleList}>
+      <RailButton label={t("rail.tasks")} pressed={panel === "tasks"} onClick={() => onPanel("tasks")}>
         <ListTodo size={17} aria-hidden />
-        {waiting > 0 && !listShown && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-wait" />}
+        {waiting > 0 && panel !== "tasks" && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-wait" />}
+      </RailButton>
+      <RailButton label={t("rail.chats")} pressed={panel === "chats"} onClick={() => onPanel("chats")}>
+        <MessageCircle size={17} aria-hidden />
       </RailButton>
       <RailButton
         label={review ? t("rail.changes") : t("rail.noChanges")}

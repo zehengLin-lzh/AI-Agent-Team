@@ -5,6 +5,7 @@ import { LAYOUT_LIMITS, useStore } from "../state/store";
 import { Composer } from "./Composer";
 import { DiscussionPage } from "./DiscussionPage";
 import { ImportDialog } from "./ImportDialog";
+import { ChatsPanel } from "./ChatsPanel";
 import { JumpPalette } from "./JumpPalette";
 import { ProjectView } from "./ProjectView";
 import { Rail } from "./Rail";
@@ -133,6 +134,7 @@ export function App() {
   const waiting = useStore((s) => s.tasks.filter((x) => x.status === "waiting_for_user").length);
   const layout = useStore((s) => s.layout);
   const setLayout = useStore((s) => s.setLayout);
+  const togglePanel = useStore((s) => s.togglePanel);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
@@ -193,10 +195,10 @@ export function App() {
 
       <div className="flex min-h-0 flex-1">
         <Rail
-          listShown={layout.sidebarOpen}
+          panel={layout.sidebarOpen ? layout.panel : null}
           waiting={waiting}
           review={reviewToggle}
-          onToggleList={() => setLayout({ sidebarOpen: !layout.sidebarOpen })}
+          onPanel={togglePanel}
           onSearch={() => setJumpOpen(true)}
           onSettings={openSettings}
         />
@@ -207,7 +209,11 @@ export function App() {
             menuOpen ? "translate-x-0" : "-translate-x-full"
           } ${layout.sidebarOpen ? "" : "md:hidden"}`}
         >
-          <Sidebar onNavigate={() => setMenuOpen(false)} />
+          {layout.panel === "chats" ? (
+            <ChatsPanel onNavigate={() => setMenuOpen(false)} />
+          ) : (
+            <Sidebar onNavigate={() => setMenuOpen(false)} />
+          )}
         </aside>
         {menuOpen && (
           <button
@@ -248,6 +254,8 @@ export function App() {
               <DiscussionPage key={page.id} id={page.id} />
             ) : page?.kind === "newDiscussion" ? (
               <DiscussionPage key={`new:${page.project}`} project={page.project} />
+            ) : page?.kind === "newChat" ? (
+              <DiscussionPage key="chat:new" free />
             ) : selected ? (
               <TaskView key={selected} taskId={selected} />
             ) : (

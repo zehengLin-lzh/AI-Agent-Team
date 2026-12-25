@@ -39,9 +39,12 @@ export interface Layout {
   reviewOpen: boolean;
   /** Whether the task list is shown beside the conversation (wide windows). */
   sidebarOpen: boolean;
+  /** Which list the side panel holds: the projects and their tasks, or the chats that belong to no project. */
+  panel: SidePanel;
 }
+export type SidePanel = "tasks" | "chats";
 export const LAYOUT_LIMITS = { sidebar: [200, 420], review: [320, 760] } as const;
-const DEFAULT_LAYOUT: Layout = { sidebar: 248, review: 460, reviewOpen: true, sidebarOpen: true };
+const DEFAULT_LAYOUT: Layout = { sidebar: 248, review: 460, reviewOpen: true, sidebarOpen: true, panel: "tasks" };
 
 function clamp(value: number, [min, max]: readonly [number, number]): number {
   return Math.min(max, Math.max(min, Math.round(value)));
@@ -73,6 +76,7 @@ function loadLayout(): Layout {
     review: clamp(Number(saved?.review) || DEFAULT_LAYOUT.review, LAYOUT_LIMITS.review),
     reviewOpen: saved?.reviewOpen ?? DEFAULT_LAYOUT.reviewOpen,
     sidebarOpen: saved?.sidebarOpen ?? DEFAULT_LAYOUT.sidebarOpen,
+    panel: saved?.panel === "chats" ? "chats" : DEFAULT_LAYOUT.panel,
   };
 }
 
@@ -96,7 +100,7 @@ interface State {
   tasks: Task[];
   /** Projects the backend knows; empty on a backend from before projects. */
   projects: Project[];
-  /** Every project's discussions, most recently updated first. */
+  /** Every discussion, most recently updated first: the projects' and the chats that belong to none. */
   discussions: DiscussionSummary[];
   /** Discussions that have been opened, in full. */
   threads: Record<string, Discussion>;
@@ -150,8 +154,17 @@ interface State {
   startDiscussion: (project: string, content: string) => Promise<void>;
   /** Say something in a discussion; with `team` the whole team answers instead of one agent. */
   sendMessage: (id: string, content: string, team?: boolean) => Promise<void>;
-  /** Start the task that carries out a discussion's plan, and open it. */
-  implementPlan: (id: string) => Promise<void>;
+  /** Start a chat that belongs to no project with its first message, and open it. */
+  startChat: (content: string) => Promise<void>;
+  /**
+   * Start the task that carries out a discussion's plan, and open it. A chat
+   * that belongs to no project is carried out in the `project` named.
+   */
+  implementPlan: (id: string, project?: string) => Promise<void>;
+  /** Delete a discussion or a chat, and close its tab. */
+  deleteDiscussion: (id: string) => Promise<void>;
+  /** A rail button: show that list, or hide the side panel when it is the one already shown. */
+  togglePanel: (panel: SidePanel) => void;
   closeTab: (id: string) => void;
   setLayout: (patch: Partial<Layout>) => void;
   setComposeFolder: (path: string) => void;
@@ -274,6 +287,8 @@ export const useStore = create<State>((set, get) => {
     if (thread.pending) {
       watch(`d:${thread.id}`, REPLY_POLL_MS, async () => {
         const fresh = await get().api!.getDiscussion(thread.id);
+        // Deleted while the question was on its way: the answer does not bring it back.
+        if (!get().discussions.some((d) => d.id === thread.id)) return true;
         putThread(fresh);
         return !fresh.pending;
       });
@@ -288,6 +303,11 @@ export const useStore = create<State>((set, get) => {
     if (view.kind === "discussion") return s.discussions.some((d) => d.id === view.id);
     return true;
   };
+
+  /** Whether a view is a chat that belongs to no project, started or not. */
+  const isChat = (view: View): boolean =>
+    view.kind === "newChat" ||
+    (view.kind === "discussion" && get().discussions.some((d) => d.id === view.id && d.project_id === null));
 
   /** Fetch events recorded after a task's stream ended, such as the outcome of a review. */
   const catchUp = async (id: string) => {
@@ -332,7 +352,11 @@ export const useStore = create<State>((set, get) => {
     }
     // Return to what the address names, e.g. after a reload.
     const fromHash = parseHash(location.hash);
-    if (fromHash && exists(fromHash)) get().show(fromHash);
+    if (fromHash && exists(fromHash)) {
+      get().show(fromHash);
+      // A chat is listed in the chats panel: the side panel shows where the window is.
+      if (isChat(fromHash)) get().setLayout({ panel: "chats" });
+    }
   };
 
   const open = async (locate: () => Promise<Backend>) => {
@@ -519,13 +543,43 @@ export const useStore = create<State>((set, get) => {
       putThread(await get().api!.postMessage(id, content, team));
     },
 
-    implementPlan: async (id) => {
-      const { task, discussion } = await get().api!.implementDiscussion(id);
+    startChat: async (content) => {
+      const thread = await get().api!.createChat(content);
+      putThread(thread);
+      get().openDiscussion(thread.id);
+    },
+
+    implementPlan: async (id, project) => {
+      const api = get().api!;
+      const { task, discussion } = await (project ? api.implementDiscussion(id, project) : api.implementDiscussion(id));
       putThread(discussion);
       set((s) => ({ tasks: [task, ...s.tasks.filter((t) => t.id !== task.id)] }));
       get().select(task.id);
-      // Its conventions are now suggested rules, and its plan an artifact.
-      void get().refreshProject(discussion.project_id);
+      // Its conventions are now suggested rules, and its plan an artifact, in
+      // its own project or in the one a free chat was carried out in.
+      const where = discussion.project_id ?? project ?? task.project_id;
+      if (where) void get().refreshProject(where);
+    },
+
+    deleteDiscussion: async (id) => {
+      const project = get().discussions.find((d) => d.id === id)?.project_id;
+      await get().api!.deleteDiscussion(id);
+      unwatch(`d:${id}`);
+      const key = tabKey({ kind: "discussion", id })!;
+      const { page } = get();
+      if (get().tabs.includes(key)) get().closeTab(key);
+      else if (page?.kind === "discussion" && page.id === id) get().show({ kind: "compose" });
+      set((s) => {
+        const { [id]: _gone, ...threads } = s.threads;
+        return { threads, discussions: s.discussions.filter((d) => d.id !== id) };
+      });
+      // The project's count of discussions is one fewer.
+      if (project) void get().refreshProject(project);
+    },
+
+    togglePanel: (panel) => {
+      const { layout } = get();
+      get().setLayout(layout.sidebarOpen && layout.panel === panel ? { sidebarOpen: false } : { sidebarOpen: true, panel });
     },
 
     closeTab: (key) => {
@@ -548,6 +602,7 @@ export const useStore = create<State>((set, get) => {
         review: clamp(next.review, LAYOUT_LIMITS.review),
         reviewOpen: next.reviewOpen,
         sidebarOpen: next.sidebarOpen,
+        panel: next.panel === "chats" ? "chats" : "tasks",
       };
       localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
       set({ layout });

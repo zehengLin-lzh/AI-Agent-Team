@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../i18n";
+import type { ApiClient } from "../api/client";
 import { useStore } from "../state/store";
 import { click, makeProject, makeTask, mount, withText } from "../testing";
 import { Sidebar } from "./Sidebar";
@@ -168,6 +169,37 @@ describe("a project in the list", () => {
 
     await click(withText(section("discussions"), "li button", "Talk 1"));
     expect(show).toHaveBeenCalledWith({ kind: "discussion", id: "d1" });
+  });
+
+  it("leaves the chats that belong to no project out of every project", async () => {
+    await act(async () => {
+      useStore.setState({
+        discussions: [
+          { ...talk(9), project_id: null, title: "Tabs or spaces" },
+          talk(2),
+          { ...talk(8), project_id: null, title: "Name for the app" },
+        ],
+      });
+    });
+    const titles = [...section("discussions").querySelectorAll("li")].map((li) => li.querySelector("span")?.textContent);
+    expect(titles).toEqual(["Talk 2"]);
+    expect(section("discussions").querySelector("h4 button")?.textContent).toContain("1");
+    expect(page.host.textContent).not.toContain("Tabs or spaces");
+    expect(page.host.textContent).not.toContain("Name for the app");
+  });
+
+  it("deletes a project's discussion after asking once, and reads the project again", async () => {
+    const api = { deleteDiscussion: vi.fn(async () => null), getProject: vi.fn(async () => makeProject({ id: "p1", root: "/work/shop" })) };
+    useStore.setState({ api: api as unknown as ApiClient, threads: {}, tabs: [] });
+    await click(section("discussions").querySelector("button[aria-label='Delete the discussion “Talk 6”']"));
+    const asked = section("discussions").querySelector<HTMLElement>("li[data-confirm]")!;
+    expect(asked.textContent).toContain("Delete the discussion “Talk 6”?");
+    expect(api.deleteDiscussion).not.toHaveBeenCalled();
+
+    await click(withText(asked, "button", "Delete"));
+    expect(api.deleteDiscussion).toHaveBeenCalledWith("d6");
+    expect(useStore.getState().discussions.map((d) => d.id)).not.toContain("d6");
+    expect(api.getProject).toHaveBeenCalledWith("p1");
   });
 
   it("folds discussions and tasks each by itself, and remembers it for the project", async () => {

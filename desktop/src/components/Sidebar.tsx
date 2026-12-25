@@ -1,5 +1,6 @@
 import {
-  BookOpen, ChevronDown, ChevronRight, Folder, FolderPlus, MessagesSquare, Package, Plus, ScrollText, SquarePen,
+  BookOpen, ChevronDown, ChevronRight, Folder, FolderPlus, MessageCircle, MessagesSquare, Package, Plus, ScrollText,
+  SquarePen, Trash2,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,10 +12,10 @@ import type { ProjectPage } from "../state/views";
 import type { DiscussionSummary, Project, Task } from "../types";
 import { analysisRunning, isActive } from "../types";
 import { relativeTime } from "./pageParts";
-import { IconButton, PanelHeader, StatusLabel } from "./ui";
+import { Button, errorMessage, IconButton, PanelHeader, StatusLabel } from "./ui";
 
 /** Re-render on a slow clock so running times stay roughly current. */
-function useNow(everyMs: number): number {
+export function useNow(everyMs: number): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), everyMs);
@@ -236,11 +237,63 @@ function SectionHeading({
   );
 }
 
-function DiscussionRow({ discussion, current, onOpen }: { discussion: DiscussionSummary; current: boolean; onOpen: () => void }) {
+/**
+ * A discussion in a list: a project's, or a chat that belongs to no project.
+ * It can be deleted from here; that is asked about once, in the row's place.
+ */
+export function DiscussionRow({ discussion, current, onOpen }: { discussion: DiscussionSummary; current: boolean; onOpen: () => void }) {
   const { t, i18n } = useTranslation();
+  const deleteDiscussion = useStore((s) => s.deleteDiscussion);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const row = useRef<HTMLLIElement>(null);
   useNow(60_000);
+  // The words differ, the row does not: a project has discussions, the chats panel has chats.
+  const words = discussion.project_id === null ? "chat" : "discussion";
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteDiscussion(discussion.id);
+    } catch (failure) {
+      setError(failure);
+      setBusy(false);
+    }
+  };
+  const back = () => {
+    setAsking(false);
+    setError(null);
+    // The question took the row's place; give the keyboard back to the row.
+    requestAnimationFrame(() => row.current?.querySelector<HTMLElement>("button")?.focus());
+  };
+
+  if (asking) {
+    return (
+      <li
+        ref={row}
+        data-confirm
+        className="mb-px rounded-md bg-hover px-2 py-1.5"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !busy) back();
+        }}
+      >
+        <p className="break-words text-small">{t(`${words}.deleteAsk`, { title: discussion.title })}</p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <Button variant="danger" disabled={busy} onClick={() => void remove()}>
+            {t(busy ? "discussion.deleting" : "discussion.delete")}
+          </Button>
+          {/* Focus lands on the way out, so a second Enter does not delete. */}
+          <Button autoFocus disabled={busy} onClick={back}>{t("discussion.keep")}</Button>
+        </div>
+        {error != null && <p role="alert" className="mt-1 break-words text-small text-fail">{errorMessage(error)}</p>}
+      </li>
+    );
+  }
+
   return (
-    <li>
+    <li ref={row} className="group relative">
       <button
         type="button"
         aria-current={current ? "true" : undefined}
@@ -257,6 +310,15 @@ function DiscussionRow({ discussion, current, onOpen }: { discussion: Discussion
           <span className="shrink-0 text-small text-ink-faint">{relativeTime(discussion.updated_at, i18n.language)}</span>
         )}
       </button>
+      {/* Out of sight until the row is pointed at or the keyboard reaches it; then it covers the time. */}
+      <IconButton
+        label={t(`${words}.deleteLabel`, { title: discussion.title })}
+        data-delete
+        onClick={() => setAsking(true)}
+        className="absolute right-1 top-1/2 size-6 -translate-y-1/2 bg-surface opacity-0 hover:text-fail focus-visible:opacity-100 group-hover:opacity-100"
+      >
+        <Trash2 size={13} aria-hidden />
+      </IconButton>
     </li>
   );
 }
@@ -451,6 +513,7 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
   const setImportOpen = useStore((s) => s.setImportOpen);
   const collapsed = useStore((s) => s.collapsedProjects);
   const toggleProject = useStore((s) => s.toggleProject);
+  const setLayout = useStore((s) => s.setLayout);
   // The project the window is on: a discussion started from the menu belongs to it.
   const here = useStore((s) => pageProject(s) ?? s.tasks.find((task) => task.id === s.selected)?.project_id ?? null);
   const go = (act: () => void) => {
@@ -462,6 +525,10 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
   return (
     <nav aria-label={t("nav.tasks")} className="flex h-full flex-col bg-surface">
       <PanelHeader title={t("nav.tasks")}>
+        {/* A narrow window has no rail: the way to the chats is here. */}
+        <IconButton label={t("rail.chats")} onClick={() => setLayout({ panel: "chats" })} className="md:hidden">
+          <MessageCircle size={15} aria-hidden />
+        </IconButton>
         <NewMenu
           onTask={() => go(() => show({ kind: "compose" }))}
           onDiscussion={() => go(() => show({ kind: "newDiscussion", project: here }))}

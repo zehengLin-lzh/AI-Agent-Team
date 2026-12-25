@@ -51,6 +51,25 @@ describe("the tab strip", () => {
     expect(current()).toEqual(["How to find tasks"]);
   });
 
+  it("shows a new chat as the last tab while it is the form in view, and a chat that was started like a discussion", async () => {
+    await act(async () => useStore.getState().show({ kind: "newChat" }));
+    expect(current()).toEqual(["New chat"]);
+    expect(names().at(-1)).toBe("New task");
+
+    await act(async () => {
+      useStore.setState({
+        discussions: [
+          makeDiscussion({ id: "d1", title: "How to find tasks" }),
+          makeDiscussion({ id: "c1", project_id: null, title: "Tabs or spaces" }),
+        ],
+      });
+      useStore.getState().show({ kind: "discussion", id: "c1" });
+    });
+    expect(current()).toEqual(["Tabs or spaces"]);
+    expect(tabs().find((tab) => tab.textContent === "Tabs or spaces")?.title).toBe("Tabs or spaces — Chat");
+    expect(tabs().find((tab) => tab.textContent === "How to find tasks")?.title).toBe("How to find tasks — Discussion");
+  });
+
   it("shows the form that is open as the last tab: a new task, or a new discussion", async () => {
     await act(async () => useStore.getState().select(null));
     expect(current()).toEqual(["New task"]);
