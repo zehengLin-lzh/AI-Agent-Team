@@ -15,11 +15,12 @@ _TASK_COLUMNS = (
     "id, title, prompt, mode, execution_path, plan_only, status, "
     "pending_question, error, created_at, updated_at, finished_at, "
     "repo_path, repo_subdir, worktree_path, branch, base_branch, base_commit, "
-    "review, review_files"
+    "review, review_files, project_id, discussion_id, prior_plan"
 )
 _UPDATABLE = {
     "title", "status", "pending_question", "error", "finished_at",
     "worktree_path", "branch", "base_branch", "base_commit", "review", "review_files",
+    "project_id",
 }
 # Columns added after the first release; older databases gain them on open.
 _ADDED_COLUMNS = {
@@ -31,6 +32,9 @@ _ADDED_COLUMNS = {
     "base_commit": "TEXT",
     "review": "TEXT NOT NULL DEFAULT 'none'",
     "review_files": "INTEGER NOT NULL DEFAULT 0",
+    "project_id": "TEXT",
+    "discussion_id": "TEXT",
+    "prior_plan": "TEXT",
 }
 
 
@@ -104,11 +108,14 @@ class TaskStore:
             base_commit=row["base_commit"],
             review=Review(row["review"] or "none"),
             review_files=row["review_files"] or 0,
+            project_id=row["project_id"],
+            discussion_id=row["discussion_id"],
+            prior_plan=row["prior_plan"],
         )
 
     def create_task(self, task: Task) -> None:
         self.conn.execute(
-            f"INSERT INTO tasks ({_TASK_COLUMNS}) VALUES ({','.join('?' * 20)})",
+            f"INSERT INTO tasks ({_TASK_COLUMNS}) VALUES ({','.join('?' * 23)})",
             (
                 task.id, task.title, task.prompt, task.mode, task.execution_path,
                 int(task.plan_only), task.status.value,
@@ -116,6 +123,7 @@ class TaskStore:
                 task.error, task.created_at, task.updated_at, task.finished_at,
                 task.repo_path, task.repo_subdir, task.worktree_path, task.branch,
                 task.base_branch, task.base_commit, task.review.value, task.review_files,
+                task.project_id, task.discussion_id, task.prior_plan,
             ),
         )
         self.conn.commit()
@@ -138,6 +146,14 @@ class TaskStore:
         rows = self.conn.execute(
             f"SELECT {_TASK_COLUMNS} FROM tasks WHERE status IN ({marks})",
             tuple(s.value for s in ACTIVE_STATUSES),
+        ).fetchall()
+        return [self._row_to_task(r) for r in rows]
+
+    def tasks_without_project(self) -> list[Task]:
+        """Tasks that have a folder but no project yet (from before projects existed)."""
+        rows = self.conn.execute(
+            f"SELECT {_TASK_COLUMNS} FROM tasks WHERE project_id IS NULL"
+            " AND (execution_path IS NOT NULL OR repo_path IS NOT NULL)"
         ).fetchall()
         return [self._row_to_task(r) for r in rows]
 

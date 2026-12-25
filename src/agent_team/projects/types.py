@@ -1,0 +1,196 @@
+"""What the app remembers about a project, beyond the tasks that ran in it.
+
+A project is a folder the user works in: the top of a git repository, or a
+plain folder. It owns rules (what the agents must keep to there), documents
+written about it, the things its tasks produced, and discussions.
+"""
+from dataclasses import asdict, dataclass, field
+from enum import Enum
+
+
+class AnalysisStatus(str, Enum):
+    NONE = "none"                # never asked for
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    INTERRUPTED = "interrupted"  # the backend stopped while it ran
+
+
+ANALYSIS_ACTIVE = frozenset({AnalysisStatus.QUEUED, AnalysisStatus.RUNNING})
+
+
+class RuleOrigin(str, Enum):
+    REPO = "repo"                # a rule file in the repository; read where it lies, never stored
+    EXTRACTED = "extracted"      # read literally from the project's configuration
+    CARMA = "carma"              # inferred while writing the project's documents
+    DISCUSSION = "discussion"    # agreed in a discussion
+    USER = "user"                # typed by the user
+
+
+class RuleStatus(str, Enum):
+    ACTIVE = "active"
+    PROPOSED = "proposed"        # waits for the user to accept it
+    OFF = "off"                  # switched off by the user
+    IGNORED = "ignored"          # a suggestion the user dismissed
+
+
+# The stages a rule can be handed to. An empty list on a rule means all.
+RULE_STAGES = ("planner", "executor", "reviewer")
+# In the order the rules list shows them.
+ORIGIN_ORDER = {origin: index for index, origin in enumerate(RuleOrigin)}
+
+
+@dataclass
+class Analysis:
+    status: AnalysisStatus = AnalysisStatus.NONE
+    step: int = 0
+    total: int = 0
+    message: str = ""
+    commit: str | None = None
+    finished_at: str | None = None
+    error: str | None = None
+
+    def to_dict(self) -> dict:
+        return {**asdict(self), "status": self.status.value}
+
+
+@dataclass
+class Project:
+    id: str
+    name: str
+    root: str
+    is_repo: bool
+    created_at: str
+    source: str = "local"            # local | git
+    git_url: str | None = None
+    languages: list[str] = field(default_factory=list)
+    files: int = 0
+    analysis: Analysis = field(default_factory=Analysis)
+    docs_version: int = 0
+
+
+@dataclass
+class Rule:
+    id: str
+    project_id: str
+    origin: RuleOrigin
+    status: RuleStatus
+    text: str
+    created_at: str = ""
+    detail: str = ""
+    paths: list[str] = field(default_factory=list)
+    stages: list[str] = field(default_factory=list)
+    evidence: list[str] = field(default_factory=list)
+    check: str = ""
+    used_by: int = 0
+    discussion_id: str | None = None
+    # Stable name of an extracted rule, so reading the project again
+    # updates the rule it found before rather than adding another.
+    key: str | None = None
+
+    @property
+    def editable(self) -> bool:
+        return self.origin is not RuleOrigin.REPO
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d.pop("key")
+        d["origin"] = self.origin.value
+        d["status"] = self.status.value
+        d["editable"] = self.editable
+        return d
+
+
+ARTIFACT_KINDS = ("plan", "answer", "document", "query")
+
+
+@dataclass
+class ArtifactRecord:
+    id: str
+    project_id: str
+    kind: str
+    title: str
+    content: str
+    created_at: str
+    agent: str = ""
+    task_id: str | None = None
+    discussion_id: str | None = None
+
+    def summary(self) -> dict:
+        d = asdict(self)
+        d.pop("content")
+        return d
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Docs:
+    project_id: str
+    version: int = 0
+    commit: str | None = None
+    generated_at: str | None = None
+    sections: list[dict] = field(default_factory=list)   # {key, group, title, markdown}
+    diagrams: list[dict] = field(default_factory=list)   # {key, title, mermaid}
+    warnings: list[str] = field(default_factory=list)
+    sources: list[str] = field(default_factory=list)
+    brief: str = ""                                      # what a planner is told about the project
+
+
+@dataclass
+class Message:
+    id: str
+    role: str                    # user | assistant
+    content: str
+    created_at: str
+    agent: str = ""
+    kind: str = "reply"          # reply | team
+    read: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class Discussion:
+    id: str
+    project_id: str
+    title: str
+    created_at: str
+    updated_at: str
+    pending: bool = False
+    pending_note: str = ""
+    error: str | None = None
+    task_id: str | None = None
+    plan: dict | None = None             # {title, steps, files, markdown}
+    conventions: list[str] = field(default_factory=list)
+    messages: list[Message] = field(default_factory=list)
+
+    def summary(self) -> dict:
+        return {
+            "id": self.id, "project_id": self.project_id, "title": self.title,
+            "created_at": self.created_at, "updated_at": self.updated_at,
+            "pending": self.pending, "task_id": self.task_id,
+        }
+
+    def to_dict(self) -> dict:
+        return {
+            **self.summary(),
+            "messages": [m.to_dict() for m in self.messages],
+            "plan": self.plan, "conventions": self.conventions,
+            "pending_note": self.pending_note, "error": self.error,
+        }
+
+
+class ProjectNotFoundError(KeyError):
+    """No project, rule, artifact or discussion with that id."""
+
+
+class ProjectInputError(ValueError):
+    """The request names something that cannot be used, such as a folder that is not there."""
+
+
+class ProjectConflictError(RuntimeError):
+    """The request conflicts with what the project is doing right now."""

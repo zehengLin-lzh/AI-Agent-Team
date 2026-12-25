@@ -138,6 +138,8 @@ DEFAULT_OUTPUT_DIR = REPO_ROOT if STATE_ROOT == REPO_ROOT else STATE_ROOT / "out
 MEMORY_DB_PATH = DATA_DIR / "memory.db"
 SESSIONS_DIR = DATA_DIR / "sessions"
 TASKS_DB_PATH = Path(os.getenv("AGENT_TEAM_TASKS_DB") or DATA_DIR / "tasks.db")
+# Projects: their rules, documents, artifacts and discussions.
+PROJECTS_DB_PATH = Path(os.getenv("AGENT_TEAM_PROJECTS_DB") or DATA_DIR / "projects.db")
 # Each isolated task gets a git worktree of the user's repository here.
 WORKTREES_DIR = Path(os.getenv("AGENT_TEAM_WORKTREES_DIR") or DATA_DIR / "worktrees")
 # Pipelines that may run at once; further tasks wait as "queued".

@@ -51,6 +51,12 @@ class Task:
     base_commit: str | None = None
     review: Review = Review.NONE
     review_files: int = 0              # changed files awaiting review
+    # The project the task's folder belongs to; None for a task with no folder.
+    project_id: str | None = None
+    # Set when the task builds a plan made in a discussion: the plan is used
+    # as it stands, and the planning stage is skipped.
+    discussion_id: str | None = None
+    prior_plan: str | None = None
 
     @property
     def is_active(self) -> bool:
@@ -65,6 +71,7 @@ class Task:
         d["status"] = self.status.value
         d["review"] = self.review.value
         d["isolated"] = self.isolated
+        d.pop("prior_plan")            # can be long, and clients read it from the discussion
         return d
 
 

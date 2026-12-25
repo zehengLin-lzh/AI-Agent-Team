@@ -143,8 +143,14 @@ class AgentTeam:
         plan_only: bool = False,
         reuse_plan: bool = False,
         prior_phase_outputs: dict[str, str] | None = None,
+        project=None,
     ):
         self.emitter = emitter
+        # projects/context.ProjectContext: the project's rules and brief, or
+        # None for a run that belongs to no project.
+        self.project = project
+        # What the executor produced, parsed (artifacts.ArtifactStore), once a run has it.
+        self.artifact_store = None
         # Compatibility shim: self.ws.send_json({"type": X, ...}) still works
         # by extracting "type" and delegating to emitter.emit(type, rest).
         self.ws = _EmitterCompat(emitter)
@@ -810,6 +816,18 @@ class AgentTeam:
         if self.mcp_tools_prompt:
             if (spec and spec.stage in mcp_stages) or agent_name in mcp_legacy:
                 system_prompt += "\n\n" + self.mcp_tools_prompt
+
+        # What this project asks of whoever works in it. In the instructions
+        # rather than as a message, and inside the allowance the project's
+        # files would otherwise use (see _read_project).
+        if self.project is not None:
+            project_block = self.project.block(agent_name, (
+                self.original_plan,
+                self.phase_outputs.get("STAGE_PLANNER") or self.phase_outputs.get("PLANNER") or "",
+                self.phase_outputs.get("STAGE_EXECUTOR") or self.phase_outputs.get("EXECUTOR") or "",
+            ))
+            if project_block:
+                system_prompt += "\n\n" + project_block
 
         temperature = MODE_TEMPERATURES.get(self.mode, 0.3)
         messages = build_context_for_agent(
@@ -1561,9 +1579,12 @@ class AgentTeam:
             from agent_team.config import PROJECT_CONTEXT_MAX_TOKENS
             from agent_team.files.snapshot import build_project_snapshot
 
+            # The project's rules and brief come out of the same allowance.
+            project = getattr(self, "project", None)
+            reserved = project.reserved_tokens() if project is not None else 0
             snapshot = await asyncio.to_thread(
                 build_project_snapshot, _resolve_base_dir(self.execution_path), request,
-                PROJECT_CONTEXT_MAX_TOKENS,
+                max(PROJECT_CONTEXT_MAX_TOKENS - reserved, PROJECT_CONTEXT_MAX_TOKENS // 2),
             )
         except Exception as exc:  # reading the folder must never stop a task
             await self.send_status(f"Could not read the project folder: {exc}", "project")
@@ -1873,7 +1894,11 @@ class AgentTeam:
 
                 # Detect domain and create artifact store
                 domain_plugin = get_domain_for_task(user_plan, mode=self.mode)
-                artifact_store = ArtifactStore()
+                artifact_store = self.artifact_store = ArtifactStore()
+                if self.reuse_plan and self.prior_phase_outputs:
+                    # The plan was made earlier (in a discussion, or a plan-only
+                    # run): the stages that follow read it as if made just now.
+                    self.phase_outputs.update(self.prior_phase_outputs)
                 await self.send_status(
                     f"Domain: {domain_plugin.name}", "setup",
                 )
@@ -1994,6 +2019,10 @@ class AgentTeam:
             )
             if closing["summary"] or closing["verdict"]:
                 await self.ws.send_json({"type": "outcome", **closing})
+
+            # Which of the project's rules the agents carried, for the task to show.
+            if self.project is not None and self.project.available:
+                await self.ws.send_json({"type": "project_context", **self.project.report()})
 
             await self.ws.send_json({
                 "type": "complete",
