@@ -20,6 +20,7 @@ import type {
   Task,
   TaskEvent,
 } from "../types";
+import i18n from "../i18n";
 
 export class ApiError extends Error {
   constructor(
@@ -60,7 +61,8 @@ export class ApiClient {
   constructor(private backend: Backend) {}
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = {};
+    // The backend words its refusals, and writes a project's docs, in the interface's language.
+    const headers: Record<string, string> = { "Accept-Language": i18n.language?.startsWith("zh") ? "zh" : "en" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (this.backend.token) headers["Authorization"] = `Bearer ${this.backend.token}`;
 

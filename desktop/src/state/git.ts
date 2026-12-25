@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import type { ChangeStats, DiscussionSummary, RepoStatus, Task } from "../types";
+import type { ChangeStats, RepoStatus, Task } from "../types";
 import { isActive } from "../types";
 import { useStore } from "./store";
 import { projectPath } from "./tasks";
-import type { Page } from "./views";
+import { pageProject } from "./views";
 
 const REPO_POLL_MS = 5000;
 const STATS_POLL_MS = 4000;
@@ -70,18 +70,7 @@ export function useChangeStats(task: Task | undefined): ChangeStats | null {
   return has && found && found.id === id ? found.stats : null;
 }
 
-/** The id of the project a page belongs to, when the centre shows one. */
-export function pageProject(s: {
-  page: Page | null;
-  discussions: DiscussionSummary[];
-}): string | null {
-  const page = s.page;
-  if (!page) return null;
-  if (page.kind === "project") return page.id;
-  if (page.kind === "newDiscussion") return page.project;
-  if (page.kind === "newChat") return null;
-  return s.discussions.find((d) => d.id === page.id)?.project_id ?? null;
-}
+export { pageProject };
 
 /** The project the window is about: the task in view, or the folder being typed for a new one. */
 export function useProjectPath(): string {

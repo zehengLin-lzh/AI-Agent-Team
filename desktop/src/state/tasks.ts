@@ -147,3 +147,24 @@ export function isCatchingUp(
   // A stream that closed, or never opened, has nothing more to bring.
   return stream === "connecting" || stream === "live" || stream === "reconnecting";
 }
+
+/** "work" from "/home/me/work/shop": the folder a project's folder is in. */
+export function parentName(root: string): string {
+  const parts = root.split(/[\\/]/).filter(Boolean);
+  return parts.length > 1 ? parts[parts.length - 2] : "";
+}
+
+/**
+ * What tells a project apart when another has the same name: the folder it
+ * is in ("" when its name is its own). Two checkouts called "api" are then
+ * "api · work" and "api · clients".
+ */
+export function projectHint(project: { id: string; name: string; root: string }, all: { id: string; name: string }[]): string {
+  return all.some((other) => other.id !== project.id && other.name === project.name) ? parentName(project.root) : "";
+}
+
+/** A project's name as a choice in a list of projects. */
+export function projectLabel(project: { id: string; name: string; root: string }, all: { id: string; name: string }[]): string {
+  const hint = projectHint(project, all);
+  return hint ? `${project.name} · ${hint}` : project.name;
+}

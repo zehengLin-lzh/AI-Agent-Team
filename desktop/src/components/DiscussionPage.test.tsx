@@ -46,6 +46,7 @@ describe("a discussion", () => {
     useStore.setState({
       api: api as unknown as ApiClient, backend: null, projects: [makeProject({ id: "p1", name: "shop" })],
       tasks: [], tabs: [], selected: null, page: { kind: "discussion", id: "d1" },
+      drafts: {}, savedPlans: {}, reconnects: 0,
     });
   });
   afterEach(() => {
@@ -114,6 +115,59 @@ describe("a discussion", () => {
     expect(api.postMessage).not.toHaveBeenCalled();
     await press({});
     expect(api.postMessage).toHaveBeenCalledWith("d1", "Go on", false);
+  });
+
+  it("does not send on the Enter that picks a candidate while typing Chinese", async () => {
+    api.postMessage.mockResolvedValue(open);
+    await show(open);
+    await typeInto(box(), "你好");
+    const press = (init: KeyboardEventInit) =>
+      act(async () => {
+        box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
+      });
+    // Chromium marks the key as part of the composition.
+    await press({ isComposing: true });
+    // WebKit has already ended the composition and says so only with key code 229.
+    await press({ keyCode: 229 });
+    expect(api.postMessage).not.toHaveBeenCalled();
+    expect(box().value).toBe("你好");
+    await press({ keyCode: 13 });
+    expect(api.postMessage).toHaveBeenCalledWith("d1", "你好", false);
+  });
+
+  it("keeps what was typed and not sent through a look at another tab", async () => {
+    await show(open);
+    await typeInto(box(), "Half a thought");
+    page.unmount();
+    page = await mount(<DiscussionPage id="d1" />);
+    expect(box().value).toBe("Half a thought");
+
+    // Each discussion has its own; so does the form that starts one.
+    page.unmount();
+    page = await mount(<DiscussionPage project="p1" />);
+    expect(box().value).toBe("");
+    await typeInto(box(), "A new idea");
+    page.unmount();
+    page = await mount(<DiscussionPage id="d1" />);
+    expect(box().value).toBe("Half a thought");
+    expect(useStore.getState().drafts).toEqual({ d1: "Half a thought", "new:p1": "A new idea" });
+  });
+
+  it("says which agent is thinking during a round of the whole team", async () => {
+    await show({ ...open, pending: true, pending_note: "Soren" });
+    expect(page.host.querySelector("[role=status]")?.textContent).toContain("Soren is thinking…");
+    await i18n.changeLanguage("zh");
+    await flush();
+    expect(page.host.querySelector("[role=status]")?.textContent).toContain("Soren正在思考…");
+  });
+
+  it("says a reply is being written when no agent is named, and shows a sentence as it came", async () => {
+    await show({ ...open, pending: true, pending_note: "" });
+    expect(page.host.querySelector("[role=status]")?.textContent).toContain("Writing a reply…");
+    page.unmount();
+    await show({ ...open, pending: true, pending_note: "Reading Sidebar.tsx" });
+    expect(page.host.querySelector("[role=status]")?.textContent).toContain("Reading Sidebar.tsx");
+    expect(page.host.querySelector("[role=status]")?.textContent).not.toContain("is thinking");
   });
 
   it("asks the whole team in, with or without something more to say", async () => {
@@ -211,6 +265,35 @@ describe("a discussion", () => {
       expect(api.savePlan).toHaveBeenCalledWith("d1");
       expect(api.implementDiscussion).not.toHaveBeenCalled();
       expect(panel().querySelector("[role=status]")?.textContent).toContain("Saved to Artifacts");
+      // Kept as it stands: it is not offered again.
+      expect(withText(panel(), "button", "Only save to Artifacts")).toBeUndefined();
+    });
+
+    it("offers to keep the plan again once the talk has changed it", async () => {
+      await show(planned);
+      await click(withText(panel(), "button", "Only save to Artifacts"));
+      const changed = { ...planned, plan: { ...planned.plan!, steps: [...planned.plan!.steps, "Tell the user"] } };
+      await act(async () => useStore.setState({ threads: { d1: changed } }));
+      expect(withText(panel(), "button", "Only save to Artifacts")).toBeDefined();
+      expect(panel().querySelector("[data-saved]")).toBeNull();
+    });
+
+    it("does not offer to keep a plan that was carried out, which keeps it, unless it changed since", async () => {
+      const done = { ...planned, task_id: "t9" };
+      await show(done);
+      expect(withText(panel(), "button", "Only save to Artifacts")).toBeUndefined();
+      expect(panel().querySelector("[data-saved]")?.textContent).toContain("Saved to Artifacts");
+
+      const changed = { ...done, plan: { ...done.plan!, steps: [...done.plan!.steps, "Tell the user"] } };
+      await act(async () => useStore.setState({ threads: { d1: changed } }));
+      expect(withText(panel(), "button", "Only save to Artifacts")).toBeDefined();
+    });
+
+    it("says a task in a plain folder writes straight into it, with nothing to review", async () => {
+      useStore.setState({ projects: [makeProject({ id: "p1", name: "shop", is_repo: false })] });
+      await show(planned);
+      expect(panel().textContent).toContain("writes straight into its folder");
+      expect(panel().textContent).not.toContain("own branch");
     });
 
     it("says why the plan could not be carried out", async () => {
@@ -380,6 +463,32 @@ describe("a discussion", () => {
       expect(api.implementDiscussion).toHaveBeenCalledWith("c1", "p1");
     });
 
+    it("tells two projects with the same name apart where one is picked", async () => {
+      useStore.setState({
+        projects: [
+          makeProject({ id: "p1", name: "api", root: "/work/api" }),
+          makeProject({ id: "p2", name: "api", root: "/clients/api" }),
+          makeProject({ id: "p3", name: "shop", root: "/work/shop" }),
+        ],
+      });
+      await showChat(planned);
+      expect([...panel().querySelectorAll("option")].map((o) => o.textContent)).toEqual(["api · work", "api · clients", "shop"]);
+    });
+
+    it("says a task in a plain folder writes straight into it, once that project is the one picked", async () => {
+      useStore.setState({
+        projects: [makeProject({ id: "p1", name: "shop" }), makeProject({ id: "p2", name: "notes", root: "/work/notes", is_repo: false })],
+      });
+      await showChat(planned);
+      expect(panel().textContent).not.toContain("writes straight into its folder");
+      const select = panel().querySelector("select")!;
+      await act(async () => {
+        select.value = "p2";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(panel().textContent).toContain("writes straight into its folder");
+    });
+
     it("asks for a project to be imported when there is none to carry the plan out in", async () => {
       useStore.setState({ projects: [], importOpen: false });
       await showChat(planned);
@@ -399,6 +508,31 @@ describe("a discussion", () => {
       await click(withText(panel(), "button", "Open the task carrying it out"));
       expect(useStore.getState().selected).toBe("t9");
     });
+  });
+
+  it("says a discussion that does not exist is not there: no project named, nothing to type into", async () => {
+    api.getDiscussion.mockRejectedValue(new ApiError(404, "no such discussion"));
+    useStore.setState({ threads: {}, discussions: [] });
+    page = await mount(<DiscussionPage id="gone" />);
+    expect(page.host.querySelector("h1")?.textContent).toBe("This discussion is no longer here");
+    expect(page.host.querySelector("textarea")).toBeNull();
+    expect(page.host.querySelector("header")).toBeNull();
+    expect(page.host.textContent).not.toContain("shop");
+    expect(page.host.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("reads a discussion again by itself when the backend comes back", async () => {
+    api.getDiscussion.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(open);
+    useStore.setState({ threads: {}, discussions: [] });
+    page = await mount(<DiscussionPage id="d1" />);
+    expect(page.host.querySelector("[role=alert]")).not.toBeNull();
+    expect(page.host.querySelectorAll("ol > li")).toHaveLength(0);
+
+    await act(async () => useStore.setState({ reconnects: 1 }));
+    await flush();
+    expect(api.getDiscussion).toHaveBeenCalledTimes(2);
+    expect(page.host.querySelectorAll("ol > li")).toHaveLength(2);
+    expect(page.host.querySelector("[role=alert]")).toBeNull();
   });
 
   it("reads a discussion that is opened without being loaded yet", async () => {

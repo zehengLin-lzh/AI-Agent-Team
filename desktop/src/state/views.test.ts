@@ -33,10 +33,21 @@ describe("views", () => {
     for (const view of views) expect(parseTab(tabKey(view)!)).toEqual(view);
   });
 
-  it("does not keep the two forms that start something as tabs, nor give them an address", () => {
+  it("does not keep the forms that start something as tabs", () => {
     expect(tabKey({ kind: "compose" })).toBeNull();
     expect(tabKey({ kind: "newDiscussion", project: "p1" })).toBeNull();
-    expect(viewHash({ kind: "newDiscussion", project: "p1" })).toBe("#/");
+    expect(viewHash({ kind: "compose" })).toBe("#/");
+  });
+
+  it("gives the form that starts a discussion an address to come back to, with its project when it has one", () => {
+    const inProject: View = { kind: "newDiscussion", project: "p_1" };
+    const anywhere: View = { kind: "newDiscussion", project: null };
+    expect(viewHash(inProject)).toBe("#/project/p_1/discussion/new");
+    expect(viewHash(anywhere)).toBe("#/discussion/new");
+    expect(parseHash(viewHash(inProject))).toEqual(inProject);
+    // "new" is the form, never a discussion whose id happens to be "new".
+    expect(parseHash(viewHash(anywhere))).toEqual(anywhere);
+    for (const hash of ["#/project/p1/discussion", "#/project/p1/discussion/new/x"]) expect(parseHash(hash)).toBeNull();
   });
 
   it("gives the form that starts a chat an address to come back to, but no tab", () => {

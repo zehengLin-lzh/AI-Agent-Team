@@ -32,6 +32,7 @@ export function Tabs() {
   const view = viewOf({ selected, page });
   const show = useStore((s) => s.show);
   const select = useStore((s) => s.select);
+  const newTask = useStore((s) => s.newTask);
   const closeTab = useStore((s) => s.closeTab);
   const here = tabKey(view);
 
@@ -130,7 +131,7 @@ export function Tabs() {
       )}
       {view.kind !== "compose" && (
         <span className="flex shrink-0 items-center px-1">
-          <IconButton label={t("nav.newTask")} role="tab" aria-selected={false} onClick={() => select(null)}>
+          <IconButton label={t("nav.newTask")} role="tab" aria-selected={false} onClick={newTask}>
             <Plus size={15} aria-hidden />
           </IconButton>
         </span>

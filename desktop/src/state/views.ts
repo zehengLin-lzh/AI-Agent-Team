@@ -1,3 +1,5 @@
+import type { DiscussionSummary } from "../types";
+
 /** A page of a project: its rules, what Carma Doc wrote about it, or what its tasks produced. */
 export type ProjectPage = "rules" | "docs" | "artifacts";
 export const PROJECT_PAGES: readonly ProjectPage[] = ["rules", "docs", "artifacts"];
@@ -56,6 +58,8 @@ export function viewHash(view: View): string {
       return `#/discussion/${view.id}`;
     case "newChat":
       return "#/chat/new";
+    case "newDiscussion":
+      return view.project ? `#/project/${view.project}/discussion/new` : "#/discussion/new";
     default:
       return "#/";
   }
@@ -67,8 +71,22 @@ export function parseHash(hash: string): View | null {
   if (task) return { kind: "task", id: task[1] };
   const project = hash.match(/^#\/project\/([\w-]+)(?:\/(rules|docs|artifacts))?$/);
   if (project) return { kind: "project", id: project[1], page: (project[2] as ProjectPage) ?? "rules" };
+  // The forms that start something are named before the ids, which could spell "new".
+  if (hash === "#/chat/new") return { kind: "newChat" };
+  if (hash === "#/discussion/new") return { kind: "newDiscussion", project: null };
+  const begun = hash.match(/^#\/project\/([\w-]+)\/discussion\/new$/);
+  if (begun) return { kind: "newDiscussion", project: begun[1] };
   const discussion = hash.match(/^#\/discussion\/([\w-]+)$/);
   if (discussion) return { kind: "discussion", id: discussion[1] };
-  if (hash === "#/chat/new") return { kind: "newChat" };
   return null;
+}
+
+/** The id of the project a page belongs to, when the centre shows one. */
+export function pageProject(s: { page: Page | null; discussions: DiscussionSummary[] }): string | null {
+  const page = s.page;
+  if (!page) return null;
+  if (page.kind === "project") return page.id;
+  if (page.kind === "newDiscussion") return page.project;
+  if (page.kind === "newChat") return null;
+  return s.discussions.find((d) => d.id === page.id)?.project_id ?? null;
 }

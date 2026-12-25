@@ -33,7 +33,7 @@ function Reader({ project, summary }: { project: Project; summary: ArtifactSumma
     <article aria-label={summary.title} className="min-w-0">
       <header className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-line pb-2">
         <div className="min-w-0 flex-1 basis-48">
-          <h2 className="font-semibold">{summary.title}</h2>
+          <h2 className="font-semibold [overflow-wrap:anywhere]">{summary.title}</h2>
           <p className="text-small text-ink-soft">
             {t(`artifacts.kind.${summary.kind}`)} · {t("artifacts.by", { agent: summary.agent })}
           </p>

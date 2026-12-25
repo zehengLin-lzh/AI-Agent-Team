@@ -7,10 +7,11 @@ import { batch, type Batch } from "./batch";
 import type {
   Backend, ChangedFile, Discussion, DiscussionSummary, Meta, ModelInfo, Project, ReplyAnswer, SetupStatus,
   StartupProgress, Task, TaskEvent,
+  DiscussionPlan,
 } from "../types";
 import { analysisRunning, isActive } from "../types";
 import { applyEvents, emptyTimeline, type Timeline } from "./timeline";
-import { parseHash, parseTab, tabKey, viewHash, viewOf, type Page, type ProjectPage, type View } from "./views";
+import { pageProject, parseHash, parseTab, tabKey, viewHash, viewOf, type Page, type ProjectPage, type View } from "./views";
 
 /** "failed": the desktop shell could not start the backend at all. */
 export type Connection = "connecting" | "ok" | "offline" | "unauthorized" | "failed";
@@ -19,6 +20,8 @@ const POLL_MS = 2000;
 /** How often a project is asked how far its analysis has got, and a discussion whether its reply has come. */
 const ANALYSIS_POLL_MS = 1500;
 const REPLY_POLL_MS = 1000;
+/** A question that keeps failing is asked less and less often, but never less often than this. */
+const WATCH_MAX_MS = 8000;
 /** Every this many readings of the task list, the projects are read again too (their counts move). */
 const PROJECTS_EVERY = 5;
 const RECENT_KEY = "matAgent.recentFolders";
@@ -168,6 +171,20 @@ interface State {
   closeTab: (id: string) => void;
   setLayout: (patch: Partial<Layout>) => void;
   setComposeFolder: (path: string) => void;
+  /**
+   * The new-task form. Started while a project is in view (one of its pages,
+   * discussions or tasks), it is already in that project's folder.
+   */
+  newTask: () => void;
+  /** Goes up each time the backend is reached again after being away: what failed meanwhile is read again. */
+  reconnects: number;
+  /** What has been typed and not sent, by where: a discussion's id, or the key of a form that starts one. */
+  drafts: Record<string, string>;
+  setDraft: (key: string, text: string) => void;
+  /** The plan last kept in Artifacts, by discussion, as `planKey` gives it: a changed plan can be kept again. */
+  savedPlans: Record<string, string>;
+  /** Keep a discussion's plan in its project's Artifacts. */
+  savePlan: (id: string) => Promise<void>;
   loadChanges: (id: string) => Promise<void>;
   /** Open the changes panel on one file of a task. */
   openFile: (task: string, path: string) => void;
@@ -183,11 +200,16 @@ interface State {
 const streams = new Map<string, TaskStream>();
 const batches = new Map<string, Batch<TaskEvent>>();
 let poller: ReturnType<typeof setInterval> | null = null;
-/** One timer per project being analysed ("p:<id>") or discussion awaiting its reply ("d:<id>"). */
-const watches = new Map<string, ReturnType<typeof setInterval>>();
+/** What a plan says, as one string: two plans with the same one need not be kept twice. */
+export function planKey(plan: DiscussionPlan): string {
+  return plan.markdown || JSON.stringify([plan.title, plan.steps, plan.files]);
+}
+
+/** One watch per project being analysed ("p:<id>") or discussion awaiting its reply ("d:<id>"). */
+const watches = new Map<string, { timer: ReturnType<typeof setTimeout> | null }>();
 const unwatch = (key: string) => {
-  const timer = watches.get(key);
-  if (timer) clearInterval(timer);
+  const entry = watches.get(key);
+  if (entry?.timer) clearTimeout(entry.timer);
   watches.delete(key);
 };
 /** False once the backend has said it has no projects (an older one): it is not asked again. */
@@ -249,16 +271,34 @@ export const useStore = create<State>((set, get) => {
   const replaceTask = (task: Task) =>
     set((s) => ({ tasks: s.tasks.map((t) => (t.id === task.id ? task : t)) }));
 
-  /** Keep asking about something until `done` says so; one question at a time per key. */
+  /**
+   * Keep asking about something until `ask` says it is settled; one question
+   * at a time per key. A question that fails (the backend restarting, one
+   * dropped request) is asked again, a little later each time: giving up
+   * would leave a page waiting for an answer nobody is fetching. Only a
+   * thing that is gone (404) ends the watch.
+   */
   const watch = (key: string, everyMs: number, ask: () => Promise<boolean>) => {
     if (watches.has(key)) return;
-    watches.set(
-      key,
-      setInterval(() => {
-        // Whatever goes wrong, stop: the next reading of the list starts the watch again if it is still due.
-        ask().then((done) => done && unwatch(key), () => unwatch(key));
-      }, everyMs),
-    );
+    const entry: { timer: ReturnType<typeof setTimeout> | null } = { timer: null };
+    let failures = 0;
+    const next = () => {
+      entry.timer = setTimeout(async () => {
+        let done: boolean;
+        try {
+          done = await ask();
+          failures = 0;
+        } catch (error) {
+          failures += 1;
+          done = error instanceof ApiError && error.status === 404;
+        }
+        if (watches.get(key) !== entry) return; // unwatched while the question was on its way
+        if (done) unwatch(key);
+        else next();
+      }, Math.min(everyMs * 2 ** Math.min(failures, 3), WATCH_MAX_MS));
+    };
+    watches.set(key, entry);
+    next();
   };
 
   const putProject = (project: Project) => {
@@ -301,6 +341,7 @@ export const useStore = create<State>((set, get) => {
     if (view.kind === "task") return s.tasks.some((t) => t.id === view.id);
     if (view.kind === "project") return s.projects.some((p) => p.id === view.id);
     if (view.kind === "discussion") return s.discussions.some((d) => d.id === view.id);
+    if (view.kind === "newDiscussion") return view.project === null || s.projects.some((p) => p.id === view.project);
     return true;
   };
 
@@ -453,6 +494,7 @@ export const useStore = create<State>((set, get) => {
         readings += 1;
         if (unknown || readings % PROJECTS_EVERY === 0) void get().refreshProjects();
         if (wasDown) {
+          set((s) => ({ reconnects: s.reconnects + 1 }));
           if (!get().meta) set({ meta: await api.meta() });
           void get().refreshModel();
           void get().refreshSetup();
@@ -502,8 +544,12 @@ export const useStore = create<State>((set, get) => {
         const [projects, discussions] = await Promise.all([api.listProjects(), api.listDiscussions()]);
         set({ projects, discussions });
         for (const project of projects) if (analysisRunning(project.analysis)) putProject(project);
-        // A reply that is still being written is followed only where it is read.
-        for (const d of discussions) if (d.pending && get().threads[d.id]) void get().loadDiscussion(d.id).catch(() => {});
+        // A reply that is still being written is followed only where it is read. One
+        // the page still waits for, though the list says it has come, is read again too.
+        for (const d of discussions) {
+          const open = get().threads[d.id];
+          if (open && (d.pending || open.pending)) void get().loadDiscussion(d.id).catch(() => {});
+        }
       } catch (error) {
         // A backend from before projects: the list works as it did, by folder.
         if (error instanceof ApiError && (error.status === 404 || error.status === 405)) projectsSupported = false;
@@ -553,6 +599,8 @@ export const useStore = create<State>((set, get) => {
       const api = get().api!;
       const { task, discussion } = await (project ? api.implementDiscussion(id, project) : api.implementDiscussion(id));
       putThread(discussion);
+      // Carrying a plan out keeps it in Artifacts too.
+      if (discussion.plan) set((s) => ({ savedPlans: { ...s.savedPlans, [id]: planKey(discussion.plan!) } }));
       set((s) => ({ tasks: [task, ...s.tasks.filter((t) => t.id !== task.id)] }));
       get().select(task.id);
       // Its conventions are now suggested rules, and its plan an artifact, in
@@ -571,7 +619,8 @@ export const useStore = create<State>((set, get) => {
       else if (page?.kind === "discussion" && page.id === id) get().show({ kind: "compose" });
       set((s) => {
         const { [id]: _gone, ...threads } = s.threads;
-        return { threads, discussions: s.discussions.filter((d) => d.id !== id) };
+        const { [id]: _draft, ...drafts } = s.drafts;
+        return { threads, drafts, discussions: s.discussions.filter((d) => d.id !== id) };
       });
       // The project's count of discussions is one fewer.
       if (project) void get().refreshProject(project);
@@ -609,6 +658,31 @@ export const useStore = create<State>((set, get) => {
     },
 
     setComposeFolder: (composeFolder) => set({ composeFolder }),
+
+    newTask: () => {
+      const s = get();
+      const here = pageProject(s) ?? s.tasks.find((task) => task.id === s.selected)?.project_id ?? null;
+      const root = s.projects.find((p) => p.id === here)?.root;
+      if (root) set({ composeFolder: root });
+      get().show({ kind: "compose" });
+    },
+
+    reconnects: 0,
+    drafts: {},
+    setDraft: (key, text) =>
+      set((s) => {
+        if ((s.drafts[key] ?? "") === text) return s;
+        const { [key]: _old, ...rest } = s.drafts;
+        return { drafts: text ? { ...rest, [key]: text } : rest };
+      }),
+
+    savedPlans: {},
+    savePlan: async (id) => {
+      const thread = get().threads[id];
+      await get().api!.savePlan(id);
+      if (thread?.plan) set((s) => ({ savedPlans: { ...s.savedPlans, [id]: planKey(thread.plan!) } }));
+      if (thread?.project_id) void get().refreshProject(thread.project_id);
+    },
 
     openFile: (task, path) => {
       set({ pickedFile: { task, path } });

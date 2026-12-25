@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiClient } from "../api/client";
+import { ApiError, OfflineError, type ApiClient } from "../api/client";
 import { makeDiscussion, makeProject, makeTask } from "../testing";
-import type { AnalysisState } from "../types";
+import type { AnalysisState, Discussion, Project } from "../types";
 import { useStore } from "./store";
 
 const running: AnalysisState = { status: "running", step: 2, total: 10, message: "", commit: null, finished_at: null, error: null };
@@ -47,11 +47,46 @@ describe("where the window is", () => {
     await vi.waitFor(() => expect(useStore.getState().threads.d1).toBeDefined());
   });
 
-  it("keeps a discussion not yet started out of the tabs and the address", () => {
+  it("keeps a discussion not yet started out of the tabs, but gives it an address to reload to", () => {
     useStore.getState().show({ kind: "newDiscussion", project: "p1" });
     expect(useStore.getState().page).toEqual({ kind: "newDiscussion", project: "p1" });
     expect(useStore.getState().tabs).toEqual([]);
-    expect(location.hash).toBe("#/");
+    expect(location.hash).toBe("#/project/p1/discussion/new");
+  });
+
+  it("starts a new task in the folder of the project in view, whichever of its pages that is", () => {
+    const rooted = [makeProject({ id: "p1", root: "/work/shop" }), makeProject({ id: "p2", root: "/work/blog" })];
+    useStore.setState({
+      projects: rooted, composeFolder: "/elsewhere",
+      discussions: [makeDiscussion({ id: "d1", project_id: "p2" })],
+      tasks: [makeTask({ id: "t1", project_id: "p1" }), makeTask({ id: "t2", project_id: null })],
+    });
+    const from = (go: () => void) => {
+      useStore.setState({ composeFolder: "/elsewhere" });
+      go();
+      useStore.getState().newTask();
+      expect(useStore.getState().page).toBeNull();
+      expect(useStore.getState().selected).toBeNull();
+      return useStore.getState().composeFolder;
+    };
+    expect(from(() => useStore.getState().openProject("p1", "docs"))).toBe("/work/shop");
+    expect(from(() => useStore.getState().openDiscussion("d1"))).toBe("/work/blog");
+    expect(from(() => useStore.getState().show({ kind: "newDiscussion", project: "p2" }))).toBe("/work/blog");
+    expect(from(() => useStore.getState().select("t1"))).toBe("/work/shop");
+    // With no project in view the folder is left as it was.
+    expect(from(() => useStore.getState().select("t2"))).toBe("/elsewhere");
+    expect(from(() => useStore.getState().show({ kind: "newChat" }))).toBe("/elsewhere");
+  });
+
+  it("keeps what is typed and not sent, by where it was typed, and forgets it with the discussion", async () => {
+    const deleteDiscussion = vi.fn(async () => null);
+    useStore.setState({ api: { deleteDiscussion } as unknown as ApiClient, drafts: {} });
+    useStore.getState().setDraft("d1", "half a thought");
+    useStore.getState().setDraft("new:chat", "an idea");
+    useStore.getState().setDraft("new:chat", "");
+    expect(useStore.getState().drafts).toEqual({ d1: "half a thought" });
+    await useStore.getState().deleteDiscussion("d1");
+    expect(useStore.getState().drafts).toEqual({});
   });
 
   it("goes back to the new-task form", () => {
@@ -233,15 +268,79 @@ describe("following what is under way", () => {
     expect(useStore.getState().projects[0].analysis.status).toBe("done");
   });
 
-  it("gives up asking when the backend cannot be reached, without failing", async () => {
-    const getProject = vi.fn(async () => {
+  it("keeps asking when the backend cannot be reached, less and less often, and carries on when it is back", async () => {
+    const getProject = vi.fn(async (): Promise<Project> => {
       throw new Error("offline");
     });
     const createProject = vi.fn(async () => makeProject({ id: "p4", analysis: running }));
     useStore.setState({ api: { getProject, createProject } as unknown as ApiClient });
     await useStore.getState().importProject({ source: "local", path: "/work/x", analyze: true });
-    await vi.advanceTimersByTimeAsync(6000);
+    // Asked at 1.5 s, then 3 s later, then 6 s later: three questions in the first 10.5 s, not seven.
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(getProject).toHaveBeenCalledTimes(3);
+
+    getProject.mockImplementation(async () => makeProject({ id: "p4", analysis: done }));
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(useStore.getState().projects[0].analysis.status).toBe("done");
+    const asked = getProject.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(getProject).toHaveBeenCalledTimes(asked);
+  });
+
+  it("counts each return of the backend, which is what pages that failed meanwhile read again on", async () => {
+    const listTasks = vi.fn(async (): Promise<never[]> => {
+      throw new OfflineError("Cannot reach the backend");
+    });
+    const quiet = vi.fn(async () => null);
+    useStore.setState({
+      api: { listTasks, meta: quiet, models: quiet, setupStatus: quiet, modelStatus: quiet, getModel: quiet } as unknown as ApiClient,
+      connection: "ok", reconnects: 0, meta: {} as never,
+    });
+    await useStore.getState().refresh();
+    expect(useStore.getState().connection).toBe("offline");
+    expect(useStore.getState().reconnects).toBe(0);
+
+    listTasks.mockImplementation(async () => []);
+    await useStore.getState().refresh();
+    expect(useStore.getState().connection).toBe("ok");
+    expect(useStore.getState().reconnects).toBe(1);
+    // Still there on the next reading: nothing came back, so nothing is read again.
+    await useStore.getState().refresh();
+    expect(useStore.getState().reconnects).toBe(1);
+  });
+
+  it("stops asking about something that is gone", async () => {
+    const getProject = vi.fn(async (): Promise<Project> => {
+      throw new ApiError(404, "no such project");
+    });
+    const createProject = vi.fn(async () => makeProject({ id: "p5", analysis: running }));
+    useStore.setState({ api: { getProject, createProject } as unknown as ApiClient });
+    await useStore.getState().importProject({ source: "local", path: "/work/y", analyze: true });
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(getProject).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on waiting for a reply after one question about it fails", async () => {
+    const waiting = makeDiscussion({ id: "d7", pending: true });
+    const answered = makeDiscussion({ id: "d7", pending: false, title: "Answered" });
+    const getDiscussion = vi
+      .fn<(id: string) => Promise<Discussion>>()
+      .mockResolvedValueOnce(waiting) // opening it
+      .mockRejectedValueOnce(new Error("connection reset"))
+      .mockResolvedValue(answered);
+    useStore.setState({ api: { getDiscussion } as unknown as ApiClient });
+    await useStore.getState().loadDiscussion("d7");
+    expect(useStore.getState().threads.d7.pending).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(getDiscussion).toHaveBeenCalledTimes(2);
+    expect(useStore.getState().threads.d7.pending).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useStore.getState().threads.d7.pending).toBe(false);
+    const asked = getDiscussion.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(getDiscussion).toHaveBeenCalledTimes(asked);
   });
 
   it("lists a discussion first once something is said in it", async () => {

@@ -51,7 +51,8 @@ function Progress({ project, analysis }: { project: Project; analysis: AnalysisS
         <Step state="done" title={t("docs.progress.repo")} hint={t("docs.progress.repoHint")} />
         <Step
           state="done"
-          title={t("docs.progress.extracted", { count: project.counts.rules_active })}
+          // Only what was read from configuration files is meant here; an older backend counts every rule in force.
+          title={t("docs.progress.extracted", { count: project.counts.rules_extracted ?? project.counts.rules_active })}
           hint={t("docs.progress.extractedHint")}
         />
         <Step

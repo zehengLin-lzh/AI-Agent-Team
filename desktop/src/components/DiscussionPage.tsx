@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useStore } from "../state/store";
+import { ApiError } from "../api/client";
+import { planKey, useStore } from "../state/store";
+import { projectLabel } from "../state/tasks";
 import type { Discussion, DiscussionMessage, DiscussionPlan } from "../types";
 import { Problem } from "./pageParts";
 import { RuleText } from "./RulesPage";
 import { Prose } from "./Timeline";
-import { Button, chipClass, selectClass } from "./ui";
+import { Button, chipClass, composingKey, selectClass } from "./ui";
 
 /** The column the conversation is set in, as on a task's page. */
 const COLUMN = "mx-auto w-full max-w-[46rem] px-5";
@@ -41,9 +43,8 @@ function Message({ message, free }: { message: DiscussionMessage; free: boolean 
 /** The plan the discussion has arrived at, and the two things that can be done with it. */
 function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: DiscussionPlan }) {
   const { t } = useTranslation();
-  const api = useStore((s) => s.api);
   const implementPlan = useStore((s) => s.implementPlan);
-  const refreshProject = useStore((s) => s.refreshProject);
+  const savePlan = useStore((s) => s.savePlan);
   const select = useStore((s) => s.select);
   const projects = useStore((s) => s.projects);
   const setImportOpen = useStore((s) => s.setImportOpen);
@@ -52,8 +53,15 @@ function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: Discuss
   const [chosen, setChosen] = useState("");
   const target = projects.some((p) => p.id === chosen) ? chosen : projects[0]?.id;
   const [busy, setBusy] = useState<"implement" | "save" | null>(null);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // The plan as it was last kept in Artifacts. Carrying a plan out keeps it
+  // too, so a plan found already carried out counts as kept as it stands.
+  const kept = useStore((s) => s.savedPlans[discussion.id]);
+  const [carried] = useState(() => (discussion.task_id ? planKey(plan) : null));
+  const saved = (kept ?? carried) === planKey(plan);
+  // Where the task would run: a git repository gets a branch of its own, a plain folder is written to directly.
+  const where = projects.find((p) => p.id === (free ? target : discussion.project_id));
+  const plain = where ? !where.is_repo : false;
 
   const run = async (kind: "implement" | "save", act: () => Promise<void>) => {
     setBusy(kind);
@@ -73,11 +81,11 @@ function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: Discuss
         <h2 className="font-semibold">{t("discussion.plan.title")}</h2>
         <p className="text-small text-ink-soft">{t("discussion.plan.hint")}</p>
       </header>
-      {plan.title && <p className="font-medium">{plan.title}</p>}
+      {plan.title && <p className="font-medium [overflow-wrap:anywhere]">{plan.title}</p>}
       {plan.steps.length > 0 && (
         <ol className="list-decimal pl-5 marker:text-ink-faint">
           {plan.steps.map((step, i) => (
-            <li key={i} className="my-0.5"><RuleText text={step} /></li>
+            <li key={i} className="my-0.5 [overflow-wrap:anywhere]"><RuleText text={step} /></li>
           ))}
         </ol>
       )}
@@ -97,21 +105,20 @@ function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: Discuss
           <h3 className="text-small font-semibold">{t("discussion.plan.conventions", { count: discussion.conventions.length })}</h3>
           <ul className="mt-1 list-disc pl-5">
             {discussion.conventions.map((line, i) => (
-              <li key={i}><RuleText text={line} /></li>
+              <li key={i} className="[overflow-wrap:anywhere]"><RuleText text={line} /></li>
             ))}
           </ul>
           <p className="mt-1 text-small text-ink-soft">{t("discussion.plan.conventionsHint")}</p>
         </section>
       )}
       {error != null && <Problem error={error} />}
-      {saved && <p role="status" className="text-small text-done">{t("discussion.plan.saved")}</p>}
       {free && !discussion.task_id &&
         (target ? (
           <label className="flex flex-col gap-1">
             <span className="text-small font-medium">{t("chat.plan.where")}</span>
             <select value={target} onChange={(e) => setChosen(e.target.value)} className={`${selectClass} h-8 py-0`}>
               {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+                <option key={p.id} value={p.id}>{projectLabel(p, projects)}</option>
               ))}
             </select>
           </label>
@@ -136,24 +143,23 @@ function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: Discuss
             {t(busy === "implement" ? "discussion.plan.implementing" : "discussion.plan.implement")}
           </Button>
         )}
-        {/* A chat that belongs to no project has no Artifacts to keep its plan in. */}
-        {discussion.project_id !== null && (
-          <Button
-            disabled={busy !== null}
-            onClick={() =>
-              void run("save", async () => {
-                await api!.savePlan(discussion.id);
-                setSaved(true);
-                if (discussion.project_id) void refreshProject(discussion.project_id);
-              })
-            }
-          >
+        {/*
+          A chat that belongs to no project has no Artifacts to keep its plan in.
+          A plan already kept is not offered again until the talk changes it.
+        */}
+        {discussion.project_id !== null && !saved && (
+          <Button disabled={busy !== null} onClick={() => void run("save", () => savePlan(discussion.id))}>
             {t("discussion.plan.save")}
           </Button>
         )}
       </div>
+      {discussion.project_id !== null && saved && (
+        <p role="status" data-saved className="text-small text-done">{t("discussion.plan.saved")}</p>
+      )}
       {!discussion.task_id && (!free || target) && (
-        <p className="text-small text-ink-soft">{t(free ? "chat.plan.implementHint" : "discussion.plan.implementHint")}</p>
+        <p className="text-small text-ink-soft">
+          {t(`${free ? "chat" : "discussion"}.plan.${plain ? "implementHintPlain" : "implementHint"}`)}
+        </p>
       )}
     </div>
   );
@@ -178,7 +184,12 @@ export function DiscussionPage({ id, project: wanted, free: startFree = false }:
   const startChat = useStore((s) => s.startChat);
   const sendMessage = useStore((s) => s.sendMessage);
   const setImportOpen = useStore((s) => s.setImportOpen);
-  const [draft, setDraft] = useState("");
+  // What is typed and not yet sent is kept by the store, so it is still there after a look at another tab.
+  const draftKey = id ?? (startFree ? "new:chat" : `new:${wanted ?? ""}`);
+  const draft = useStore((s) => s.drafts[draftKey] ?? "");
+  const keepDraft = useStore((s) => s.setDraft);
+  const setDraft = (text: string) => keepDraft(draftKey, text);
+  const reconnects = useStore((s) => s.reconnects);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -194,6 +205,8 @@ export function DiscussionPage({ id, project: wanted, free: startFree = false }:
   const pending = Boolean(thread?.pending);
   const count = thread?.messages.length ?? 0;
 
+  // The address, or a link from a task, can name a discussion that has since been deleted.
+  const gone = loadError instanceof ApiError && loadError.status === 404;
   const load = () => {
     if (!id) return;
     setLoadError(null);
@@ -204,6 +217,11 @@ export function DiscussionPage({ id, project: wanted, free: startFree = false }:
     if (id && !thread) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+  // What could not be read while the backend was away is read again when it is back.
+  useEffect(() => {
+    if (loadError != null && !gone) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconnects]);
 
   // A new message, or the wait for one, is shown: the page follows the conversation down.
   useEffect(() => {
@@ -248,6 +266,16 @@ export function DiscussionPage({ id, project: wanted, free: startFree = false }:
     }
   };
 
+  if (gone && !thread) {
+    // Nothing to say it to, and no project to name: only that it is not there.
+    return (
+      <div data-gone className={`${COLUMN} py-8`}>
+        <h1 className="text-title font-semibold">{t("discussion.gone")}</h1>
+        <p className="mt-2 text-ink-soft">{t("discussion.goneHint")}</p>
+      </div>
+    );
+  }
+
   // Only a project's discussion needs a project to be there; a chat does not.
   if (!id && !free && projects.length === 0) {
     return (
@@ -284,7 +312,7 @@ export function DiscussionPage({ id, project: wanted, free: startFree = false }:
                     <span className="text-small font-medium">{t("discussion.project")}</span>
                     <select value={projectId ?? ""} onChange={(e) => setChosen(e.target.value)} className={`${selectClass} h-8 py-0`}>
                       {projects.map((p) => (
-                        <option key={p.id} value={p.id}>{p.name}</option>
+                        <option key={p.id} value={p.id}>{projectLabel(p, projects)}</option>
                       ))}
                     </select>
                   </label>
@@ -303,7 +331,12 @@ export function DiscussionPage({ id, project: wanted, free: startFree = false }:
             {pending && (
               <p role="status" className="mt-4 flex items-center gap-2 text-ink-soft">
                 <span aria-hidden className="breathe inline-block size-2 shrink-0 rounded-full bg-run" />
-                {thread?.pending_note || t("discussion.replying")}
+                {/* In a round of the whole team the note is the name of the agent now at work. */}
+                {!thread?.pending_note
+                  ? t("discussion.replying")
+                  : /\s/.test(thread.pending_note)
+                    ? thread.pending_note
+                    : t("discussion.agentThinking", { name: thread.pending_note })}
               </p>
             )}
             {thread?.error && !pending && (
@@ -335,7 +368,7 @@ export function DiscussionPage({ id, project: wanted, free: startFree = false }:
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                   // Enter sends, Shift+Enter breaks the line; Enter that picks a candidate while typing Chinese does neither.
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  if (e.key === "Enter" && !e.shiftKey && !composingKey(e)) {
                     e.preventDefault();
                     void send(draft.trim());
                   }

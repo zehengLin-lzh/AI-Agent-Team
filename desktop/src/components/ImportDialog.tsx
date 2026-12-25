@@ -13,6 +13,19 @@ export function repoNameOf(url: string): string {
   return url.trim().replace(/[\\/]+$/, "").replace(/\.git$/i, "").split(/[\\/:]/).pop() ?? "";
 }
 
+/** What Tab stops at inside the dialog, in order. A group of radio buttons is one stop: the one that is checked. */
+function focusable(root: HTMLElement | null): HTMLElement[] {
+  if (!root) return [];
+  const all = [...root.querySelectorAll<HTMLElement>("button, input, select, textarea, [tabindex]")].filter(
+    (el) => !(el as HTMLButtonElement).disabled && el.tabIndex >= 0 && !el.closest("fieldset[disabled]"),
+  );
+  return all.filter((el) => {
+    if (!(el instanceof HTMLInputElement) || el.type !== "radio") return true;
+    const group = all.filter((other) => other instanceof HTMLInputElement && other.type === "radio" && other.name === el.name);
+    return el.checked || (!group.some((other) => (other as HTMLInputElement).checked) && group[0] === el);
+  });
+}
+
 /** One of two choices, with a line on what it means. */
 function Choice({
   name,
@@ -60,7 +73,16 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const first = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLFormElement>(null);
 
+  // What had the keyboard when the dialog opened gets it back when the dialog closes.
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     // Each opening starts clean; the choice of source is kept, the rest is not.
@@ -83,8 +105,31 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, busy, onClose]);
+  useEffect(() => {
+    if (!open) return;
+    // Tab goes round inside the dialog: the page behind it is not to be reached while it is open.
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const stops = focusable(dialog.current);
+      if (stops.length === 0) return;
+      const at = stops.indexOf(document.activeElement as HTMLElement);
+      const last = stops.length - 1;
+      // Left alone while it moves between two stops of the dialog; taken over at the ends, and when focus is outside.
+      if (e.shiftKey ? at > 0 : at >= 0 && at < last) return;
+      e.preventDefault();
+      stops[e.shiftKey ? last : 0].focus();
+    };
+    document.addEventListener("keydown", onTab);
+    return () => document.removeEventListener("keydown", onTab);
+  }, [open]);
 
   if (!open) return null;
+
+  /** Change a field; what the backend said about the old value no longer applies. */
+  const edit = (set: (value: string) => void, value: string) => {
+    set(value);
+    setError(null);
+  };
 
   const project: NewProject | null =
     source === "local"
@@ -120,6 +165,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
       }}
     >
       <form
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
@@ -158,7 +204,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 <input
                   ref={first}
                   value={path}
-                  onChange={(e) => setPath(e.target.value)}
+                  onChange={(e) => edit(setPath, e.target.value)}
                   disabled={busy}
                   spellCheck={false}
                   placeholder={t("import.folderPlaceholder")}
@@ -179,7 +225,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 <input
                   ref={first}
                   value={url}
-                  onChange={(e) => setUrl(e.target.value)}
+                  onChange={(e) => edit(setUrl, e.target.value)}
                   disabled={busy}
                   spellCheck={false}
                   placeholder="https://github.com/acme/shop-api.git"
@@ -191,7 +237,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 <span className="flex gap-2">
                   <input
                     value={dest}
-                    onChange={(e) => setDest(e.target.value)}
+                    onChange={(e) => edit(setDest, e.target.value)}
                     disabled={busy}
                     spellCheck={false}
                     placeholder={t("import.destPlaceholder")}

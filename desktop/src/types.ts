@@ -201,7 +201,14 @@ export interface Project {
   /** Tracked files. */
   files: number;
   analysis: AnalysisState;
-  counts: { rules_active: number; rules_proposed: number; artifacts: number; discussions: number };
+  counts: {
+    rules_active: number;
+    rules_proposed: number;
+    artifacts: number;
+    discussions: number;
+    /** Active rules read from configuration files; absent on a backend that does not count them. */
+    rules_extracted?: number;
+  };
 }
 
 export type RuleOrigin = "repo" | "extracted" | "carma" | "discussion" | "user";
@@ -229,6 +236,11 @@ export interface Rule {
   used_by: number;
   discussion_id: string | null;
   editable: boolean;
+  /**
+   * True for the read-only row that stands for the file the app itself
+   * exported: its rules are already in the list, so it is not counted.
+   */
+  exported?: boolean;
   created_at: string;
 }
 
@@ -317,7 +329,7 @@ export interface Discussion extends DiscussionSummary {
   plan: DiscussionPlan | null;
   /** Agreed in the discussion; they become suggested rules when the plan is carried out. */
   conventions: string[];
-  /** Progress line while a reply is pending. */
+  /** While a reply is pending: the name of the agent at work in a team round, or "". */
   pending_note: string;
   /** Why the last reply failed. */
   error: string | null;

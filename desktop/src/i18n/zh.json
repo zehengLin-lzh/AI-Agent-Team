@@ -11,7 +11,8 @@
     "new": "新建",
     "newDiscussion": "新讨论",
     "importProject": "导入项目…",
-    "chats": "聊天"
+    "chats": "聊天",
+    "openChats": "显示聊天列表"
   },
   "status": {
     "queued": "排队中",
@@ -465,6 +466,28 @@
       "paths": "只在这些路径生效（可不填）",
       "pathsHint": "用逗号分开的通配路径；不填就是总是生效。",
       "cancel": "取消"
+    },
+    "filterIgnored": "已忽略",
+    "edit": "修改这条规则",
+    "save": "保存",
+    "restore": "恢复",
+    "deleteAsk": "删除规则“{{text}}”？删了就找不回来。",
+    "ignoredHint": "已忽略，不会交给 agent",
+    "originAccepted": {
+      "carma": "AI 推断的，接受的已经生效",
+      "discussion": "来自讨论，接受的已经生效"
+    },
+    "none": {
+      "active": "没有生效的规则。",
+      "proposed": "没有等你接受的建议。",
+      "ignored": "没有忽略过的建议。"
+    },
+    "analysis": {
+      "queued": "等着写这个项目的文档和建议规则",
+      "writing": "正在写这个项目的文档，写完后给出建议规则",
+      "writingAt": "正在写这个项目的文档 · 第 {{step}} / {{total}} 节，写完后给出建议规则",
+      "hint": "写好后建议规则会出现在这里。不用等。",
+      "seeDocs": "在文档里看进度"
     }
   },
   "docs": {
@@ -510,6 +533,11 @@
       "suggest": "整理出建议规则",
       "suggestHint": "写完文档后给出，等你接受",
       "noWait": "不用等。现在开始的任务已经带着前两步的规则；文档和建议规则写好后，左边 Rules 那一项会标出“待接受”。"
+    },
+    "diagram": {
+      "size": "图的大小",
+      "fit": "适应宽度",
+      "actual": "原始大小"
     }
   },
   "artifacts": {
@@ -567,8 +595,12 @@
       "save": "只存到 Artifacts",
       "saved": "已存到 Artifacts。",
       "openTask": "打开实现这个计划的任务",
-      "implementHint": "会新建一个编码任务，带上这份计划，在自己的分支里做。讨论留在这里。"
-    }
+      "implementHint": "会新建一个编码任务，带上这份计划，在自己的分支里做。讨论留在这里。",
+      "implementHintPlain": "会新建一个编码任务，带上这份计划。这个项目不是 git 仓库，任务会直接写入它的文件夹，没有审改动这一步。讨论留在这里。"
+    },
+    "agentThinking": "{{name}}正在思考…",
+    "gone": "这个讨论已经不在了",
+    "goneHint": "它被删除了。它带出来的东西（任务、存到 Artifacts 的计划）还在原处。"
   },
   "chat": {
     "kind": "聊天",
@@ -584,7 +616,8 @@
     "plan": {
       "where": "在哪个项目里实现",
       "needProject": "实现计划需要一个项目。先导入一个。",
-      "implementHint": "会在选中的项目里新建一个编码任务，带上这份计划，在自己的分支里做。聊天留在这里，仍然不属于任何项目。"
+      "implementHint": "会在选中的项目里新建一个编码任务，带上这份计划，在自己的分支里做。聊天留在这里，仍然不属于任何项目。",
+      "implementHintPlain": "会在选中的项目里新建一个编码任务，带上这份计划。它不是 git 仓库，任务会直接写入它的文件夹，没有审改动这一步。聊天留在这里，仍然不属于任何项目。"
     }
   },
   "taskRules": {
@@ -599,6 +632,8 @@
     "fromDiscussion": "来自讨论：{{title}}",
     "agreed": "讨论里定下的约定 · 要记成项目规则吗？",
     "agreedHint": "接受后出现在 Rules 里，以后这个项目的任务都会带上。",
-    "agreedDone": "讨论里的约定都处理完了，接受的在 Rules 里。"
+    "agreedDone": "讨论里的约定都处理完了，接受的在 Rules 里。",
+    "fromChat": "来自聊天：{{title}}",
+    "fromDeleted": "来自一个已经删除的讨论"
   }
 }

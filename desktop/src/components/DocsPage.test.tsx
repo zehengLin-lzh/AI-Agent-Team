@@ -71,6 +71,14 @@ describe("a project's docs", () => {
     expect(withText(page.host, "button", "Have Carma Doc read this project")).toBeUndefined();
   });
 
+  it("counts in that step only the rules read from configuration files", async () => {
+    await show(makeProject({
+      counts: { rules_active: 6, rules_proposed: 0, artifacts: 0, discussions: 0, rules_extracted: 4 },
+      analysis: analysis({ status: "running", step: 4, total: 10, message: "Writing Architecture" }),
+    }));
+    expect(page.host.querySelectorAll("ol li")[1].textContent).toContain("4 rules are in force");
+  });
+
   it("says it is waiting its turn while queued", async () => {
     await show(makeProject({ analysis: analysis({ status: "queued" }) }));
     expect(page.host.querySelector("ol li[data-state=now]")!.textContent).toContain("Waiting to write");

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { canPickDirectory, pickDirectory } from "../platform";
 import { useStore } from "../state/store";
 import type { RepoStatus } from "../types";
-import { Button, errorMessage } from "./ui";
+import { Button, composingKey, errorMessage } from "./ui";
 
 /** What the backend says about the folder typed so far; null until it has answered. */
 function useFolderStatus(path: string): RepoStatus | null {
@@ -59,6 +59,9 @@ export function Composer() {
   // Talking a thing through without writing code is a discussion now, not a kind of task.
   const modes = (useStore((s) => s.meta?.modes) ?? ["coding"]).filter((m) => m !== "brainstorming");
   const recentFolders = useStore((s) => s.recentFolders);
+  const projects = useStore((s) => s.projects);
+  // The folders offered: the projects already known, then others used lately.
+  const folders = [...new Set([...projects.map((p) => p.root), ...recentFolders])];
   const createTask = useStore((s) => s.createTask);
   const ready = useStore((s) => s.connection === "ok");
 
@@ -104,7 +107,11 @@ export function Composer() {
           <input
             id="project-folder"
             value={folder}
-            onChange={(e) => setFolder(e.target.value)}
+            onChange={(e) => {
+              setFolder(e.target.value);
+              // What was wrong with the folder is being put right.
+              setError("");
+            }}
             list="recent-folders"
             spellCheck={false}
             autoComplete="off"
@@ -124,7 +131,7 @@ export function Composer() {
             </Button>
           )}
           <datalist id="recent-folders">
-            {recentFolders.map((path) => (
+            {folders.map((path) => (
               <option key={path} value={path} />
             ))}
           </datalist>
@@ -137,7 +144,7 @@ export function Composer() {
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !composingKey(e)) e.currentTarget.form?.requestSubmit();
           }}
           aria-label={t("compose.heading")}
           placeholder={t("compose.placeholder")}

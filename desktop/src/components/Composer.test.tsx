@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import type { ApiClient } from "../api/client";
 import { useStore } from "../state/store";
+import { makeProject } from "../testing";
 import type { RepoStatus } from "../types";
 import { Composer } from "./Composer";
 
@@ -87,6 +88,47 @@ describe("the new task form", () => {
     await act(async () => start().click());
     expect(createTask).not.toHaveBeenCalled();
     expect(host.textContent).toContain("Choose a project folder.");
+  });
+
+  it("takes the request for a folder back once one is being typed", async () => {
+    useStore.setState({ createTask: vi.fn(async () => {}), composeFolder: "" } as never);
+    await show();
+    await act(async () => start().click());
+    expect(host.textContent).toContain("Choose a project folder.");
+    const folder = host.querySelector<HTMLInputElement>("#project-folder")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(folder, "/work/shop");
+      folder.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.textContent).not.toContain("Choose a project folder.");
+  });
+
+  it("suggests the projects already known, then other folders used lately, each once", async () => {
+    repoStatus.mockResolvedValue(plain);
+    useStore.setState({
+      projects: [makeProject({ id: "p1", root: "/work/shop" }), makeProject({ id: "p2", root: "/work/blog" })],
+      recentFolders: ["/work/blog", "/tmp/scratch"],
+    });
+    await show();
+    const folder = host.querySelector<HTMLInputElement>("#project-folder")!;
+    const list = host.querySelector(`datalist#${folder.getAttribute("list")}`)!;
+    expect([...list.querySelectorAll("option")].map((o) => o.value)).toEqual(["/work/shop", "/work/blog", "/tmp/scratch"]);
+  });
+
+  it("does not start on Ctrl+Enter while an input method is still composing", async () => {
+    repoStatus.mockResolvedValue(plain);
+    const createTask = vi.fn(async () => {});
+    useStore.setState({ createTask, composeFolder: "/work/shop" } as never);
+    await show();
+    const press = (init: KeyboardEventInit) =>
+      act(async () => {
+        host.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true, ...init }));
+      });
+    await press({ isComposing: true });
+    await press({ keyCode: 229 });
+    expect(createTask).not.toHaveBeenCalled();
+    await press({ keyCode: 13 });
+    expect(createTask).toHaveBeenCalledTimes(1);
   });
 
   it("looks again when the window comes back, so a folder that reappeared can be used", async () => {

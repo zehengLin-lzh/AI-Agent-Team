@@ -1,9 +1,10 @@
-import { ChevronDown, ChevronRight, Trash2 } from "lucide-react";
-import { Fragment, useId, useState, type FormEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, Pencil, Trash2 } from "lucide-react";
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { RulePatch } from "../api/client";
 import { useStore } from "../state/store";
 import type { Project, Rule, RuleOrigin } from "../types";
+import { analysisRunning } from "../types";
 import { COLUMN, FilterChip, PageHead, Problem, useLoaded } from "./pageParts";
 import { Button, IconButton, chipClass, fieldClass } from "./ui";
 
@@ -118,13 +119,77 @@ function Scope({ paths }: { paths: string[] }) {
   );
 }
 
-/** A rule in force (or switched off): its text, where it applies, where it came from, how often it was used. */
-function ActiveRule({ rule, onPatch, onDelete }: { rule: Rule; onPatch: (patch: RulePatch) => void; onDelete?: () => void }) {
+/**
+ * A rule in force (or switched off): its text, where it applies, where it came from, how often it was used.
+ * One the user wrote can be changed, and deleted; deleting is asked about once, in the row's place.
+ */
+function ActiveRule({
+  rule,
+  onPatch,
+  onEdit,
+  onDelete,
+}: {
+  rule: Rule;
+  onPatch: (patch: RulePatch) => void;
+  onEdit?: (changed: { text: string; paths: string[] }) => Promise<void>;
+  onDelete?: () => Promise<void>;
+}) {
   const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
   const off = rule.status === "off";
+
+  if (asking && onDelete) {
+    return (
+      <li
+        data-rule={rule.id}
+        data-confirm
+        className="border-t border-line bg-hover px-3 py-2 first:border-t-0"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !busy) setAsking(false);
+        }}
+      >
+        <p className="[overflow-wrap:anywhere]">{t("rules.deleteAsk", { text: rule.text })}</p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              // On failure the page says why; the question goes away either way.
+              void onDelete().finally(() => {
+                setBusy(false);
+                setAsking(false);
+              });
+            }}
+          >
+            {t("discussion.delete")}
+          </Button>
+          {/* Focus lands on the way out, so a second Enter does not delete. */}
+          <Button autoFocus disabled={busy} onClick={() => setAsking(false)}>{t("discussion.keep")}</Button>
+        </div>
+      </li>
+    );
+  }
+  if (editing && onEdit) {
+    return (
+      <li data-rule={rule.id} className="border-t border-line px-3 py-2 first:border-t-0">
+        <RuleForm
+          initial={{ text: rule.text, paths: rule.paths }}
+          submitLabel={t("rules.save")}
+          onSubmit={async (changed) => {
+            await onEdit(changed);
+            setEditing(false);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      </li>
+    );
+  }
   return (
     <li data-rule={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3 py-2 first:border-t-0">
-      <span className={`min-w-0 flex-1 basis-64 ${off ? "text-ink-faint line-through" : ""}`}>
+      <span className={`min-w-0 flex-1 basis-64 [overflow-wrap:anywhere] ${off ? "text-ink-faint line-through" : ""}`}>
         <RuleText text={rule.text} />
       </span>
       <Scope paths={rule.paths} />
@@ -137,11 +202,28 @@ function ActiveRule({ rule, onPatch, onDelete }: { rule: Rule; onPatch: (patch: 
       {rule.origin !== "repo" && (
         <Switch on={!off} label={t(off ? "rules.switchOn" : "rules.switchOff")} onChange={(on) => onPatch({ status: on ? "active" : "off" })} />
       )}
+      {onEdit && (
+        <IconButton label={t("rules.edit")} onClick={() => setEditing(true)} className="size-6">
+          <Pencil size={13} aria-hidden />
+        </IconButton>
+      )}
       {onDelete && (
-        <IconButton label={t("rules.delete")} onClick={onDelete} className="size-6">
+        <IconButton label={t("rules.delete")} onClick={() => setAsking(true)} className="size-6">
           <Trash2 size={13} aria-hidden />
         </IconButton>
       )}
+    </li>
+  );
+}
+
+/** A suggestion that was dismissed: it is not offered again by itself, but it can be brought back. */
+function IgnoredRule({ rule, onRestore }: { rule: Rule; onRestore: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <li data-rule={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-3 py-2 first:border-t-0">
+      <span className="min-w-0 flex-1 basis-64 text-ink-soft [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
+      <Scope paths={rule.paths} />
+      <Button className="h-6" onClick={onRestore}>{t("rules.restore")}</Button>
     </li>
   );
 }
@@ -170,7 +252,7 @@ export function ProposedRule({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="shrink-0 rounded-full border border-wait-line bg-wait-wash px-1.5 text-mini font-medium text-wait">{t("rules.suggestion")}</span>
         {compact || !hasMore ? (
-          <span className="min-w-0 flex-1 basis-64"><RuleText text={rule.text} /></span>
+          <span className="min-w-0 flex-1 basis-64 [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
         ) : (
           <button
             type="button"
@@ -180,7 +262,7 @@ export function ProposedRule({
             className="flex min-w-0 flex-1 basis-64 cursor-pointer items-start gap-1 rounded text-left hover:text-accent"
           >
             <Chevron size={13} aria-hidden className="mt-1 shrink-0 text-ink-faint" />
-            <span className="min-w-0"><RuleText text={rule.text} /></span>
+            <span className="min-w-0 [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
           </button>
         )}
         {!compact && <Scope paths={rule.paths} />}
@@ -192,7 +274,7 @@ export function ProposedRule({
       </div>
       {open && !compact && (
         <dl id={body} className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 pl-4 text-small">
-          {rule.detail && <p className="col-span-2 max-w-[70ch] text-ink-soft"><RuleText text={rule.detail} /></p>}
+          {rule.detail && <p className="col-span-2 max-w-[70ch] text-ink-soft [overflow-wrap:anywhere]"><RuleText text={rule.detail} /></p>}
           <dt className="text-ink-faint">{t("rules.for")}</dt>
           <dd>{stageNames(rule.stages)}</dd>
           {rule.evidence.length > 0 && (
@@ -204,7 +286,7 @@ export function ProposedRule({
           {rule.check && (
             <>
               <dt className="text-ink-faint">{t("rules.check")}</dt>
-              <dd>{rule.check}</dd>
+              <dd className="[overflow-wrap:anywhere]">{rule.check}</dd>
             </>
           )}
         </dl>
@@ -226,20 +308,30 @@ export function ProposedRule({
 function Group({
   origin,
   count,
+  state,
   action,
   children,
 }: {
   origin: RuleOrigin;
   count: number;
+  /** For suggestions: some still wait for an answer, all were accepted, or these are the dismissed ones. */
+  state: "waiting" | "settled" | "ignored";
   action?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  // "Given to agents once accepted" is said of suggestions only while some still wait for that.
+  const hint =
+    state === "ignored"
+      ? "rules.ignoredHint"
+      : state === "waiting" || !SUGGESTED.includes(origin)
+        ? `rules.originHint.${origin}`
+        : `rules.originAccepted.${origin}`;
   return (
     <section data-origin={origin} className="mt-4">
       <header className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <h2 className="font-semibold">{t(`rules.origin.${origin}`)}</h2>
-        <span className="text-small text-ink-soft">{t(`rules.originHint.${origin}`)} · {count}</span>
+        <span className="text-small text-ink-soft">{t(hint)} · {count}</span>
         {action && <span className="ml-auto">{action}</span>}
       </header>
       {children}
@@ -248,7 +340,33 @@ function Group({
 }
 
 const ORIGINS: readonly RuleOrigin[] = ["repo", "extracted", "carma", "discussion", "user"];
-type Filter = "all" | "active" | "proposed";
+/** The origins whose rules start as suggestions. */
+const SUGGESTED: readonly RuleOrigin[] = ["carma", "discussion"];
+type Filter = "all" | "active" | "proposed" | "ignored";
+
+/** Said on the Rules page while Carma Doc reads the project: its suggestions are on their way. */
+function AnalysisNote({ project }: { project: Project }) {
+  const { t } = useTranslation();
+  const openProject = useStore((s) => s.openProject);
+  const { analysis } = project;
+  const writing = analysis.status === "running";
+  return (
+    <p role="status" data-analysis className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-line bg-surface px-3 py-2">
+      <span className="flex min-w-0 flex-1 basis-56 items-center gap-2">
+        <span aria-hidden className="breathe inline-block size-2 shrink-0 rounded-full bg-run" />
+        <span className="min-w-0">
+          {writing && analysis.total > 0
+            ? t("rules.analysis.writingAt", { step: analysis.step, total: analysis.total })
+            : t(writing ? "rules.analysis.writing" : "rules.analysis.queued")}
+          <span className="block text-small text-ink-soft">{analysis.message || t("rules.analysis.hint")}</span>
+        </span>
+      </span>
+      <button type="button" onClick={() => openProject(project.id, "docs")} className="shrink-0 cursor-pointer font-medium text-accent hover:underline">
+        {t("rules.analysis.seeDocs")}
+      </button>
+    </p>
+  );
+}
 
 /** The rules a project's agents follow: where each came from, which are in force, which wait for a yes. */
 export function RulesPage({ project }: { project: Project }) {
@@ -256,15 +374,36 @@ export function RulesPage({ project }: { project: Project }) {
   const api = useStore((s) => s.api);
   const refreshProject = useStore((s) => s.refreshProject);
   // Read again when the analysis ends: that is when its suggestions arrive.
-  const loaded = useLoaded(`${project.id}:${project.analysis.status}`, () => api!.rules(project.id));
+  const loaded = useLoaded(project.id, () => api!.rules(project.id));
   const [filter, setFilter] = useState<Filter>("all");
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [exported, setExported] = useState<{ path: string; rules: number } | null>(null);
 
-  const all = (loaded.value ?? []).filter((rule) => rule.status !== "ignored");
-  const count = (status: Rule["status"]) => all.filter((rule) => rule.status === status).length;
-  const shown = all.filter((rule) => filter === "all" || rule.status === filter);
+  // The rules can change behind the page (a config file edited, a rule file added): read them again when the window comes back.
+  const reload = loaded.reload;
+  // When Carma Doc finishes, its suggestions are read in beside the rules already shown, without the list going blank.
+  const status = project.analysis.status;
+  const before = useRef(status);
+  useEffect(() => {
+    if (before.current !== status) reload();
+    before.current = status;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+  useEffect(() => {
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+    // `reload` only bumps a counter; a fresh closure each render does the same thing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const every = loaded.value ?? [];
+  const all = every.filter((rule) => rule.status !== "ignored");
+  const ignored = every.filter((rule) => rule.status === "ignored");
+  // The file the app exported holds rules already listed here: it is shown, but not counted twice.
+  const counted = all.filter((rule) => !rule.exported);
+  const count = (status: Rule["status"]) => counted.filter((rule) => rule.status === status).length;
+  const shown = filter === "ignored" ? ignored : all.filter((rule) => filter === "all" || rule.status === filter);
 
   /** Do something to the rules, then show the result: the list here, the counts in the sidebar. */
   const change = async (act: () => Promise<Rule[]>) => {
@@ -324,12 +463,17 @@ export function RulesPage({ project }: { project: Project }) {
       </PageHead>
 
       <div role="group" aria-label={t("rules.filter")} className="flex flex-wrap gap-1.5">
-        <FilterChip pressed={filter === "all"} onClick={() => setFilter("all")}>{t("rules.filterAll")} {all.length}</FilterChip>
+        <FilterChip pressed={filter === "all"} onClick={() => setFilter("all")}>{t("rules.filterAll")} {counted.length}</FilterChip>
         <FilterChip pressed={filter === "active"} onClick={() => setFilter("active")}>{t("rules.filterActive")} {count("active")}</FilterChip>
         <FilterChip pressed={filter === "proposed"} onClick={() => setFilter("proposed")}>{t("rules.filterProposed")} {count("proposed")}</FilterChip>
+        {/* Offered only when something was dismissed: it is where a dismissed suggestion is brought back from. */}
+        {(ignored.length > 0 || filter === "ignored") && (
+          <FilterChip pressed={filter === "ignored"} onClick={() => setFilter("ignored")}>{t("rules.filterIgnored")} {ignored.length}</FilterChip>
+        )}
       </div>
 
       <div className="mt-3 flex flex-col gap-2 empty:hidden">
+        {analysisRunning(project.analysis) && <AnalysisNote project={project} />}
         {error != null && <Problem error={error} />}
         {loaded.error != null && <Problem error={loaded.error} onRetry={loaded.reload} />}
         {exported && (
@@ -352,6 +496,10 @@ export function RulesPage({ project }: { project: Project }) {
 
       {loaded.value === undefined && loaded.error == null && <p role="status" className="mt-4 text-ink-soft">{t("model.loading")}</p>}
 
+      {loaded.value !== undefined && shown.length === 0 && filter !== "all" && (
+        <p data-empty className="mt-4 text-ink-soft">{t(`rules.none.${filter}`)}</p>
+      )}
+
       {loaded.value !== undefined &&
         ORIGINS.map((origin) => {
           const mine = shown.filter((rule) => rule.origin === origin);
@@ -362,7 +510,10 @@ export function RulesPage({ project }: { project: Project }) {
             <Group
               key={origin}
               origin={origin}
+              // The rows under the heading, the exported copy included: it is listed here,
+              // though the filters above do not count it as a rule.
               count={mine.length}
+              state={filter === "ignored" ? "ignored" : proposed.length > 0 ? "waiting" : "settled"}
               action={
                 proposed.length > 1 && (
                   <Button
@@ -379,20 +530,23 @@ export function RulesPage({ project }: { project: Project }) {
               ) : (
                 <ul className="rounded-lg border border-line">
                   {mine.map((rule) =>
-                    rule.status === "proposed" ? (
+                    rule.status === "ignored" ? (
+                      <IgnoredRule key={rule.id} rule={rule} onRestore={() => quietly(patch(rule, { status: "proposed" }))} />
+                    ) : rule.status === "proposed" ? (
                       <ProposedRule key={rule.id} rule={rule} onPatch={(body) => patch(rule, body)} />
                     ) : (
                       <ActiveRule
                         key={rule.id}
                         rule={rule}
                         onPatch={(body) => quietly(patch(rule, body))}
+                        onEdit={rule.origin === "user" && rule.editable ? (changed) => patch(rule, changed) : undefined}
                         onDelete={
                           rule.origin === "user"
                             ? () =>
-                                quietly(change(async () => {
+                                change(async () => {
                                   await api!.deleteRule(project.id, rule.id);
                                   return rules().filter((r) => r.id !== rule.id);
-                                }))
+                                }).catch(() => {})
                             : undefined
                         }
                       />

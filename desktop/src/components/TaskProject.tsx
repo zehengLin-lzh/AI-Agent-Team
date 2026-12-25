@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, MessagesSquare } from "lucide-react";
+import { ChevronDown, ChevronRight, MessageCircle, MessagesSquare } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RulePatch } from "../api/client";
@@ -46,7 +46,7 @@ function UsedRules({ context, projectId }: { context: ProjectContext; projectId:
           <ul>
             {context.rules.map((rule) => (
               <li key={rule.id} className="flex flex-wrap items-baseline gap-x-3 border-t border-line px-3 py-1.5">
-                <span className="min-w-0 flex-1 basis-56"><RuleText text={rule.text} /></span>
+                <span className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere]"><RuleText text={rule.text} /></span>
                 <span className="shrink-0 text-small text-ink-soft">{stageNames(rule.stages)}</span>
               </li>
             ))}
@@ -131,19 +131,30 @@ export function TaskProject({ task, context }: { task: Task; context: ProjectCon
   const discussion = useStore((s) => s.discussions.find((d) => d.id === task.discussion_id));
   const openDiscussion = useStore((s) => s.openDiscussion);
   const projectId = task.project_id ?? null;
+  // A chat belongs to no project; the task it led to still says where it came from.
+  const Icon = discussion?.project_id === null ? MessageCircle : MessagesSquare;
 
   return (
     <>
-      {task.discussion_id && (
-        <button
-          type="button"
-          onClick={() => openDiscussion(task.discussion_id!)}
-          className="mb-2 inline-flex max-w-full cursor-pointer items-center gap-1.5 text-small text-accent hover:underline"
-        >
-          <MessagesSquare size={13} aria-hidden className="shrink-0" />
-          <span className="truncate">{t("taskRules.fromDiscussion", { title: discussion?.title ?? t("discussion.kind") })}</span>
-        </button>
-      )}
+      {task.discussion_id &&
+        (discussion ? (
+          <button
+            type="button"
+            onClick={() => openDiscussion(discussion.id)}
+            className="mb-2 inline-flex max-w-full cursor-pointer items-center gap-1.5 text-small text-accent hover:underline"
+          >
+            <Icon size={13} aria-hidden className="shrink-0" />
+            <span className="truncate">
+              {t(discussion.project_id === null ? "taskRules.fromChat" : "taskRules.fromDiscussion", { title: discussion.title })}
+            </span>
+          </button>
+        ) : (
+          // Deleted since: there is nothing to open, so it is said and not linked.
+          <p data-from-deleted className="mb-2 flex max-w-full items-center gap-1.5 text-small text-ink-faint">
+            <MessagesSquare size={13} aria-hidden className="shrink-0" />
+            <span className="truncate">{t("taskRules.fromDeleted")}</span>
+          </p>
+        ))}
       {context && context.rules.length > 0 && <UsedRules context={context} projectId={projectId} />}
       {task.discussion_id && projectId && <AgreedRules projectId={projectId} discussionId={task.discussion_id} />}
     </>

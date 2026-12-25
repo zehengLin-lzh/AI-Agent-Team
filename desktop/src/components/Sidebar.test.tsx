@@ -239,6 +239,37 @@ describe("a project in the list", () => {
     expect(withText(page.host, "li button", "Explain tuples")).toBeDefined();
   });
 
+  it("tells two projects with the same name apart by the folder each is in", async () => {
+    await act(async () =>
+      useStore.setState({
+        projects: [
+          makeProject({ id: "p1", name: "api", root: "/work/api" }),
+          makeProject({ id: "p2", name: "api", root: "/clients/api" }),
+          makeProject({ id: "p3", name: "shop", root: "/work/shop" }),
+        ],
+        discussions: [], tasks: [],
+      }),
+    );
+    const headings = [...page.host.querySelectorAll<HTMLElement>("h3 button")];
+    expect(headings.map((b) => b.querySelector("[data-hint]")?.textContent ?? null)).toEqual(["work", "clients", null]);
+  });
+
+  it("shows the way to delete a discussion where nothing can hover", async () => {
+    const control = section("discussions").querySelector<HTMLElement>("[data-delete]")!;
+    expect(control.className).toContain("[@media(hover:none)]:opacity-100");
+  });
+
+  it("starts a new task through the store, which knows the project in view", async () => {
+    const newTask = vi.fn();
+    await act(async () => useStore.setState({ newTask }));
+    const plus = page.host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!;
+    await click(plus);
+    await click(page.host.querySelector<HTMLElement>("[role=menuitem]")!);
+    expect(newTask).toHaveBeenCalledTimes(1);
+    // The keyboard is back on the plus: a dialog opened from the menu returns it there.
+    expect(document.activeElement).toBe(plus);
+  });
+
   it("offers a new task, a new discussion and an import from the plus", async () => {
     const plus = page.host.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!;
     await click(plus);

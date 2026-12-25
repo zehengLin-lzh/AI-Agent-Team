@@ -80,6 +80,14 @@ export function useLoaded<T>(key: string, load: () => Promise<T>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, key, turn]);
   const current = state.key === key ? state : { key };
+  // What failed while the backend was away is read again when it is back.
+  const reconnects = useStore((s) => s.reconnects);
+  const failed = current.error != null;
+  useEffect(() => {
+    if (failed) setTurn((n) => n + 1);
+    // Only a return of the backend asks again; the failure itself does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconnects]);
   return {
     value: current.value,
     error: current.error,

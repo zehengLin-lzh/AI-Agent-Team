@@ -134,6 +134,8 @@ export function TopBar({
   onSettings: () => void;
 }) {
   const { t } = useTranslation();
+  // The drawer holds whichever list was last shown: the button says which.
+  const chats = useStore((s) => s.layout.panel === "chats");
   return (
     <header
       data-tauri-drag-region
@@ -141,7 +143,7 @@ export function TopBar({
         underWindowButtons ? "pl-[78px]" : "pl-2"
       }`}
     >
-      <IconButton label={t("nav.openMenu")} className="relative md:hidden" onClick={onMenu}>
+      <IconButton label={t(chats ? "nav.openChats" : "nav.openMenu")} className="relative md:hidden" onClick={onMenu}>
         <Menu size={16} aria-hidden />
         {waiting > 0 && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-wait" />}
       </IconButton>

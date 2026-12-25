@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
 import { matchesQuery, orderTasks, projectName, projectPath } from "../state/tasks";
 import { TaskStateLine } from "./Sidebar";
+import { composingKey } from "./ui";
 
 /** Type a few letters of a task's name and press Enter to go to it. */
 export function JumpPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -67,7 +68,7 @@ export function JumpPalette({ open, onClose }: { open: boolean; onClose: () => v
               } else if (e.key === "ArrowUp") {
                 e.preventDefault();
                 setIndex(Math.max(active - 1, 0));
-              } else if (e.key === "Enter" && results[active]) go(results[active].id);
+              } else if (e.key === "Enter" && !composingKey(e) && results[active]) go(results[active].id);
             }}
             className="h-10 min-w-0 flex-1 bg-transparent text-read placeholder:text-ink-faint focus-visible:outline-none"
           />

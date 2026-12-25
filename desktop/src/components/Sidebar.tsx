@@ -4,9 +4,9 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { pageProject } from "../state/git";
 import { sectionKey, useStore, type ProjectSection } from "../state/store";
-import { groupProjects, groupSignal, projectName, taskLine, waitingInside, type ProjectGroup } from "../state/tasks";
+import { groupProjects, groupSignal, projectHint, projectName, taskLine, waitingInside, type ProjectGroup } from "../state/tasks";
+import { pageProject } from "../state/views";
 import { activeAgent } from "../state/timeline";
 import type { ProjectPage } from "../state/views";
 import type { DiscussionSummary, Project, Task } from "../types";
@@ -109,7 +109,22 @@ const SIGNAL_TONE = { waiting: "text-wait", review: "text-accent", running: "tex
  * away or brings it back; folded, it still shows a dot when a task inside
  * waits for an answer, has changes to review, or is running.
  */
-function ProjectHeading({ path, name, tasks, open, onToggle }: { path: string; name?: string; tasks: Task[]; open: boolean; onToggle: () => void }) {
+function ProjectHeading({
+  path,
+  name,
+  hint,
+  tasks,
+  open,
+  onToggle,
+}: {
+  path: string;
+  name?: string;
+  /** The folder the project is in, said when another project has the same name. */
+  hint?: string;
+  tasks: Task[];
+  open: boolean;
+  onToggle: () => void;
+}) {
   const { t } = useTranslation();
   const label = name ?? (path ? projectName(path) : t("list.noFolder"));
   const signal = open ? null : groupSignal(tasks);
@@ -126,6 +141,7 @@ function ProjectHeading({ path, name, tasks, open, onToggle }: { path: string; n
         <Chevron size={12} aria-hidden className="shrink-0" />
         <Folder size={12} aria-hidden className="shrink-0" />
         <span className="truncate font-medium">{label}</span>
+        {hint && <span data-hint className="min-w-0 shrink-[2] truncate text-ink-faint">{hint}</span>}
         {signal && (
           <span className={`ml-auto inline-flex shrink-0 items-center ${SIGNAL_TONE[signal]}`} title={t(`list.inside.${signal}`)}>
             <span aria-hidden className={`inline-block size-[0.4375rem] rounded-full bg-current ${signal === "running" ? "breathe" : ""}`} />
@@ -310,12 +326,15 @@ export function DiscussionRow({ discussion, current, onOpen }: { discussion: Dis
           <span className="shrink-0 text-small text-ink-faint">{relativeTime(discussion.updated_at, i18n.language)}</span>
         )}
       </button>
-      {/* Out of sight until the row is pointed at or the keyboard reaches it; then it covers the time. */}
+      {/*
+        Out of sight until the row is pointed at or the keyboard reaches it; then it covers the time.
+        A screen that cannot hover (touch) has no way to point, so there it is always shown.
+      */}
       <IconButton
         label={t(`${words}.deleteLabel`, { title: discussion.title })}
         data-delete
         onClick={() => setAsking(true)}
-        className="absolute right-1 top-1/2 size-6 -translate-y-1/2 bg-surface opacity-0 hover:text-fail focus-visible:opacity-100 group-hover:opacity-100"
+        className="absolute right-1 top-1/2 size-6 -translate-y-1/2 bg-surface opacity-0 hover:text-fail focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <Trash2 size={13} aria-hidden />
       </IconButton>
@@ -440,6 +459,7 @@ function NewMenu({ onTask, onDiscussion, onImport }: { onTask: () => void; onDis
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -464,7 +484,7 @@ function NewMenu({ onTask, onDiscussion, onImport }: { onTask: () => void; onDis
 
   return (
     <div ref={box} className="relative">
-      <IconButton label={t("nav.new")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <IconButton ref={button} label={t("nav.new")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Plus size={15} aria-hidden />
       </IconButton>
       {open && (
@@ -488,6 +508,9 @@ function NewMenu({ onTask, onDiscussion, onImport }: { onTask: () => void; onDis
               role="menuitem"
               onClick={() => {
                 setOpen(false);
+                // The item is about to go: the keyboard is handed to the button that opened the menu,
+                // which is also where a dialog opened from here gives it back.
+                button.current?.focus();
                 act();
               }}
               className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left hover:bg-hover focus-visible:bg-hover"
@@ -510,6 +533,7 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
   const selected = useStore((s) => s.selected);
   const show = useStore((s) => s.show);
   const select = useStore((s) => s.select);
+  const newTask = useStore((s) => s.newTask);
   const setImportOpen = useStore((s) => s.setImportOpen);
   const collapsed = useStore((s) => s.collapsedProjects);
   const toggleProject = useStore((s) => s.toggleProject);
@@ -530,7 +554,7 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
           <MessageCircle size={15} aria-hidden />
         </IconButton>
         <NewMenu
-          onTask={() => go(() => show({ kind: "compose" }))}
+          onTask={() => go(newTask)}
           onDiscussion={() => go(() => show({ kind: "newDiscussion", project: here }))}
           onImport={() => go(() => setImportOpen(true))}
         />
@@ -544,6 +568,7 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
               <ProjectHeading
                 path={group.path}
                 name={group.project?.name}
+                hint={group.project ? projectHint(group.project, projects) : undefined}
                 tasks={group.tasks}
                 open={open}
                 onToggle={() => toggleProject(group.path)}

@@ -82,6 +82,20 @@ describe("a task's ties to its project", () => {
     expect(openDiscussion).toHaveBeenCalledWith("d1");
   });
 
+  it("says the discussion was deleted instead of linking to nothing", async () => {
+    page = await mount(<TaskProject task={makeTask({ project_id: "p1", discussion_id: "gone" })} context={null} />);
+    expect(page.host.querySelector("[data-from-deleted]")?.textContent).toBe("From a discussion that has since been deleted");
+    expect(page.host.querySelector("button")).toBeNull();
+  });
+
+  it("says a task came from a chat when it did", async () => {
+    useStore.setState({ discussions: [makeDiscussion({ id: "c1", project_id: null, title: "Tabs or spaces" })] });
+    page = await mount(<TaskProject task={makeTask({ project_id: "p1", discussion_id: "c1" })} context={null} />);
+    await click(withText(page.host, "button", "From the chat: Tabs or spaces"));
+    expect(openDiscussion).toHaveBeenCalledWith("c1");
+    expect(page.host.textContent).not.toContain("From the discussion");
+  });
+
   it("offers what the discussion agreed on as project rules, one at a time", async () => {
     stored = [
       makeRule({ id: "x1" }),

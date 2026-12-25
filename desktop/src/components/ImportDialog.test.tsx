@@ -90,6 +90,52 @@ describe("importing a project", () => {
     expect(submit().disabled).toBe(false);
   });
 
+  it("takes back what it said was wrong as soon as the field is changed", async () => {
+    importProject.mockRejectedValue(new ApiError(422, "fatal: repository not found"));
+    await typeInto(field("Folder"), "/work/nope");
+    await click(submit());
+    expect(page.host.querySelector("[role=alert]")).not.toBeNull();
+    await typeInto(field("Folder"), "/work/shop");
+    expect(page.host.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("keeps the keyboard inside while it is open", async () => {
+    const tab = (shiftKey = false) =>
+      act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true })));
+    const dialog = page.host.querySelector<HTMLElement>("[role=dialog]")!;
+    const stops = [...dialog.querySelectorAll<HTMLElement>("button, input")].filter((el) => !(el as HTMLButtonElement).disabled);
+    const last = stops[stops.length - 1];
+
+    // Forward from the last stop comes round to the first; back from the first goes to the last.
+    last.focus();
+    await tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(last);
+    const first = document.activeElement;
+    await tab(true);
+    expect(document.activeElement).toBe(last);
+
+    // And a focus that got out is brought back in.
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    await tab();
+    expect(document.activeElement).toBe(first);
+    outside.remove();
+  });
+
+  it("gives the keyboard back to what opened it", async () => {
+    page.unmount();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    page = await mount(<ImportDialog open onClose={onClose} />);
+    expect(page.host.contains(document.activeElement)).toBe(true);
+    await page.rerender(<ImportDialog open={false} onClose={onClose} />);
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
   it("closes on Escape, wherever the focus is, but not in the middle of an import", async () => {
     const escape = () => act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
     importProject.mockReturnValue(new Promise(() => {}));

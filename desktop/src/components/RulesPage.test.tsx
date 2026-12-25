@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../i18n";
 import { ApiError, type ApiClient } from "../api/client";
 import { useStore } from "../state/store";
-import { click, makeProject, makeRule, mount, typeInto, withText } from "../testing";
+import { click, flush, makeProject, makeRule, mount, typeInto, withText } from "../testing";
 import type { Rule } from "../types";
 import { RulesPage } from "./RulesPage";
 
@@ -48,7 +49,7 @@ describe("a project's rules", () => {
       makeRule({ id: "c3", origin: "carma", status: "ignored", text: "Dismissed earlier" }),
       makeRule({ id: "u1", origin: "user", text: "Commit messages in English", evidence: [] }),
     ];
-    useStore.setState({ api: api as unknown as ApiClient, refreshProject });
+    useStore.setState({ api: api as unknown as ApiClient, refreshProject, reconnects: 0 });
   });
   afterEach(() => page.unmount());
 
@@ -179,7 +180,15 @@ describe("a project's rules", () => {
     expect(row("new")!.textContent).toContain("Ask before adding a dependency");
     expect(page.host.querySelector("form")).toBeNull();
 
+    // Deleting is asked about once, in the row's place; the way out leaves the rule alone.
     await click(row("new")!.querySelector("button[aria-label='Delete this rule']"));
+    expect(api.deleteRule).not.toHaveBeenCalled();
+    expect(row("new")!.textContent).toContain("Delete the rule “Ask before adding a dependency”?");
+    await click(withText(row("new")!, "button", "Keep"));
+    expect(row("new")!.hasAttribute("data-confirm")).toBe(false);
+
+    await click(row("new")!.querySelector("button[aria-label='Delete this rule']"));
+    await click(withText(row("new")!, "button", "Delete"));
     expect(api.deleteRule).toHaveBeenCalledWith("p1", "new");
     expect(row("new")).toBeNull();
     // Rules read from the project cannot be deleted, only switched off.
@@ -203,6 +212,144 @@ describe("a project's rules", () => {
     await click(row("x1")!.querySelector("[role=switch]"));
     expect(page.host.querySelector("[role=alert]")?.textContent).toContain("repository rules are read-only");
     expect(row("x1")!.querySelector("[role=switch]")!.getAttribute("aria-checked")).toBe("true");
+  });
+
+  const chip = (text: string) => withText(page.host, "button[aria-pressed]", text);
+  const ids = () => [...page.host.querySelectorAll("[data-rule]")].map((el) => el.getAttribute("data-rule"));
+
+  it("does not count the file it exported, whose rules are already listed", async () => {
+    stored.push(makeRule({ id: "f1", origin: "repo", text: "agent-team.md", editable: false, exported: true }));
+    stored.push(makeRule({ id: "f2", origin: "repo", text: "CLAUDE.md", editable: false }));
+    await show();
+    // Seven rows are shown; six are rules. The left list counts the same six.
+    expect(ids()).toHaveLength(7);
+    expect(chip("All")!.textContent).toBe("All 6");
+    expect(chip("In force")!.textContent).toBe("In force 3");
+    // The heading counts the rows under it, the exported copy included.
+    expect(group("repo")!.querySelector("header")!.textContent).toContain("· 2");
+  });
+
+  it("lists what was dismissed under its own filter, and brings a suggestion back", async () => {
+    await show();
+    expect(chip("Ignored")!.textContent).toBe("Ignored 1");
+    await click(chip("Ignored"));
+    expect(ids()).toEqual(["c3"]);
+    expect(group("carma")!.querySelector("header")!.textContent).toContain("dismissed");
+    expect(group("carma")!.querySelector("header")!.textContent).not.toContain("once accepted");
+
+    await click(withText(row("c3")!, "button", "Restore"));
+    expect(api.patchRule).toHaveBeenCalledWith("p1", "c3", { status: "proposed" });
+    // Nothing is dismissed any more: the filter says so in one line.
+    expect(ids()).toEqual([]);
+    expect(page.host.querySelector("[data-empty]")?.textContent).toBe("Nothing has been dismissed.");
+    await click(chip("To accept"));
+    expect(ids()).toEqual(["c1", "c2", "c3"]);
+  });
+
+  it("has no filter for dismissed suggestions while there are none", async () => {
+    stored = stored.filter((rule) => rule.status !== "ignored");
+    await show();
+    expect(chip("Ignored")).toBeUndefined();
+  });
+
+  it("says in one line that a filter holds nothing", async () => {
+    stored = stored.filter((rule) => rule.status !== "proposed");
+    await show();
+    expect(page.host.querySelector("[data-empty]")).toBeNull();
+    await click(chip("To accept"));
+    expect(page.host.querySelector("[data-empty]")?.textContent).toBe("No suggestions are waiting for an answer.");
+    expect(page.host.querySelectorAll("[data-origin]")).toHaveLength(0);
+  });
+
+  it("says suggestions go to agents once accepted only while some still wait", async () => {
+    await show();
+    const heading = () => group("carma")!.querySelector("header")!.textContent;
+    expect(heading()).toContain("once accepted");
+    await click(withText(group("carma")!, "button", "Accept all"));
+    expect(heading()).not.toContain("once accepted");
+    expect(heading()).toContain("the accepted ones are in force");
+  });
+
+  it("changes a rule the user wrote, and no other kind", async () => {
+    await show();
+    expect(row("x1")!.querySelector("button[aria-label='Change this rule']")).toBeNull();
+    await click(row("u1")!.querySelector("button[aria-label='Change this rule']"));
+    const form = row("u1")!.querySelector("form")!;
+    expect(form.querySelectorAll("input")[0].value).toBe("Commit messages in English");
+    await typeInto(form.querySelectorAll("input")[0], "Commit messages in English, imperative mood");
+    await typeInto(form.querySelectorAll("input")[1], "src/**, docs/**");
+    await click(withText(form, "button[type=submit]", "Save"));
+    expect(api.patchRule).toHaveBeenCalledWith("p1", "u1", { text: "Commit messages in English, imperative mood", paths: ["src/**", "docs/**"] });
+    expect(row("u1")!.querySelector("form")).toBeNull();
+    expect(row("u1")!.textContent).toContain("imperative mood");
+  });
+
+  it("wraps a rule that is one long unbroken string inside its row", async () => {
+    stored.push(makeRule({ id: "long", origin: "user", evidence: [], text: "x".repeat(400) }));
+    await show();
+    expect(row("long")!.querySelector("span")!.className).toContain("[overflow-wrap:anywhere]");
+  });
+
+  describe("while Carma Doc reads the project", () => {
+    const reading = (status: "queued" | "running") =>
+      makeProject({ id: "p1", name: "shop", analysis: { status, step: 3, total: 10, message: "Writing Architecture", commit: null, finished_at: null, error: null } });
+
+    it("says so on the page, with the step it is at and the way to the docs", async () => {
+      const openProject = vi.fn();
+      useStore.setState({ openProject });
+      page = await mount(<RulesPage project={reading("running")} />);
+      const note = page.host.querySelector("[data-analysis]")!;
+      expect(note.textContent).toContain("section 3 of 10");
+      expect(note.textContent).toContain("Writing Architecture");
+      await click(withText(note, "button", "See progress in Docs"));
+      expect(openProject).toHaveBeenCalledWith("p1", "docs");
+
+      await page.rerender(<RulesPage project={reading("queued")} />);
+      expect(page.host.querySelector("[data-analysis]")!.textContent).toContain("Waiting to write");
+    });
+
+    it("shows the suggestions when the reading ends, without the list going away first", async () => {
+      stored = stored.filter((rule) => rule.origin !== "carma");
+      page = await mount(<RulesPage project={reading("running")} />);
+      expect(group("carma")).toBeNull();
+      expect(api.rules).toHaveBeenCalledTimes(1);
+
+      stored = [...stored, makeRule({ id: "c9", origin: "carma", status: "proposed", text: "Colours come from styles.css" })];
+      await act(async () => {
+        const next = page.rerender(<RulesPage project={project} />);
+        // The rules already read stay on the page while the new ones are fetched.
+        expect(row("x1")).not.toBeNull();
+        await next;
+      });
+      await flush();
+      expect(api.rules).toHaveBeenCalledTimes(2);
+      expect(page.host.querySelector("[data-analysis]")).toBeNull();
+      expect(row("c9")).not.toBeNull();
+    });
+  });
+
+  it("says nothing about a reading when none is under way", async () => {
+    await show();
+    expect(page.host.querySelector("[data-analysis]")).toBeNull();
+  });
+
+  it("reads the rules again when the window comes back, since config files change behind it", async () => {
+    await show();
+    stored = [...stored, makeRule({ id: "x9", origin: "extracted", text: "Lint with `ruff check`" })];
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await flush();
+    expect(api.rules).toHaveBeenCalledTimes(2);
+    expect(row("x9")).not.toBeNull();
+  });
+
+  it("reads the rules again by itself when the backend comes back", async () => {
+    api.rules.mockRejectedValueOnce(new Error("offline"));
+    await show();
+    expect(page.host.querySelector("[role=alert]")).not.toBeNull();
+    await act(async () => useStore.setState({ reconnects: 1 }));
+    await flush();
+    expect(row("x1")).not.toBeNull();
+    expect(page.host.querySelector("[role=alert]")).toBeNull();
   });
 
   it("offers to try again when the rules cannot be read", async () => {
