@@ -1,5 +1,5 @@
 import {
-  BookOpen, ChevronDown, ChevronRight, Folder, FolderPlus, MessageCircle, MessagesSquare, Package, Plus, ScrollText,
+  BookOpen, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, MessageCircle, MessagesSquare, Package, Plus, ScrollText,
   SquarePen, Trash2,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -68,7 +68,7 @@ export function TaskStateLine({ task }: { task: Task }) {
   }
 }
 
-function Row({ task, current, onOpen }: { task: Task; current: boolean; onOpen: () => void }) {
+function Row({ task, current, indent, onOpen }: { task: Task; current: boolean; indent: string; onOpen: () => void }) {
   const { t, i18n } = useTranslation();
   const now = useNow(15_000);
   const waiting = task.status === "waiting_for_user";
@@ -88,7 +88,7 @@ function Row({ task, current, onOpen }: { task: Task; current: boolean; onOpen: 
         aria-current={current ? "true" : undefined}
         title={task.branch ?? undefined}
         onClick={onOpen}
-        className={`mb-px block w-full cursor-pointer rounded-md px-2 py-1.5 text-left ${
+        className={`mb-px block w-full cursor-pointer rounded-md py-1.5 pr-2 text-left ${indent} ${
           current ? "bg-accent-wash shadow-[inset_2px_0_0_var(--accent)]" : "hover:bg-hover"
         }`}
       >
@@ -129,33 +129,43 @@ function ProjectHeading({
   const label = name ?? (path ? projectName(path) : t("list.noFolder"));
   const signal = open ? null : groupSignal(tasks);
   const Chevron = open ? ChevronDown : ChevronRight;
+  const Icon = open ? FolderOpen : Folder;
   return (
-    <h3 className="px-1.5 pt-2">
+    <h3 className="px-1.5">
       <button
         type="button"
         aria-expanded={open}
         title={[path, t(open ? "list.collapse" : "list.expand")].filter(Boolean).join("\n")}
         onClick={onToggle}
-        className="group flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-small text-ink-soft hover:bg-hover hover:text-ink"
+        className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left hover:bg-hover"
       >
-        <Chevron size={12} aria-hidden className="shrink-0" />
-        <Folder size={12} aria-hidden className="shrink-0" />
-        <span className="truncate font-medium">{label}</span>
-        {hint && <span data-hint className="min-w-0 shrink-[2] truncate text-ink-faint">{hint}</span>}
+        <Icon size={15} aria-hidden className={`shrink-0 ${path ? "text-accent" : "text-ink-faint"}`} />
+        <span className={`truncate font-semibold ${path ? "text-ink" : "text-ink-soft"}`}>{label}</span>
+        {hint && <span data-hint className="min-w-0 shrink-[2] truncate text-small text-ink-faint">{hint}</span>}
         {signal && (
           <span className={`ml-auto inline-flex shrink-0 items-center ${SIGNAL_TONE[signal]}`} title={t(`list.inside.${signal}`)}>
             <span aria-hidden className={`inline-block size-[0.4375rem] rounded-full bg-current ${signal === "running" ? "breathe" : ""}`} />
             <span className="sr-only">{t(`list.inside.${signal}`)}</span>
           </span>
         )}
-        <span className={`shrink-0 ${signal ? "" : "ml-auto"}`}>{tasks.length}</span>
+        <span className={`shrink-0 text-small text-ink-faint ${signal ? "" : "ml-auto"}`}>{tasks.length}</span>
+        <Chevron size={13} aria-hidden className="shrink-0 text-ink-faint" />
       </button>
     </h3>
   );
 }
 
+/**
+ * What belongs to a project hangs off a line dropped from its folder icon,
+ * one step in; what is in a list under it (a discussion, a task) is a step
+ * further, level with the list's name. The icons are sized in pixels, the
+ * gaps with the text.
+ */
+const UNDER_PROJECT = "ml-[calc(0.75rem+7px)] border-l border-line-strong pl-1 pr-1.5";
+const IN_LIST = "pl-[calc(1rem+13px)]";
+
 const rowClass = (current: boolean) =>
-  `mb-px flex w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left ${
+  `mb-px flex w-full cursor-pointer items-center gap-2 rounded-md pr-2 text-left ${
     current ? "bg-accent-wash shadow-[inset_2px_0_0_var(--accent)]" : "hover:bg-hover"
   }`;
 
@@ -181,7 +191,7 @@ function PageEntry({
       data-page={page}
       aria-current={current ? "page" : undefined}
       onClick={onOpen}
-      className={`${rowClass(current)} h-7`}
+      className={`${rowClass(current)} h-7 pl-2`}
     >
       <span className="shrink-0 text-ink-faint">{icon}</span>
       <span className={`min-w-0 flex-1 truncate ${current ? "font-medium" : ""}`}>{t(`project.${page}`)}</span>
@@ -242,9 +252,9 @@ function SectionHeading({
         aria-expanded={open}
         aria-controls={open ? controls : undefined}
         onClick={onToggle}
-        className="flex h-6 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-small font-medium text-ink-soft hover:bg-hover hover:text-ink"
+        className="flex h-6 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-small font-medium text-ink-soft hover:bg-hover hover:text-ink"
       >
-        <Chevron size={11} aria-hidden className="shrink-0" />
+        <Chevron size={13} aria-hidden className="shrink-0 text-ink-faint" />
         <span className="truncate">{label}</span>
         <span className="shrink-0 font-normal">{count}</span>
         {!open && children && <span className="ml-auto shrink-0">{children}</span>}
@@ -257,7 +267,17 @@ function SectionHeading({
  * A discussion in a list: a project's, or a chat that belongs to no project.
  * It can be deleted from here; that is asked about once, in the row's place.
  */
-export function DiscussionRow({ discussion, current, onOpen }: { discussion: DiscussionSummary; current: boolean; onOpen: () => void }) {
+export function DiscussionRow({
+  discussion,
+  current,
+  indent = "pl-2",
+  onOpen,
+}: {
+  discussion: DiscussionSummary;
+  current: boolean;
+  indent?: string;
+  onOpen: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const deleteDiscussion = useStore((s) => s.deleteDiscussion);
   const [asking, setAsking] = useState(false);
@@ -290,7 +310,7 @@ export function DiscussionRow({ discussion, current, onOpen }: { discussion: Dis
       <li
         ref={row}
         data-confirm
-        className="mb-px rounded-md bg-hover px-2 py-1.5"
+        className={`mb-px rounded-md bg-hover py-1.5 pr-2 ${indent}`}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !busy) back();
         }}
@@ -314,7 +334,7 @@ export function DiscussionRow({ discussion, current, onOpen }: { discussion: Dis
         type="button"
         aria-current={current ? "true" : undefined}
         onClick={onOpen}
-        className={`${rowClass(current)} py-1`}
+        className={`${rowClass(current)} ${indent} py-1`}
       >
         <span className={`min-w-0 flex-1 truncate leading-snug ${current ? "font-medium" : ""}`}>{discussion.title}</span>
         {discussion.pending ? (
@@ -365,7 +385,7 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
   const inside = waitingInside(group.tasks);
 
   return (
-    <div className="px-1.5 pt-0.5">
+    <div className={UNDER_PROJECT}>
       <div data-pages>
         <PageEntry page="rules" icon={<ScrollText size={13} aria-hidden />} current={onPage("rules")} onOpen={() => openPage("rules")}>
           {counts.rules_proposed > 0 ? (
@@ -399,6 +419,7 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
                 <DiscussionRow
                   key={d.id}
                   discussion={d}
+                  indent={IN_LIST}
                   current={page?.kind === "discussion" && page.id === d.id}
                   onOpen={() => go(() => show({ kind: "discussion", id: d.id }))}
                 />
@@ -409,7 +430,7 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
                 type="button"
                 aria-expanded={all}
                 onClick={() => setAll(!all)}
-                className="h-6 w-full cursor-pointer rounded-md px-2 text-left text-small text-accent hover:bg-hover"
+                className={`h-6 w-full cursor-pointer rounded-md pr-2 text-left text-small text-accent hover:bg-hover ${IN_LIST}`}
               >
                 {all ? t("project.showFewer") : t("project.showAll", { count: group.discussions.length })}
               </button>
@@ -418,7 +439,7 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
               <button
                 type="button"
                 onClick={() => go(() => show({ kind: "newDiscussion", project: project.id }))}
-                className="h-6 w-full cursor-pointer rounded-md px-2 text-left text-small text-ink-soft hover:bg-hover hover:text-ink"
+                className={`h-6 w-full cursor-pointer rounded-md pr-2 text-left text-small text-ink-soft hover:bg-hover hover:text-ink ${IN_LIST}`}
               >
                 {t("project.startDiscussion")}
               </button>
@@ -444,7 +465,7 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
         {isOpen("tasks") && (
           <ul id={`${id}-t`}>
             {group.tasks.map((task) => (
-              <Row key={task.id} task={task} current={task.id === selected} onOpen={() => go(() => select(task.id))} />
+              <Row key={task.id} task={task} current={task.id === selected} indent={IN_LIST} onOpen={() => go(() => select(task.id))} />
             ))}
           </ul>
         )}
@@ -564,7 +585,11 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
         {groups.map((group) => {
           const open = !collapsed.includes(group.path);
           return (
-            <section key={group.path} aria-label={group.project?.name ?? (group.path || t("list.noFolder"))}>
+            <section
+              key={group.path}
+              aria-label={group.project?.name ?? (group.path || t("list.noFolder"))}
+              className="border-line py-1.5 not-first:border-t"
+            >
               <ProjectHeading
                 path={group.path}
                 name={group.project?.name}
@@ -578,9 +603,9 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
                   <ProjectBody group={group} project={group.project} go={go} />
                 ) : (
                   // Tasks with no folder, and every task on a backend from before projects: just the tasks.
-                  <ul className="px-1.5 pt-0.5">
+                  <ul className={UNDER_PROJECT}>
                     {group.tasks.map((task) => (
-                      <Row key={task.id} task={task} current={task.id === selected} onOpen={() => go(() => select(task.id))} />
+                      <Row key={task.id} task={task} current={task.id === selected} indent="pl-2" onOpen={() => go(() => select(task.id))} />
                     ))}
                   </ul>
                 ))}
