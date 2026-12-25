@@ -272,6 +272,11 @@
 
 ### Changed
 
+- **The task list shows its levels** (25 December). A project's name is
+  set in bold beside a blue folder that opens and closes, with a line
+  between projects. What belongs to it hangs off a line under the folder,
+  one step in, and its discussions and tasks one step further. Project,
+  headings and tasks used to start at the same edge.
 - **The new task form starts tasks that write** (25 December). The
   plan-only choice and the brainstorming mode left the form: talking
   something through is a discussion or a chat now. A task started from
