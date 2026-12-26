@@ -1,4 +1,4 @@
-import type { AskedQuestion, ProjectContext, ReplyAnswer, Review, TaskEvent, TaskStatus } from "../types";
+import type { AskedQuestion, Discussion, ProjectContext, ReplyAnswer, Review, TaskEvent, TaskStatus } from "../types";
 import { isActive } from "../types";
 
 export interface FileChange {
@@ -152,6 +152,18 @@ function msBetween(from?: string | null, to?: string | null): number {
 export function usedTokens(timeline: Timeline | undefined): number | null {
   if (!timeline) return null;
   return timeline.totalTokens ?? (timeline.spentTokens > 0 ? timeline.spentTokens : null);
+}
+
+/**
+ * The tokens a discussion's replies took, and whether that is all of them: a
+ * reply from before this was kept, or from a source that does not say, has no
+ * number. Null when none has one.
+ */
+export function spentIn(thread: Discussion | undefined): { tokens: number; whole: boolean } | null {
+  const replies = thread?.messages.filter((message) => message.role === "assistant") ?? [];
+  const known = replies.flatMap((reply) => (reply.usage ? [reply.usage.prompt + reply.usage.completion] : []));
+  if (known.length === 0) return null;
+  return { tokens: known.reduce((sum, each) => sum + each, 0), whole: known.length === replies.length };
 }
 
 /** "18.5k" for 18452: a count short enough for a tile or a narrow bar. */

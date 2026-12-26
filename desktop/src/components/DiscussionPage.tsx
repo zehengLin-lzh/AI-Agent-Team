@@ -4,7 +4,7 @@ import { ApiError } from "../api/client";
 import { explainFailure } from "../state/failures";
 import { planKey, useStore } from "../state/store";
 import { projectLabel } from "../state/tasks";
-import { agentName } from "../state/timeline";
+import { agentName, shortCount } from "../state/timeline";
 import type { Discussion, DiscussionMessage, DiscussionPlan } from "../types";
 import { Problem } from "./pageParts";
 import { RuleText } from "./RulesPage";
@@ -39,6 +39,17 @@ function Message({ message, free }: { message: DiscussionMessage; free: boolean 
             </span>
           </span>
         )}
+        {message.usage && (
+          <span
+            data-usage
+            className="ml-auto shrink-0 font-mono text-ink-faint"
+            title={t("discussion.usage", {
+              prompt: message.usage.prompt.toLocaleString("en"), completion: message.usage.completion.toLocaleString("en"),
+            })}
+          >
+            {t("discussion.tokens", { amount: shortCount(message.usage.prompt + message.usage.completion) })}
+          </span>
+        )}
       </p>
       {message.kind === "team" ? (
         // The team's reply is its planner's own text: read as on a task's page.
@@ -60,8 +71,10 @@ function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: Discuss
   const setImportOpen = useStore((s) => s.setImportOpen);
   // A chat that belongs to no project is carried out in one the user picks.
   const free = discussion.project_id === null;
-  const [chosen, setChosen] = useState("");
-  const target = projects.some((p) => p.id === chosen) ? chosen : projects[0]?.id;
+  // None is picked for them: built in the wrong one, a plan would write into a project it has nothing to do with.
+  const chosen = useStore((s) => s.planProjects[discussion.id]);
+  const setPlanProject = useStore((s) => s.setPlanProject);
+  const target = projects.some((p) => p.id === chosen) ? chosen : undefined;
   const [busy, setBusy] = useState<"implement" | "save" | null>(null);
   const [error, setError] = useState<unknown>(null);
   // The plan as it was last kept in Artifacts. Carrying a plan out keeps it
@@ -122,30 +135,36 @@ function PlanPanel({ discussion, plan }: { discussion: Discussion; plan: Discuss
         </section>
       )}
       {error != null && <Problem error={error} />}
-      {free && !discussion.task_id &&
-        (target ? (
-          <label className="flex flex-col gap-1">
-            <span className="text-small font-medium">{t("chat.plan.where")}</span>
-            <select value={target} onChange={(e) => setChosen(e.target.value)} className={`${selectClass} h-8 py-0`}>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{projectLabel(p, projects)}</option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <div data-need-project>
+      {free && !discussion.task_id && (
+        <div data-need-project={target ? undefined : true} className="flex flex-col items-start gap-2">
+          {projects.length > 0 ? (
+            <label className="flex w-full flex-col gap-1">
+              <span className="text-small font-medium">{t("chat.plan.where")}</span>
+              <select
+                value={target ?? ""}
+                onChange={(e) => setPlanProject(discussion.id, e.target.value)}
+                className={`${selectClass} h-8 py-0`}
+              >
+                {!target && <option value="" disabled>{t("chat.plan.pick")}</option>}
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>{projectLabel(p, projects)}</option>
+                ))}
+              </select>
+            </label>
+          ) : (
             <p className="text-ink-soft">{t("chat.plan.needProject")}</p>
-            <Button className="mt-2" onClick={() => setImportOpen(true)}>{t("nav.importProject")}</Button>
-          </div>
-        ))}
+          )}
+          <Button onClick={() => setImportOpen(true, discussion.id)}>{t("chat.plan.newProject")}</Button>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {discussion.task_id ? (
           // Carried out once: the way on is to the task, not to a second one.
           <Button variant="primary" onClick={() => select(discussion.task_id)}>{t("discussion.plan.openTask")}</Button>
-        ) : free && !target ? null : (
+        ) : free && projects.length === 0 ? null : (
           <Button
             variant="primary"
-            disabled={busy !== null || discussion.pending}
+            disabled={busy !== null || discussion.pending || (free && !target)}
             onClick={() =>
               void run("implement", () => (free ? implementPlan(discussion.id, target) : implementPlan(discussion.id)))
             }

@@ -11,6 +11,8 @@ import os
 import re
 
 from fastapi import HTTPException, Request, WebSocket, WebSocketDisconnect
+from starlette.datastructures import Headers
+from starlette.responses import PlainTextResponse
 
 API_TOKEN_ENV = "AGENT_TEAM_API_TOKEN"
 WS_AUTH_TIMEOUT_S = 5.0
@@ -28,7 +30,7 @@ _LOCAL_ORIGIN = re.compile(LOCAL_ORIGIN_REGEX)
 
 
 def origin_allowed(origin: str | None) -> bool:
-    """Whether a WebSocket may be opened by a page of this origin.
+    """Whether a page of this origin may use this backend.
 
     The CORS rule does not cover WebSockets: a browser opens one to this
     machine from any website, and sends no preflight first. So each
@@ -36,6 +38,24 @@ def origin_allowed(origin: str | None) -> bool:
     browser (the CLI) sends no Origin and is let through.
     """
     return origin is None or bool(_LOCAL_ORIGIN.match(origin))
+
+
+class RefuseOtherSites:
+    """Answer 403 to a request made by a page of another site.
+
+    CORS alone does not stop one: it keeps the page from reading the answer
+    and asks first about a JSON body, but a body sent with no content type is
+    not asked about, and is read as JSON here all the same.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and not origin_allowed(Headers(scope=scope).get("origin")):
+            await PlainTextResponse("This page may not use this backend.", status_code=403)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 async def ws_from_allowed_page(websocket: WebSocket) -> bool:

@@ -40,6 +40,29 @@ describe("importing a project", () => {
     expect(openProject).toHaveBeenCalledWith("p9", "rules");
   });
 
+  it("makes a new, empty project, with nothing to ask about reading it", async () => {
+    await click(withText(page.host, "[role=radio]", "New, empty"));
+    expect(page.host.querySelector("fieldset")).toBeNull();
+    expect(page.host.textContent).toContain("An empty folder is made here");
+    await typeInto(field("Folder to make"), "~/code/fridge");
+    expect(submit().textContent).toBe("Create");
+    await click(submit());
+    expect(importProject).toHaveBeenCalledWith({ source: "new", path: "~/code/fridge" });
+    expect(openProject).toHaveBeenCalledWith("p9", "rules");
+  });
+
+  it("goes back to the chat it was opened from, with the project picked for its plan", async () => {
+    await page.rerender(<ImportDialog open={false} onClose={onClose} />);
+    useStore.setState({ importFor: "c1", planProjects: {} });
+    await page.rerender(<ImportDialog open onClose={onClose} />);
+    // Something new is what a chat's plan is most often for.
+    await typeInto(field("Folder to make"), "/code/fridge");
+    await click(submit());
+    expect(useStore.getState().planProjects).toEqual({ c1: "p9" });
+    expect(openProject).not.toHaveBeenCalled();
+    useStore.setState({ importFor: null });
+  });
+
   it("leaves the reading for later when asked to", async () => {
     await typeInto(field("Folder"), "/work/shop");
     await click(withText(page.host, "label", "Later")!.querySelector("input"));

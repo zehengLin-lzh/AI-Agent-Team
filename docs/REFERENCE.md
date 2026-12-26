@@ -336,11 +336,11 @@ Rules read from configuration files are read again whenever the rules are listed
 
 **Discussions** are for talking work through before anyone writes code. One agent (Atlas) answers each message, having read the project's rules, brief and the files the message is about; it changes nothing. "Ask the team" runs one round of the brainstorming pipeline instead. Once it is clear what to build, the discussion carries a plan, and "Implement this plan" starts a coding task that builds that plan as it stands, skipping the planning stage.
 
-**Chats** are discussions that belong to no project, for ideas and questions that need no repository. Nothing is read and nothing is changed. If a chat does arrive at a plan, it can be built in a project you pick.
+**Chats** are discussions that belong to no project, for ideas and questions that need no repository. Nothing is read and nothing is changed. If a chat does arrive at a plan, it can be built in a project you pick, or in a new one made from there. Each reply shows the tokens it took, when the model source reports them.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/projects` | Add a project: `{source: "local", path}` or `{source: "git", url, dest}`, with `analyze: true` to write its documents straight away |
+| POST | `/projects` | Add a project: `{source: "local", path}` or `{source: "git", url, dest}`, or `{source: "new", path}` for an empty folder to make; the first two with `analyze: true` to write its documents straight away |
 | GET | `/projects`, `/projects/{id}` | Projects with their analysis state and counts (poll while `analysis.status` is `queued` or `running`) |
 | DELETE | `/projects/{id}` | Forget a project. Files on disk are untouched |
 | POST | `/projects/{id}/analysis` | Write or refresh the documents |

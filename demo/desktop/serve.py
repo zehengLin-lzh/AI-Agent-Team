@@ -362,10 +362,13 @@ def build_project_model(text: dict, speed: float):
     """Prepared answers for what a project asks a model: its documents, and its discussions."""
     import json
 
+    from agent_team.llm.base import TokenStats, note_usage
+
     async def model(system_prompt: str = "", messages: list | None = None, **_) -> str:
         await asyncio.sleep(0.5 * speed)
         asked = (messages or [{}])[-1].get("content", "").rsplit("---", 1)[-1]
         said = sum(1 for m in messages or [] if m["role"] == "user")
+        note_usage(TokenStats(1400 + 900 * said, 1100 + 350 * said))      # as a real source would report
         if "belongs to no project" in system_prompt and said < 2:
             return text["chat"]
         if system_prompt.startswith("You are Atlas"):
@@ -388,6 +391,7 @@ def build_project_model(text: dict, speed: float):
         for agent in ("THINK_SOREN", "PLAN_ATLAS", "REV_QUINN"):
             on_status(AGENTS[agent][0])       # who is working; the interface words it
             await asyncio.sleep(0.8 * speed)
+        note_usage(TokenStats(21400, 6900))
         return text["team"]
 
     return model, team_round

@@ -20,6 +20,10 @@ ZH = {
     "Not a folder: {path}": "这不是文件夹：{path}",
     "That is not a git address.": "这不是一个 git 地址。",
     "Choose where to clone it.": "请选择克隆到哪里。",
+    "Choose where to put the new project: a full path.": "请写明新项目放在哪里：要完整的路径。",
+    "{path} is inside the Git repository {root}. Choose a place outside it.":
+        "{path} 在 Git 仓库 {root} 里面。请换一个仓库外面的位置。",
+    "Could not make the folder {path}.": "没能新建文件夹 {path}。",
     "{path} already exists and is not empty.": "{path} 已经存在，而且不是空的。",
     "Could not run git: {reason}": "无法运行 git：{reason}",
     "Git is not installed on this computer. Install it first (on a Mac: xcode-select --install).":

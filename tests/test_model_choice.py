@@ -8,6 +8,7 @@ import json
 import httpx
 import pytest
 
+from agent_team.llm.base import count_usage
 from agent_team.agents.definitions import AGENT_REGISTRY_MAP
 from agent_team.agents.runner import AgentTeam
 from agent_team.events import CallbackEmitter
@@ -141,12 +142,29 @@ class TestClaude:
         assert "declined" in _errors(events)[0]
 
     @pytest.mark.asyncio
+    async def test_a_whole_answer_says_what_it_took(self, cloud):
+        provider = cloud("openai", lambda _: httpx.Response(200, json={
+            "choices": [{"message": {"content": "yes"}}],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25},
+        }))
+        with count_usage() as used:
+            for _ in range(2):
+                assert await provider.call("system", [{"role": "user", "content": "hi"}]) == "yes"
+        assert (used.prompt_tokens, used.completion_tokens, used.total_tokens) == (40, 10, 50)
+        # Nobody counting is no trouble.
+        await provider.call("system", [{"role": "user", "content": "hi"}])
+        assert used.total_tokens == 50
+
+    @pytest.mark.asyncio
     async def test_a_whole_answer_leaves_the_thinking_out(self, cloud):
         provider = cloud("anthropic", lambda _: httpx.Response(200, json={
             "stop_reason": "end_turn",
             "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": "yes"}],
+            "usage": {"input_tokens": 12, "output_tokens": 3},
         }))
-        assert await provider.call("system", [{"role": "user", "content": "hi"}]) == "yes"
+        with count_usage() as used:
+            assert await provider.call("system", [{"role": "user", "content": "hi"}]) == "yes"
+        assert (used.prompt_tokens, used.completion_tokens) == (12, 3)
         assert "temperature" not in provider.sent[0]
 
 
@@ -224,7 +242,8 @@ def ollama(monkeypatch):
             provider.sent.append(body["model"])
             if body["model"] not in installed:
                 return httpx.Response(404, json={"error": f"model '{body['model']}' not found"})
-            return httpx.Response(200, content=json.dumps({"message": {"content": "hello"}, "done": True}).encode())
+            return httpx.Response(200, content=json.dumps({"message": {"content": "hello"}, "done": True,
+                                                                    "prompt_eval_count": 8, "eval_count": 2}).encode())
 
         monkeypatch.setattr(ollama_provider, "_shared_client",
                             httpx.AsyncClient(transport=httpx.MockTransport(dispatch)))
@@ -244,7 +263,9 @@ class TestOllama:
         assert set(provider.sent) == {"qwen2.5-coder:7b"}
         said = [d["message"] for t, d in emitter.events if t == "status"]
         assert len(said) == 1 and "qwen3:14b is not installed" in said[0]     # once per run
-        assert await provider.call("s", [{"role": "user", "content": "hi"}], model_override="qwen3:14b") == "hello"
+        with count_usage() as used:
+            assert await provider.call("s", [{"role": "user", "content": "hi"}], model_override="qwen3:14b") == "hello"
+        assert (used.prompt_tokens, used.completion_tokens) == (8, 2)
 
     @pytest.mark.asyncio
     async def test_the_app_is_told_which_models_are_really_used(self, ollama):

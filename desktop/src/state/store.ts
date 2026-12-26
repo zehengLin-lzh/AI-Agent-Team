@@ -123,7 +123,12 @@ interface State {
   toggleSection: (path: string, section: ProjectSection) => void;
   /** Whether the dialog that adds a project is open. */
   importOpen: boolean;
-  setImportOpen: (open: boolean) => void;
+  /** The chat a project is being added for, so that its plan can be built there; null otherwise. */
+  importFor: string | null;
+  setImportOpen: (open: boolean, forChat?: string) => void;
+  /** The project picked for a chat's plan, by chat. */
+  planProjects: Record<string, string>;
+  setPlanProject: (chat: string, project: string) => void;
   /** Changed files per isolated task, as last fetched. */
   changes: Record<string, ChangedFile[]>;
   /** A changed file the task page asked the changes panel to show. */
@@ -495,7 +500,10 @@ export const useStore = create<State>((set, get) => {
       set({ collapsedSections });
     },
     importOpen: false,
-    setImportOpen: (importOpen) => set({ importOpen }),
+    importFor: null,
+    setImportOpen: (importOpen, forChat) => set({ importOpen, importFor: importOpen ? (forChat ?? null) : null }),
+    planProjects: {},
+    setPlanProject: (chat, project) => set({ planProjects: { ...get().planProjects, [chat]: project } }),
     changes: {},
     pickedFile: null,
 

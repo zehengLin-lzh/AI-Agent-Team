@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
-import { shortCount, usedTokens } from "../state/timeline";
+import { shortCount, spentIn, usedTokens } from "../state/timeline";
 import { ModelPicker } from "./ModelPicker";
 
 const DOT = {
@@ -18,7 +18,11 @@ export function StatusBar() {
   // Tasks that wait for an answer are counted in the window title, not here.
   const running = useStore((s) => s.tasks.filter((task) => task.status === "running").length);
   const queued = useStore((s) => s.tasks.filter((task) => task.status === "queued").length);
-  const tokens = useStore((s) => (s.selected ? usedTokens(s.timelines[s.selected]) : null));
+  const inTask = useStore((s) => (s.selected ? usedTokens(s.timelines[s.selected]) : null));
+  const thread = useStore((s) => (s.page?.kind === "discussion" ? s.threads[s.page.id] : undefined));
+  const talk = spentIn(thread);
+  const tokens = talk?.tokens ?? inTask;
+  const label = talk ? (talk.whole ? "bar.talkTokens" : "bar.talkTokensAtLeast") : "bar.tokens";
 
   return (
     <footer className="flex h-7 shrink-0 items-center gap-3 overflow-hidden border-t border-line bg-surface px-3 text-small text-ink-soft">
@@ -41,9 +45,9 @@ export function StatusBar() {
         </span>
       )}
       {tokens != null && (
-        <span className="ml-auto shrink-0 font-mono" title={t("bar.tokens", { count: tokens, formatParams: { count: {} } })}>
+        <span className="ml-auto shrink-0 font-mono" title={t(label, { count: tokens, formatParams: { count: {} } })}>
           {/* The sentence on a window with room for it, the bare figure on a narrow one. */}
-          <span className="max-[32rem]:hidden">{t("bar.tokens", { count: tokens, formatParams: { count: {} } })}</span>
+          <span className="max-[32rem]:hidden">{t(label, { count: tokens, formatParams: { count: {} } })}</span>
           <span className="hidden max-[32rem]:inline">{shortCount(tokens)}</span>
         </span>
       )}

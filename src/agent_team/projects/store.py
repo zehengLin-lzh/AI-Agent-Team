@@ -111,6 +111,7 @@ _RULE_FIELDS = {"status", "text", "detail", "paths", "stages", "evidence", "chec
 _ADDED_COLUMNS = (
     ("rules", "edited", "INTEGER NOT NULL DEFAULT 0"),
     ("projects", "run_tests", "TEXT NOT NULL DEFAULT ''"),
+    ("discussion_messages", "usage", "TEXT"),
 )
 _DISCUSSION_FIELDS = {"title", "pending", "pending_note", "error", "task_id", "plan", "conventions"}
 
@@ -400,7 +401,8 @@ class ProjectStore:
             )
             discussion.messages = [
                 Message(id=m["id"], role=m["role"], content=m["content"], created_at=m["created_at"],
-                        agent=m["agent"], kind=m["kind"], read=json.loads(m["read_files"]))
+                        agent=m["agent"], kind=m["kind"], read=json.loads(m["read_files"]),
+                        usage=json.loads(m["usage"]) if m["usage"] else None)
                 for m in rows
             ]
         return discussion
@@ -445,18 +447,19 @@ class ProjectStore:
         self._update("discussions", discussion_id, fields)
 
     def add_message(self, discussion_id: str, role: str, content: str, *, agent: str = "",
-                    kind: str = "reply", read: list[str] | None = None) -> Message:
+                    kind: str = "reply", read: list[str] | None = None,
+                    usage: dict | None = None) -> Message:
         seq = self.conn.execute(
             "SELECT COALESCE(MAX(seq), 0) + 1 FROM discussion_messages WHERE discussion_id = ?",
             (discussion_id,),
         ).fetchone()[0]
         message = Message(id=new_id(), role=role, content=content, created_at=now(),
-                          agent=agent, kind=kind, read=read or [])
+                          agent=agent, kind=kind, read=read or [], usage=usage)
         self.conn.execute(
             "INSERT INTO discussion_messages (id, discussion_id, seq, role, agent, kind, content,"
-            " read_files, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            " read_files, usage, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (message.id, discussion_id, seq, role, agent, kind, content,
-             json.dumps(message.read), message.created_at),
+             json.dumps(message.read), json.dumps(usage) if usage else None, message.created_at),
         )
         self.conn.execute(
             "UPDATE discussions SET updated_at = ? WHERE id = ?", (message.created_at, discussion_id),

@@ -108,6 +108,15 @@ class AnthropicProvider(OpenAICompatProvider):
                 return "", _REFUSED
         return "", None
 
+    def _usage_of(self, data: dict) -> TokenStats:
+        usage = data.get("usage") or {}
+        prompt, completion = usage.get("input_tokens") or 0, usage.get("output_tokens") or 0
+        return TokenStats(
+            prompt, completion, prompt + completion,
+            cache_read_tokens=usage.get("cache_read_input_tokens") or 0,
+            cache_write_tokens=usage.get("cache_creation_input_tokens") or 0,
+        )
+
     def _text_of(self, data: dict) -> str:
         if data.get("stop_reason") == "refusal":
             raise ProviderError(f"{self.name} API error: {_REFUSED}")

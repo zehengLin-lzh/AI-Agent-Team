@@ -9,7 +9,7 @@ import type { Discussion, DiscussionMessage } from "../types";
 import { DiscussionPage } from "./DiscussionPage";
 
 const said = (id: string, content: string, patch: Partial<DiscussionMessage> = {}): DiscussionMessage => ({
-  id, role: "user", agent: "", kind: "reply", content, read: [], created_at: "2026-01-01T00:00:00", ...patch,
+  id, role: "user", agent: "", kind: "reply", content, read: [], usage: null, created_at: "2026-01-01T00:00:00", ...patch,
 });
 const answered = (id: string, content: string, patch: Partial<DiscussionMessage> = {}) =>
   said(id, content, { role: "assistant", agent: "Atlas", ...patch });
@@ -470,9 +470,13 @@ describe("a discussion", () => {
       const label = panel().querySelector("label")!;
       expect(label.textContent).toContain("Implement in");
       const select = label.querySelector("select")!;
-      expect([...select.options].map((o) => o.textContent)).toEqual(["shop", "api"]);
-      // The first project, until another is picked.
-      expect(select.value).toBe("p1");
+      // None is picked for them: the plan would be written into a project it has nothing to do with.
+      expect([...select.options].map((o) => o.textContent)).toEqual(["Choose a project…", "shop", "api"]);
+      expect(select.value).toBe("");
+      const start = () => withText(panel(), "button", "Carry out this plan") as HTMLButtonElement;
+      expect(start().disabled).toBe(true);
+      await click(start());
+      expect(api.implementDiscussion).not.toHaveBeenCalled();
       // With no project of its own, there are no Artifacts to keep the plan in.
       expect(withText(panel(), "button", "Only save to Artifacts")).toBeUndefined();
 
@@ -492,12 +496,35 @@ describe("a discussion", () => {
       expect(api.getProject).toHaveBeenCalledWith("p2");
     });
 
-    it("carries it out in the first project when none is picked", async () => {
-      const task = makeTask({ id: "t9", discussion_id: "c1", project_id: "p1" });
+    it("can make or import a project from here, which is then the one picked", async () => {
+      useStore.setState({ importOpen: false, projects: [makeProject({ id: "p1", name: "shop" })] });
+      const task = makeTask({ id: "t9", discussion_id: "c1", project_id: "p7" });
       api.implementDiscussion.mockResolvedValue({ task, discussion: { ...planned, task_id: "t9" } });
       await showChat(planned);
+      await click(withText(panel(), "button", "New or import…"));
+      expect(useStore.getState()).toMatchObject({ importOpen: true, importFor: "c1" });
+      // What the dialog does once the project is there.
+      await act(async () => {
+        useStore.setState({ projects: [makeProject({ id: "p1", name: "shop" }), makeProject({ id: "p7", name: "fresh" })] });
+        useStore.getState().setPlanProject("c1", "p7");
+        useStore.getState().setImportOpen(false);
+      });
+      expect(useStore.getState().importFor).toBeNull();
+      expect(panel().querySelector("select")!.value).toBe("p7");
       await click(withText(panel(), "button", "Carry out this plan"));
-      expect(api.implementDiscussion).toHaveBeenCalledWith("c1", "p1");
+      expect(api.implementDiscussion).toHaveBeenCalledWith("c1", "p7");
+    });
+
+    it("shows what each reply took, and nothing where that is not known", async () => {
+      await showChat({ ...chat, messages: [
+        said("m1", "An idea"), answered("m2", "One."), said("m3", "More"),
+        answered("m4", "Two.", { usage: { prompt: 2500, completion: 1200 } }),
+      ] });
+      const replies = [...page.host.querySelectorAll("li[data-role=assistant]")];
+      expect(replies[0].querySelector("[data-usage]")).toBeNull();
+      const shown = replies[1].querySelector<HTMLElement>("[data-usage]")!;
+      expect(shown.textContent).toBe("3.7k tokens");
+      expect(shown.title).toBe("2,500 tokens in, 1,200 out");
     });
 
     it("tells two projects with the same name apart where one is picked", async () => {
@@ -509,7 +536,7 @@ describe("a discussion", () => {
         ],
       });
       await showChat(planned);
-      expect([...panel().querySelectorAll("option")].map((o) => o.textContent)).toEqual(["api · work", "api · clients", "shop"]);
+      expect([...panel().querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Choose a project…", "api · work", "api · clients", "shop"]);
     });
 
     it("says a task in a plain folder writes straight into it, once that project is the one picked", async () => {
@@ -534,7 +561,7 @@ describe("a discussion", () => {
       expect(withText(panel(), "button", "Carry out this plan")).toBeUndefined();
       expect(withText(panel(), "button", "Only save to Artifacts")).toBeUndefined();
 
-      await click(withText(panel(), "button", "Import project"));
+      await click(withText(panel(), "button", "New or import…"));
       expect(useStore.getState().importOpen).toBe(true);
       expect(api.implementDiscussion).not.toHaveBeenCalled();
     });

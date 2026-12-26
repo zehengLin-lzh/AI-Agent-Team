@@ -126,6 +126,15 @@ class TestCors:
         res = client.get("/keys", headers={"Origin": "https://evil.example"})
         assert "access-control-allow-origin" not in res.headers
 
+    def test_a_request_the_browser_does_not_ask_about_is_refused_too(self, client):
+        """A body with no content type is sent without a preflight, and FastAPI reads it as JSON."""
+        body = b"[]"                 # JSON, but not what the route takes
+        for origin in ("https://evil.example", "http://localhost.evil.example", "null"):
+            assert client.put("/keys/openai", content=body, headers={"Origin": origin}).status_code == 403
+        # Let through, and refused for what it says.
+        for headers in ({"Origin": "http://localhost:5173"}, {"Origin": "tauri://localhost"}, {}):
+            assert client.put("/keys/openai", content=body, headers=headers).status_code == 422
+
     def test_no_origin_clients_unaffected(self, client):
         assert client.get("/meta").status_code == 200
 
