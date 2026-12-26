@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "Mat Agent Team"
+    "name": "Carma"
   },
   "nav": {
     "newTask": "New task",
@@ -140,7 +140,7 @@
       "review": "When a task ends with changes to review",
       "failed": "When a task fails"
     },
-    "notifyDenied": "The system is not letting this app post notifications. Turn them on in System Settings → Notifications → Mat Agent Team.",
+    "notifyDenied": "The system is not letting this app post notifications. Turn them on in System Settings → Notifications → Carma.",
     "notifyTest": "Send a test notification",
     "version": "Version {{version}}",
     "textSize": "Text size",
@@ -188,7 +188,11 @@
     "queued_other": "{{count}} queued",
     "and": ", ",
     "tokens_one": "{{count}} token in this task",
-    "tokens_other": "{{count}} tokens in this task"
+    "tokens_other": "{{count}} tokens in this task",
+    "talkTokens_one": "{{count}} token in this conversation",
+    "talkTokens_other": "{{count}} tokens in this conversation",
+    "talkTokensAtLeast_one": "At least {{count}} token in this conversation",
+    "talkTokensAtLeast_other": "At least {{count}} tokens in this conversation"
   },
   "layout": {
     "resizeList": "Resize task list",
@@ -253,7 +257,7 @@
     "reviewBody_one": "{{count}} file",
     "reviewBody_other": "{{count}} files",
     "failedTitle": "{{title}} failed",
-    "testTitle": "Mat Agent Team",
+    "testTitle": "Carma",
     "testBody": "Notifications are working.",
     "planTitle": "{{title}}: the plan is ready",
     "planBody": "Nothing is built until you have read and accepted it.",
@@ -407,6 +411,12 @@
     "source": "Where it comes from",
     "local": "Local folder",
     "git": "Git URL",
+    "new": "New, empty",
+    "newFolder": "Folder to make",
+    "newPlaceholder": "~/code/my-app",
+    "newHint": "An empty folder is made here for the project. It is not a git repository: tasks write straight into it.",
+    "create": "Create",
+    "creating": "Creating…",
     "folder": "Folder",
     "folderPlaceholder": "/path/to/project",
     "choose": "Choose…",
@@ -583,6 +593,8 @@
     "team": "Team",
     "read": "Read",
     "readJoin": ", ",
+    "tokens": "{{amount}} tokens",
+    "usage": "{{prompt}} tokens in, {{completion}} out",
     "replying": "Writing a reply…",
     "failed": "No answer this time: {{reason}}",
     "say": "Say something",
@@ -633,7 +645,9 @@
     "deleteAsk": "Delete the chat “{{title}}”? It cannot be brought back.",
     "plan": {
       "where": "Implement in",
-      "needProject": "Carrying out a plan needs a project. Import one first.",
+      "pick": "Choose a project…",
+      "newProject": "New or import…",
+      "needProject": "Carrying out a plan needs a project. Make or import one first.",
       "implementHint": "Starts a coding task with this plan in the project chosen, on a branch of its own. The chat stays here, and still belongs to no project.",
       "implementHintPlain": "Starts a coding task with this plan in the project chosen. It is not a git repository, so the task writes straight into its folder, with no changes to review. The chat stays here, and still belongs to no project."
     }

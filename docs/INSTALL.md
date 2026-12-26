@@ -1,27 +1,29 @@
-# Installing Mat Agent Team (Mac)
+# Installing Carma (Mac)
 
 For Apple-silicon Macs (M1 and later) on macOS 12 or newer.
 
 ## 1. Install
 
-1. Double-click `Mat Agent Team_x.y.z_aarch64.dmg`.
-2. Drag **Mat Agent Team** onto the **Applications** folder.
+1. Double-click `Carma_x.y.z_aarch64.dmg`.
+2. Drag **Carma** onto the **Applications** folder.
+
+If you had "Mat Agent Team": Carma is its new name. Move the old app to the Trash once Carma is installed; your tasks and settings stay.
 
 ## 2. The first open
 
 The app is not signed with an Apple developer certificate yet, so macOS stops it the first time. You do this once:
 
-1. Double-click **Mat Agent Team** in Applications.
+1. Double-click **Carma** in Applications.
 2. When macOS says it cannot verify the app, click **Done** (not "Move to Trash").
 3. Open **System Settings → Privacy & Security** and scroll down to "Security".
-4. Next to "Mat Agent Team was blocked…", click **Open Anyway** and confirm with your password.
+4. Next to "Carma was blocked…", click **Open Anyway** and confirm with your password.
 
 From then on it opens with a double-click.
 
 If that button does not appear, run this in Terminal and open the app again:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/Mat Agent Team.app"
+xattr -dr com.apple.quarantine "/Applications/Carma.app"
 ```
 
 ## 3. The first start takes a moment

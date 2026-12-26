@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "Mat Agent Team"
+    "name": "Carma"
   },
   "nav": {
     "newTask": "新建任务",
@@ -140,7 +140,7 @@
       "review": "任务结束、有改动等你审时",
       "failed": "任务失败时"
     },
-    "notifyDenied": "系统没有允许这个 App 发通知。到「系统设置 → 通知 → Mat Agent Team」里打开。",
+    "notifyDenied": "系统没有允许这个 App 发通知。到「系统设置 → 通知 → Carma」里打开。",
     "notifyTest": "发一条测试通知",
     "version": "版本 {{version}}",
     "textSize": "字号",
@@ -188,7 +188,11 @@
     "queued_other": "{{count}} 个在排队",
     "and": "，",
     "tokens": "本任务 {{count}} tokens",
-    "tokens_other": "本任务 {{count}} tokens"
+    "tokens_other": "本任务 {{count}} tokens",
+    "talkTokens": "本次对话 {{count}} tokens",
+    "talkTokens_other": "本次对话 {{count}} tokens",
+    "talkTokensAtLeast": "本次对话至少 {{count}} tokens",
+    "talkTokensAtLeast_other": "本次对话至少 {{count}} tokens"
   },
   "layout": {
     "resizeList": "调整任务列表宽度",
@@ -253,7 +257,7 @@
     "reviewBody": "{{count}} 个文件",
     "reviewBody_other": "{{count}} 个文件",
     "failedTitle": "{{title}} 失败了",
-    "testTitle": "Mat Agent Team",
+    "testTitle": "Carma",
     "testBody": "通知可以正常显示。",
     "planTitle": "{{title}}：计划写好了",
     "planBody": "看过并确认以后，才会开始写代码。",
@@ -406,6 +410,12 @@
     "source": "从哪里导入",
     "local": "本地文件夹",
     "git": "Git 地址",
+    "new": "新建空项目",
+    "newFolder": "新文件夹",
+    "newPlaceholder": "~/code/my-app",
+    "newHint": "会在这里新建一个空文件夹。它不是 git 仓库，任务会直接写入。",
+    "create": "新建",
+    "creating": "正在新建…",
     "folder": "文件夹",
     "folderPlaceholder": "/项目/路径",
     "choose": "选择…",
@@ -582,6 +592,8 @@
     "team": "团队",
     "read": "读了",
     "readJoin": "、",
+    "tokens": "{{amount}} tokens",
+    "usage": "输入 {{prompt}}，输出 {{completion}} tokens",
     "replying": "正在回复…",
     "failed": "这次没有答出来：{{reason}}",
     "say": "说点什么",
@@ -632,7 +644,9 @@
     "deleteAsk": "删除聊天“{{title}}”？删了就找不回来。",
     "plan": {
       "where": "在哪个项目里实现",
-      "needProject": "实现计划需要一个项目。先导入一个。",
+      "pick": "选择一个项目…",
+      "newProject": "新建或导入…",
+      "needProject": "实现计划需要一个项目。先新建或导入一个。",
       "implementHint": "会在选中的项目里新建一个编码任务，带上这份计划，在自己的分支里做。聊天留在这里，仍然不属于任何项目。",
       "implementHintPlain": "会在选中的项目里新建一个编码任务，带上这份计划。它不是 git 仓库，任务会直接写入它的文件夹，没有审改动这一步。聊天留在这里，仍然不属于任何项目。"
     }

@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING
 
@@ -90,6 +93,34 @@ class SessionTokenTracker:
             "output_cost": round(output_cost, 4),
             "total_cost": round(input_cost + output_cost, 4),
         }
+
+
+_counting: ContextVar[TokenStats | None] = ContextVar("agent_team_llm_usage", default=None)
+
+
+@contextmanager
+def count_usage() -> Iterator[TokenStats]:
+    """Add up what the model calls made inside it used.
+
+    A streamed answer reports its usage as it ends; `call` returns only the
+    text, so a source hands the numbers over with `note_usage` instead. Zero
+    when the source did not say.
+    """
+    used = TokenStats()
+    token = _counting.set(used)
+    try:
+        yield used
+    finally:
+        _counting.reset(token)
+
+
+def note_usage(stats: TokenStats) -> None:
+    """Count one call for whoever is counting (see `count_usage`)."""
+    used = _counting.get()
+    if used is None:
+        return
+    for counted in fields(stats):
+        setattr(used, counted.name, getattr(used, counted.name) + getattr(stats, counted.name))
 
 
 class LLMProvider(ABC):

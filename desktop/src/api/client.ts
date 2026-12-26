@@ -45,10 +45,11 @@ export interface NewTask {
   plan_only: boolean;
 }
 
-/** A project to add: a folder already on this machine, or a repository to clone. */
+/** A project to add: a folder already on this machine, a repository to clone, or a new empty folder. */
 export type NewProject =
   | { source: "local"; path: string; analyze: boolean }
-  | { source: "git"; url: string; dest: string; analyze: boolean };
+  | { source: "git"; url: string; dest: string; analyze: boolean }
+  | { source: "new"; path: string };
 
 export interface RulePatch {
   status?: RuleStatus;

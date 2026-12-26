@@ -6,6 +6,14 @@
 
 ### Added
 
+- **What a conversation took** (25 December). Every reply in a chat or a
+  discussion shows its tokens, and the status bar their sum. Before, only
+  tasks were counted, so a plan talked through in a chat looked free. A
+  reply from before this has no number, and the sum then says "at least".
+- **A new, empty project** (25 December). Importing a project offers a
+  third way beside a folder and a Git address: name a folder and it is
+  made.
+
 - **The project's tests are run before the review** (25 December). A
   reviewer can only read, so it returned good work because "the tests
   were not run". The tests now run on what was written, in a throwaway
@@ -285,6 +293,11 @@
 
 ### Changed
 
+- **The app is now called Carma** (25 December), in its window, on the
+  Mac, in the documents and in the terminal. It was "Mat Agent Team". The
+  commands (`mat-agent-cli`, `mat-agent-desktop`), the bundle identifier
+  and the data folder keep their names, so nothing has to be moved: install
+  Carma, then move the old app to the Trash.
 - **One agent understands the request, not two** (25 December). For work
   that is built, Lumusi and Ivor wrote nearly the same brief and the same
   questions, then reviewed and merged each other's: five to seven calls
@@ -416,6 +429,14 @@
 
 ### Fixed
 
+- **A chat's plan is never built in a project nobody picked** (25
+  December). The first project in the list was picked beforehand, so one
+  click could write a new app into the folder of another. A project now
+  has to be chosen, or made on the spot, which goes back to the chat.
+- **Another website can no longer send the backend a request** (25
+  December). A request with no content type passed the browser's check, so
+  a page open in the same browser could start a task on a backend that was
+  run without a token. The desktop app always sets one and was not affected.
 - **A plan's details stand under their step** (25 December). When the
   planner wrote "Done", "Complexity" and the like as far in as the step
   itself, the page drew them beside the step instead of under it.

@@ -1,27 +1,29 @@
-# 安装 Mat Agent Team（Mac）
+# 安装 Carma（Mac）
 
 适用于 Apple 芯片的 Mac（M1 及以后），macOS 12 或更新。
 
 ## 1. 安装
 
-1. 双击 `Mat Agent Team_x.y.z_aarch64.dmg`。
-2. 把 **Mat Agent Team** 拖到 **应用程序** 文件夹。
+1. 双击 `Carma_x.y.z_aarch64.dmg`。
+2. 把 **Carma** 拖到 **应用程序** 文件夹。
+
+以前装过「Mat Agent Team」的话：Carma 就是它的新名字。装好后把旧的那个拖进废纸篓，任务和设置都会保留。
 
 ## 2. 第一次打开
 
 这个 App 还没有苹果的开发者签名，所以 macOS 第一次会拦一下。只需要做一次：
 
-1. 在「应用程序」里双击 **Mat Agent Team**。
+1. 在「应用程序」里双击 **Carma**。
 2. 出现「无法验证…」的提示时，点 **完成**（不要点「移到废纸篓」）。
 3. 打开 **系统设置 → 隐私与安全性**，往下滚到「安全性」。
-4. 找到「已阻止 Mat Agent Team…」，点 **仍要打开**，输入密码确认。
+4. 找到「已阻止 Carma…」，点 **仍要打开**，输入密码确认。
 
 以后双击就能直接打开。
 
 如果上面的按钮没有出现，可以在「终端」里运行这一条，然后再双击 App：
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/Mat Agent Team.app"
+xattr -dr com.apple.quarantine "/Applications/Carma.app"
 ```
 
 ## 3. 第一次启动要等一下

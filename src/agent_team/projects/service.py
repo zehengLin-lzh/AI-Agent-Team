@@ -18,6 +18,7 @@ from pathlib import Path
 
 from agent_team.agents.questions import for_readers
 from agent_team.files.snapshot import build_project_snapshot
+from agent_team.llm.base import TokenStats, count_usage
 from agent_team.projects import discussions as talk
 from agent_team.projects.analysis import TOTAL_STEPS, WORDS, AnalysisResult, analyse_commit
 from agent_team.projects.context import LOCAL_PROVIDERS, ProjectContext
@@ -47,6 +48,13 @@ _SUGGESTED = (RuleOrigin.CARMA, RuleOrigin.DISCUSSION)
 _USERINFO = re.compile(r"(\bhttps?://)[^/@\s]+@")
 _GIT_URL = re.compile(r"^(?:https?://|ssh://|git://|file://|[\w.-]+@[\w.-]+:)\S+$")
 _READ_SHOWN = 6            # files named on a reply as "read"
+
+
+def _usage(used: TokenStats) -> dict | None:
+    """What a reply took, for keeping with it; None when the source did not say."""
+    if not used.prompt_tokens and not used.completion_tokens:
+        return None
+    return {"prompt": used.prompt_tokens, "completion": used.completion_tokens}
 
 
 async def _default_llm(system: str, messages: list[dict], temperature: float) -> str:
@@ -264,6 +272,29 @@ class ProjectService:
             self.start_analysis(project.id, language)
         return self.get(project.id), created
 
+    async def add_new(self, path: str, *, language: str = "en") -> tuple[Project, bool]:
+        """Make an empty folder and add it as a project."""
+        folder = Path(path.strip()).expanduser() if path and path.strip() else None
+        if folder is None or not folder.is_absolute():
+            raise ProjectInputError("Choose where to put the new project: a full path.")
+        if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+            raise ProjectInputError("{path} already exists and is not empty.", path=folder)
+        if not folder.parent.is_dir():
+            raise ProjectInputError("Folder not found: {path}", path=folder.parent)
+        around = await asyncio.to_thread(wt.inspect, str(folder.parent))
+        if around.root:
+            # The folder would be a part of that repository, and so would the project be.
+            raise ProjectInputError(
+                "{path} is inside the Git repository {root}. Choose a place outside it.",
+                path=folder, root=around.root,
+            )
+        try:
+            folder.mkdir(exist_ok=True)
+        except OSError as failure:
+            raise ProjectInputError("Could not make the folder {path}.", path=folder) from failure
+        # Nothing to read in it yet, so nothing is analysed.
+        return await self.add_local(str(folder), language=language)
+
     async def add_git(self, url: str, dest: str, *, analyze: bool = False,
                       language: str = "en") -> tuple[Project, bool]:
         """Clone a repository and add it as a project."""
@@ -419,7 +450,7 @@ class ProjectService:
         lines = [
             "# Project rules",
             "",
-            "Exported by Mat Agent Team from this project's rule list, for other tools that read rule",
+            "Exported by Carma from this project's rule list, for other tools that read rule",
             "files. Change the rules in the app and export again: edits made here are not read back.",
             "",
         ]
@@ -710,7 +741,8 @@ class ProjectService:
             )
         if about:
             system += "\n\n" + about
-        text = await self._llm(system, talk.history(discussion.messages), 0.4)
+        with count_usage() as used:
+            text = await self._llm(system, talk.history(discussion.messages), 0.4)
         reply = talk.parse_reply(text)
         if not reply.content and not reply.plan:
             raise RuntimeError("The model returned nothing.")
@@ -719,7 +751,8 @@ class ProjectService:
         content = reply.content or reply.plan["title"]
         # Of the files it was shown, name the ones the reply talks about.
         read = [p for p in shown if p.rsplit("/", 1)[-1] in content][:_READ_SHOWN]
-        self.store.add_message(discussion_id, "assistant", content, agent=talk.AGENT, read=read)
+        self.store.add_message(discussion_id, "assistant", content, agent=talk.AGENT, read=read,
+                               usage=_usage(used))
         if reply.plan:
             self.store.update_discussion(discussion_id, plan=reply.plan, conventions=reply.conventions)
 
@@ -736,13 +769,15 @@ class ProjectService:
             if self.store.get_discussion(discussion_id):
                 self.store.update_discussion(discussion_id, pending_note=message[:200])
 
-        text = (await self._team_round(request, folder, note) or "").strip()
+        with count_usage() as used:
+            text = (await self._team_round(request, folder, note) or "").strip()
         if not text:
             raise RuntimeError("The team returned nothing.")
         if self.store.get_discussion(discussion_id) is None:
             return
         reply = talk.parse_reply(text)
-        self.store.add_message(discussion_id, "assistant", reply.content or text, agent=talk.TEAM, kind="team")
+        self.store.add_message(discussion_id, "assistant", reply.content or text, agent=talk.TEAM, kind="team",
+                               usage=_usage(used))
         if reply.plan:
             self.store.update_discussion(discussion_id, plan=reply.plan, conventions=reply.conventions)
 

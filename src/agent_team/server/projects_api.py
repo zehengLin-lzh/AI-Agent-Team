@@ -52,8 +52,8 @@ def language_of(request: Request) -> str:
 class AddProjectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    source: Literal["local", "git"] = "local"
-    path: str = ""          # local: the folder
+    source: Literal["local", "git", "new"] = "local"
+    path: str = ""          # local: the folder; new: the folder to make
     url: str = ""           # git: what to clone
     dest: str = ""          # git: the folder to clone into
     analyze: bool = False
@@ -156,6 +156,8 @@ async def add_project(body: AddProjectRequest, request: Request, response: Respo
             project, created = await projects.add_git(
                 body.url, body.dest, analyze=body.analyze, language=language,
             )
+        elif body.source == "new":
+            project, created = await projects.add_new(body.path, language=language)
         else:
             project, created = await projects.add_local(
                 body.path, analyze=body.analyze, language=language,

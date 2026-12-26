@@ -157,6 +157,9 @@ class Message:
     agent: str = ""
     kind: str = "reply"          # reply | team
     read: list[str] = field(default_factory=list)
+    # {"prompt", "completion"}: the tokens the reply took. None when not known: something the
+    # user said, a source that does not report it, or a reply from before this was kept.
+    usage: dict | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)

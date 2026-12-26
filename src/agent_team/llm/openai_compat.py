@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from agent_team.events import EventEmitter
 
-from agent_team.llm.base import LLMProvider, TokenStats, SessionTokenTracker
+from agent_team.llm.base import LLMProvider, TokenStats, SessionTokenTracker, note_usage
 from agent_team.llm.keys import get_key, has_key, PROVIDER_KEY_URLS
 
 _shared_clients: dict[str, httpx.AsyncClient] = {}
@@ -238,6 +238,12 @@ class OpenAICompatProvider(LLMProvider):
             return "", None
         return (choices[0].get("delta") or {}).get("content") or "", None
 
+    def _usage_of(self, data: dict) -> TokenStats:
+        """The tokens of a whole, unstreamed answer."""
+        usage = data.get("usage") or {}
+        prompt, completion = usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0
+        return TokenStats(prompt, completion, usage.get("total_tokens") or prompt + completion)
+
     def _text_of(self, data: dict) -> str:
         """The text of a whole, unstreamed answer."""
         choices = data.get("choices") or []
@@ -432,6 +438,7 @@ class OpenAICompatProvider(LLMProvider):
                 data = r.json()
                 if data.get("error"):
                     raise ProviderError(f"{self.name} API error: {_message_of(data['error'])[:500]}")
+                note_usage(self._usage_of(data))
                 return self._text_of(data)
             again, wait, _, fallbacks = await self._next_attempt(
                 payload, r.status_code, r.text, attempt, fallbacks,

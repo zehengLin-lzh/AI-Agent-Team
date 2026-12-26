@@ -335,7 +335,7 @@ class TaskManager:
         task = self._reviewable(task_id)
         async with self._repo_lock(task.repo_path):
             task = self._reviewable(task_id)  # may have been settled while we waited
-            message = f"{task.title}\n\nMat Agent Team task {task.id}"
+            message = f"{task.title}\n\nCarma task {task.id}"
             try:
                 outcome = await asyncio.to_thread(
                     wt.accept, task.repo_path, task.worktree_path, task.branch,

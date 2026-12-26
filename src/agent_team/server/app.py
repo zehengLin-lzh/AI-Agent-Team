@@ -17,11 +17,12 @@ from agent_team.agents.questions import for_readers
 from agent_team.agents.runner import ASKING_STAGES, AgentTeam
 from agent_team.events import WebSocketEmitter, CallbackEmitter
 from agent_team.llm import get_active_model
+from agent_team.llm.base import TokenStats, note_usage
 from agent_team.llm.registry import (
     get_provider, set_provider, get_active_provider_name, list_providers,
 )
 from agent_team.server.auth import (
-    LOCAL_ORIGIN_REGEX, WS_UNAUTHORIZED, close_quietly, require_token, ws_authorized,
+    LOCAL_ORIGIN_REGEX, RefuseOtherSites, WS_UNAUTHORIZED, close_quietly, require_token, ws_authorized,
     ws_from_allowed_page,
 )
 from agent_team.server.models import (
@@ -156,7 +157,12 @@ async def _team_round(request: str, folder: str | None, on_status) -> str:
     # Nobody is there to answer a question from inside a team round; the
     # user answers in the discussion itself.
     team._asked_stages.update(ASKING_STAGES)
-    await team.run(request, mode="brainstorming")
+    try:
+        await team.run(request, mode="brainstorming")
+    finally:
+        # The agents' streamed answers are counted by the team; the discussion keeps the sum.
+        spent = team.token_tracker
+        note_usage(TokenStats(spent.total_prompt, spent.total_completion, spent.total))
     text = team.phase_outputs.get("PLANNER") or team.phase_outputs.get("STAGE_PLANNER") or ""
     if not text.strip() and answer.get("error"):
         raise RuntimeError(answer["error"])
@@ -219,7 +225,7 @@ async def _lifespan(app: FastAPI):
         project_store.close()
 
 
-app = FastAPI(title="Mat Agent Team v8.0", lifespan=_lifespan)
+app = FastAPI(title="Carma", lifespan=_lifespan)
 app.include_router(tasks_router)
 app.include_router(repo_router)
 app.include_router(projects_router)
@@ -230,6 +236,7 @@ app.include_router(settings_router)
 # from the desktop shell (see LOCAL_ORIGIN_REGEX). Non-browser clients (the
 # CLI, curl) send no Origin and are unaffected. WebSockets are outside CORS,
 # so those routes check the same rule themselves.
+app.add_middleware(RefuseOtherSites)
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=LOCAL_ORIGIN_REGEX,
@@ -255,7 +262,7 @@ def _app_version() -> str:
 async def meta():
     """What a UI needs to know before it can do anything else."""
     return {
-        "name": "Mat Agent Team",
+        "name": "Carma",
         "version": _app_version(),
         "modes": [m.value for m in AgentMode],
         "token_required": required_token() is not None,

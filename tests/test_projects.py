@@ -7,6 +7,7 @@ import subprocess
 
 import pytest
 
+from agent_team.llm.base import TokenStats, note_usage
 from agent_team.projects import analysis, discussions
 from agent_team.projects.context import ProjectContext, files_in, glob_matches, stage_of
 from agent_team.projects.rules import extract_rules, list_files, overview, read_rule_files
@@ -677,6 +678,29 @@ class TestProjects:
         assert {r.key for r in service.rules(project.id)} >= {"python-tests:"}
 
     @pytest.mark.asyncio
+    async def test_a_new_project_is_an_empty_folder_made_for_it(self, service, repo, tmp_path):
+        project, created = await service.add_new(str(tmp_path / "fridge"))
+        assert created and project.name == "fridge" and not project.is_repo
+        assert list((tmp_path / "fridge").iterdir()) == []
+        # An empty folder that is already there will do.
+        (tmp_path / "empty").mkdir()
+        assert (await service.add_new(str(tmp_path / "empty")))[1]
+
+        (tmp_path / "full").mkdir()
+        (tmp_path / "full" / "a.txt").write_text("x")
+        refused = {
+            "": "full path", "fridge2": "full path",
+            str(tmp_path / "full"): "not empty",
+            str(tmp_path / "no" / "such"): "Folder not found",
+            str(repo / "inside"): "inside the Git repository",      # it would be that project, not a new one
+        }
+        for path, reason in refused.items():
+            with pytest.raises(ProjectInputError, match=reason):
+                await service.add_new(path)
+        assert not (repo / "inside").exists() and not (tmp_path / "no").exists()
+        assert len(service.list()) == 2
+
+    @pytest.mark.asyncio
     async def test_a_clone_that_cannot_work_leaves_nothing_behind(self, service, repo, tmp_path):
         (tmp_path / "full").mkdir()
         (tmp_path / "full" / "a.txt").write_text("x")
@@ -1024,6 +1048,29 @@ class TestChatsWithoutAProject:
         await settle(service)
         assert service.discussion(chat.id).messages[-1].kind == "team"
         assert service.calls[-1]["folder"] is None
+
+    @pytest.mark.asyncio
+    async def test_a_reply_keeps_what_it_took(self, service, store):
+        async def llm(system, messages, temperature):
+            note_usage(TokenStats(900, 100, 1000))
+            return "One view."
+
+        async def team_round(request, folder, on_status):
+            note_usage(TokenStats(5000, 700, 5700))
+            note_usage(TokenStats(30, 4, 34))                       # a small call beside the agents' own
+            return "The team agrees."
+
+        service.answers += ["Said by a source that reports nothing."]
+        chat = service.start_chat("Monolith or services?")
+        await settle(service)
+        service._llm, service._team_round = llm, team_round
+        service.say(chat.id, "And the database?")
+        await settle(service)
+        service.say(chat.id, "", team=True)
+        await settle(service)
+        usage = [m.usage for m in service.discussion(chat.id).messages if m.role == "assistant"]
+        assert usage == [None, {"prompt": 900, "completion": 100}, {"prompt": 5030, "completion": 704}]
+        assert service.discussion(chat.id).to_dict()["messages"][-1]["usage"]["prompt"] == 5030
 
     @pytest.mark.asyncio
     async def test_its_plan_is_built_in_the_project_the_user_picks(self, service, repo):

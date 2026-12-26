@@ -327,6 +327,8 @@ export interface DiscussionMessage {
   content: string;
   /** Project files the agent was shown for this reply. */
   read: string[];
+  /** Tokens the reply took; null when that is not known. */
+  usage: { prompt: number; completion: number } | null;
   created_at: string;
 }
 

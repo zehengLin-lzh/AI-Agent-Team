@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from agent_team.events import EventEmitter
 
 from agent_team.config import OLLAMA_URL, OLLAMA_BASE_URL, PROVIDER_MODELS
-from agent_team.llm.base import LLMProvider, TokenStats, SessionTokenTracker
+from agent_team.llm.base import LLMProvider, TokenStats, SessionTokenTracker, note_usage
 
 _shared_client: httpx.AsyncClient | None = None
 
@@ -272,4 +272,6 @@ class OllamaProvider(LLMProvider):
         r = await client.post(self._chat_url, json=payload)
         r.raise_for_status()
         data = r.json()
+        prompt, completion = data.get("prompt_eval_count") or 0, data.get("eval_count") or 0
+        note_usage(TokenStats(prompt, completion, prompt + completion))
         return data.get("message", {}).get("content", "") or ""
