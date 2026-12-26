@@ -13,6 +13,10 @@
 - **A new, empty project** (25 December). Importing a project offers a
   third way beside a folder and a Git address: name a folder and it is
   made.
+- **Keep just the plan** (25 December). A finished plan offers a third
+  choice beside building and changing it: the task ends there, with the
+  plan as its result and no file written. Asked for "only a plan", a
+  task could until now only be built or cancelled.
 
 - **The project's tests are run before the review** (25 December). A
   reviewer can only read, so it returned good work because "the tests
@@ -429,6 +433,23 @@
 
 ### Fixed
 
+- **A wrong key fails the task at once** (25 December). Since plans are
+  confirmed, a task whose model refused every call stopped to ask
+  whether to "build without a plan", which could only fail again. It now
+  ends as failed and says why. An agent that answered but wrote no plan
+  still leaves the choice to you.
+- **A stage's time is its own** (25 December). It no longer counts the
+  wait for your answer, or another stage's work, between two rounds, and
+  now includes what an agent thinks before its first word, which can be
+  minutes. The stages add up to the time of the task. Tasks from before
+  this are shown right as well.
+- **Answers in the language of the request** (25 December). Agents are
+  now told by name to write in Chinese, Japanese or Korean when the
+  request is; one that had just read an English project sometimes
+  answered in English. More fixed labels of the agents' formats are
+  shown in Chinese on the Chinese page.
+- **Easier to read** (25 December). The blue of the selected stage and of
+  the main buttons is a little darker, for enough contrast.
 - **A chat's plan is never built in a project nobody picked** (25
   December). The first project in the list was picked beforehand, so one
   click could write a new app into the folder of another. A project now

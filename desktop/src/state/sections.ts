@@ -486,10 +486,26 @@ export function secondsBetween(from?: string | null, to?: string | null): number
   return Number.isFinite(span) && span >= 0 ? Math.round(span / 1000) : null;
 }
 
-/** How long a stage took, first word to last. */
+/**
+ * How long a stage's agents were at work, thinking included. Between two of its turns the run
+ * may have waited for the user, or another stage may have worked (a review
+ * that sent the code back): that time is not the stage's. Turns that ran
+ * side by side count once.
+ */
 export function stageSeconds(turns: AgentItem[]): number | null {
   if (turns.some((turn) => turn.streaming)) return null;
-  return secondsBetween(turns[0]?.startedAt, turns.findLast((turn) => turn.endedAt)?.endedAt);
+  const spans = turns
+    .map((turn) => [Date.parse(turn.startedAt ?? ""), Date.parse(turn.endedAt ?? "")] as const)
+    .filter(([from, to]) => to >= from)      // also drops a turn without its times
+    .sort((a, b) => a[0] - b[0]);
+  if (!spans.length) return null;
+  let worked = 0;
+  let until = -Infinity;
+  for (const [from, to] of spans) {
+    worked += Math.max(0, to - Math.max(from, until));
+    until = Math.max(until, to);
+  }
+  return Math.round(worked / 1000);
 }
 
 export interface ResultFile {

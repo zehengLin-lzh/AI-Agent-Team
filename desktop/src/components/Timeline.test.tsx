@@ -384,6 +384,23 @@ describe("the task page", () => {
       render(planned(" "));
       expect(page.textContent).toContain("No plan was written");
       expect(button("Build without a plan")).toBeDefined();
+      expect(button("Keep just the plan")).toBeUndefined();
+    });
+
+    it("lets the plan be all that is wanted, and shows it as the result", async () => {
+      const onReply = render(planned());
+      await act(async () => button("Keep just the plan").click());
+      expect(onReply).toHaveBeenCalledExactlyOnceWith("Keep the plan only", []);
+
+      render([
+        ...planned(),
+        ev("user_reply", { content: "Keep the plan only" }), ev("task_status", { status: "running" }),
+        ev("stages", { stages: ["planner"] }),
+        ev("complete", { token_summary: { total: 900 } }), ev("task_status", { status: "completed" }),
+      ]);
+      expect([...page.querySelectorAll("[role=tab]")].map((tab) => tab.textContent)).toEqual(["Plan", "Result"]);
+      expect(page.textContent).toContain("Change checkout.py");
+      expect(page.textContent).not.toContain("You asked for a change");
     });
 
     it("moves on to a stage when it starts, before its agent has said anything", () => {

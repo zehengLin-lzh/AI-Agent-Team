@@ -31,7 +31,7 @@ from agent_team.agents.complexity import TaskComplexity, classify_complexity
 from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model
 from agent_team.agents.closing import (
     ANSWER_FIX_INSTRUCTION, ANSWER_INSTRUCTION, ANSWER_RECHECK_INSTRUCTION, ANSWER_REVIEW_NOTE,
-    BRIEF_LANGUAGE_RULE, CLOSING_FORMAT, FIX_INSTRUCTION, LANGUAGE_RULE, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing,
+    BRIEF_LANGUAGE_RULE, CLOSING_FORMAT, FIX_INSTRUCTION, LANGUAGE_RULE, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing, write_in,
 )
 from agent_team.agents.questions import (
     MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
@@ -136,6 +136,8 @@ ASKING_STAGES = ("orchestrator", "planner")
 
 # What the user answers to have a plan built as it stands.
 PLAN_ACCEPTED = "Build it"
+# ... and to stop there: the plan is what they wanted, and nothing is built.
+PLAN_KEPT = "Keep the plan only"
 
 _SPEAKS_OF_TESTS = re.compile(r"\btests?\b|测试", re.IGNORECASE)
 
@@ -152,6 +154,21 @@ WHAT THE USER WANTS CHANGED:
 {wish}
 
 Write the whole plan again with that change made. Leave the rest as it was. Do not ask questions."""
+
+
+class _Watched:
+    """An emitter that remembers whether an error passed through it."""
+
+    def __init__(self, emitter: EventEmitter):
+        self._emitter = emitter
+        self.failed = False
+
+    async def emit(self, event_type: str, data: dict) -> None:
+        self.failed = self.failed or event_type == "error"
+        await self._emitter.emit(event_type, data)
+
+    def __getattr__(self, name):
+        return getattr(self._emitter, name)
 
 
 class AgentTeam:
@@ -203,6 +220,8 @@ class AgentTeam:
         self.clarifications: list[dict] = []
         self._asked_stages: set[str] = set()
         self._question_lock = asyncio.Lock()
+        # Agents whose last turn ended in an error of the model source.
+        self._failed_agents: set[str] = set()
         self.patterns_context = ""
         self.injected_pattern_ids: list[str] = []
         self.injected_feedback_ids: list[str] = []
@@ -802,6 +821,11 @@ class AgentTeam:
         proceed_msg = f"Please proceed as {display_name}."
         if extra_instruction:
             proceed_msg += f"\n\n{extra_instruction}"
+        # The agents that read the request first keep to its language already,
+        # and what they are told decides whether they ask (see above).
+        named_language = "" if agent_name.startswith("ORCH") else write_in(self.original_plan)
+        if named_language:
+            proceed_msg += f"\n\n{named_language}"
         messages.append({"role": "user", "content": proceed_msg})
         if carry_on:
             written_so_far, what_now = carry_on
@@ -818,10 +842,11 @@ class AgentTeam:
         while True:
             if tool_round == 0:
                 # Round 0: stream to UI as usual
+                watched = _Watched(self.emitter)
                 output = await stream_llm(
                     system_prompt=system_prompt,
                     messages=messages,
-                    emitter=self.emitter,
+                    emitter=watched,
                     agent_name=agent_name,
                     agent_color=AGENT_COLORS.get(agent_name, "#ffffff"),
                     temperature=temperature,
@@ -829,6 +854,7 @@ class AgentTeam:
                     display_name=display_name,
                     model_override=routed_model,
                 )
+                (self._failed_agents.add if watched.failed else self._failed_agents.discard)(agent_name)
             else:
                 # Follow-up rounds: non-streaming for speed
                 await self.send_status(
@@ -1187,19 +1213,26 @@ class AgentTeam:
         """Say which stage is at work. A model can think for minutes before its first word."""
         await self.ws.send_json({"type": "stage", "stage": stage})
 
-    async def settle_plan(self, graph) -> None:
-        """Show the user the plan and wait until they accept it.
+    async def settle_plan(self, graph) -> bool:
+        """Show the user the plan and wait for what they decide. True: go on and build.
 
-        Anything but PLAN_ACCEPTED is what they want changed: the planner
-        writes the plan again with it, and the new plan is shown in turn.
+        False ends the run at the plan: the user wants no more than that, or
+        the planner's model could not be used, and the stages that follow
+        would only fail in the same way. Anything but PLAN_ACCEPTED and
+        PLAN_KEPT is what they want changed: the planner writes the plan
+        again with it, and the new plan is shown in turn.
         """
         node = graph.stage_node("planner")
         if not self.confirm_plan or node is None:
-            return
+            return True
         while True:
             plan = (node.output or "").strip()
+            if not plan and node.config.agent_id in self._failed_agents:
+                await self._end_at("planner")
+                return False
             question = "The plan is ready. Build it?" if plan else "No plan was written. Build without one?"
-            asked = [{"id": "q1", "text": question, "multi": False, "options": [PLAN_ACCEPTED]}]
+            choices = [PLAN_ACCEPTED, PLAN_KEPT] if plan else [PLAN_ACCEPTED]
+            asked = [{"id": "q1", "text": question, "multi": False, "options": choices}]
             await self.ws.send_json({
                 "type": "waiting_for_user",
                 "about": "plan",
@@ -1209,7 +1242,11 @@ class AgentTeam:
             })
             wish = str(json.loads(await self.ws.receive_text()).get("content", "")).strip()
             if not wish or wish.lower() == PLAN_ACCEPTED.lower():
-                return
+                return True
+            if plan and wish.lower() == PLAN_KEPT.lower():
+                self.plan_only = True       # from here on, a run that was asked for a plan
+                await self._end_at("planner")
+                return False
             # Kept with the other answers, so the builder and the reviewer know of it too.
             self.clarifications.append({
                 "agent": node.config.agent_id,
@@ -1225,6 +1262,12 @@ class AgentTeam:
                 node.output = again
                 for key in ("PLANNER", "STAGE_PLANNER"):
                     self.phase_outputs[key] = again
+
+    async def _end_at(self, stage: str) -> None:
+        """This stage is the run's last: its words are the result, and the page drops the rest."""
+        if stage in self._stage_names:
+            self._stage_names = self._stage_names[: self._stage_names.index(stage) + 1]
+            await self.ws.send_json({"type": "stages", "stages": self._stage_names})
 
     # -- The project's tests, run before the review -----------------------------
 

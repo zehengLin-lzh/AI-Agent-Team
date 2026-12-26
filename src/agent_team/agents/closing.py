@@ -25,6 +25,45 @@ in the language the user wrote their request in. This holds after the user
 has answered your questions as well: their answers do not change the
 language. Keep the fixed labels of your output format in English."""
 
+# What a script says about the language of a request. Kana first: Japanese is
+# written with Chinese characters too.
+_SCRIPTS = (
+    ("Japanese", re.compile(r"[\u3040-\u30ff]")),
+    ("Korean", re.compile(r"[\uac00-\ud7af]")),
+    ("Chinese", re.compile(r"[\u4e00-\u9fff]")),
+)
+_LATIN_WORD = re.compile(r"[A-Za-z]{2,}")
+
+
+def request_language(request: str) -> str | None:
+    """The language a request is written in, when its script tells; otherwise None.
+
+    A request in Chinese names files and functions in Latin letters, and one
+    in English may quote a few Chinese characters: the larger share decides.
+    """
+    words = len(_LATIN_WORD.findall(request))
+    asian = sum(len(script.findall(request)) for _, script in _SCRIPTS)
+    if asian <= words:
+        return None
+    return next(name for name, script in _SCRIPTS if len(script.findall(request)) * 10 >= asian)
+
+
+def write_in(request: str) -> str:
+    """One line naming the language to write in, or nothing when it is not plain.
+
+    "The language of the request" was not enough: an agent that had just read
+    an English project now and then answered a Chinese request in English.
+    """
+    language = request_language(request)
+    if not language:
+        return ""
+    return (
+        f"The request is in {language}, so write in {language}: every finding, explanation, "
+        f"heading of your own and summary, from the first line on. The project's files being in "
+        f"English does not change that. Code, paths, commands and the fixed labels stay as they are."
+    )
+
+
 CLOSING_FORMAT = """\
 CLOSING LINES
 End your review with these two lines, each on a line of its own (before the

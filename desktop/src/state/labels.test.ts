@@ -73,3 +73,23 @@ describe("the plan's own label, half translated by the agent", () => {
     expect(localLabels("- Done 标准：x", "en")).toBe("- Done 标准：x");
   });
 });
+
+describe("the words of an architecture review", () => {
+  it("are in the reader's language, with what the agent wrote left as it is", () => {
+    const text = [
+      "Architecture review:", "  Storage: SOLID -- 够用", "  Cache: CONCERNS -- 没有过期时间", "",
+      "Scalability: 单进程够用", "- **Security**: 只监听本机", "Complexity: over-engineered，可以更简单", "Complexity: 低",
+    ].join("\n");
+    expect(localLabels(text, "zh")).toBe([
+      "架构评审:", "  Storage: 稳妥 -- 够用", "  Cache: 有顾虑 -- 没有过期时间", "",
+      "可扩展性: 单进程够用", "- **安全**: 只监听本机", "复杂度: 过度设计，可以更简单", "复杂度: 低",
+    ].join("\n"));
+    expect(localLabels(text, "en")).toBe(text);
+  });
+
+  it("leaves words alone that only look like a label", () => {
+    for (const line of ["Next to it: 说明", "The fix: 说明", "performance: 说明", "`Security: x`"]) {
+      expect(localLabels(line, "zh")).toBe(line);
+    }
+  });
+});

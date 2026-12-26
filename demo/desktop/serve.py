@@ -309,9 +309,14 @@ def build_pipeline(text: dict, speed: float):
             await emitter.emit("waiting_for_user", {
                 "agent": "PLAN_ATLAS", "about": "plan", "question": "The plan is ready. Build it?",
                 "questions": [{"id": "q1", "text": "The plan is ready. Build it?", "multi": False,
-                               "options": ["Build it"]}],
+                               "options": ["Build it", "Keep the plan only"]}],
             })
-            if (await emitter.receive()).get("content") == "Build it":
+            said = (await emitter.receive()).get("content")
+            if said == "Keep the plan only":
+                await emitter.emit("stages", {"stages": ["orchestrator", "thinker", "planner"]})
+                await emitter.emit("complete", {"model": MODEL, "token_summary": {"total": 7310}})
+                return
+            if said == "Build it":
                 break
             await say(emitter, "PLAN_ATLAS", text["atlas"])
         consent = await may_test(emitter, task)

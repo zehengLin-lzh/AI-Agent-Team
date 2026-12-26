@@ -12,9 +12,11 @@ const HEADINGS_ZH: Record<string, string> = {
   "alternative perspective": "另一种看法",
   "analysis": "分析",
   "api contracts": "接口约定",
+  "architecture review": "架构评审",
   "assumptions": "假设",
   "assumptions tested": "检验过的假设",
   "blind spots identified": "发现的盲点",
+  "challenge assessment": "对方案的质疑",
   "code review": "代码检查",
   "completeness check": "完整性检查",
   "components": "组成部分",
@@ -36,6 +38,8 @@ const HEADINGS_ZH: Record<string, string> = {
   "findings": "发现",
   "findings (each with its evidence)": "发现（附依据）",
   "gaps worth noting": "值得注意的缺口",
+  "idea clusters": "想法分组",
+  "ideas generated": "提出的想法",
   "implicit requirements": "隐含的要求",
   "import map": "导入关系",
   "integration notes": "衔接说明",
@@ -43,6 +47,7 @@ const HEADINGS_ZH: Record<string, string> = {
   "key insights": "要点",
   "key insights (with evidence)": "要点（附依据）",
   "logic review": "逻辑检查",
+  "logical breakdown": "逻辑拆解",
   "mental compilation": "推演检查",
   "mental compilation check": "推演检查",
   "missing considerations": "没考虑到的地方",
@@ -52,12 +57,15 @@ const HEADINGS_ZH: Record<string, string> = {
   "powerful combinations": "有力的组合",
   "quick wins missed": "漏掉的省事做法",
   "recommendations": "建议",
+  "requirements analysis": "需求分析",
   "responses to challenges": "对质疑的回应",
   "revised analysis": "修订后的分析",
   "run commands": "运行命令",
   "security": "安全",
   "self-verification": "自查",
   "specificity gaps": "不够具体的地方",
+  "structured analysis": "整理后的分析",
+  "system architecture": "系统架构",
   "tasks": "任务",
   "technical approach": "技术方案",
   "technical corrections": "技术更正",
@@ -84,6 +92,12 @@ const VERDICTS_ZH: [string, string][] = [
   ["NEEDS WORK", "需要修改"],
   ["NOT VERIFIED", "未核实"],
   ["SOUND", "站得住"],
+  ["STRONG", "站得住"],
+  ["SOLID", "稳妥"],
+  ["CONCERNS", "有顾虑"],
+  ["ISSUES", "有问题"],
+  ["FEASIBLE", "可行"],
+  ["BLOCKED", "行不通"],
   ["WEAK", "站不住"],
   ["MET", "满足"],
 ];
@@ -115,14 +129,36 @@ const NOTHING = /^([ \t]*(?:[-*][ \t]+)?)none found(?=[ \t]*(?:$|[.。,，;；:�
 const LINE_LABELS_ZH: Record<string, string> = {
   "Alternative rejected": "没有采用的做法",
   "Best practices notes": "最佳实践说明",
+  "Caveats": "需要注意",
+  "Complexity": "复杂度",
+  "Conclusion": "结论",
+  "Confidence": "把握",
+  "Confidence in original": "对原方案的把握",
   "Confirmed approach": "确定的做法",
   "Context used": "用到的上下文",
   "Dependencies": "依赖关系",
+  "Dependencies needed": "需要的依赖",
   "Done": "完成标准",
+  "Feasibility": "可行性",
+  "Final recommendation": "最终建议",
+  "Fix": "改法",
+  "Functional": "功能要求",
   "Handoff": "交接",
+  "Implicit requirements": "隐含的要求",
+  "Key concern": "最要紧的问题",
   "Kind of work": "工作类型",
+  "Maintainability": "可维护性",
+  "Missing": "缺少",
   "Mode": "模式",
+  "Next": "接下来",
+  "Non-functional": "非功能要求",
+  "Performance": "性能",
+  "Problem": "问题",
   "Quality": "质量",
+  "Reliability": "可靠性",
+  "Scalability": "可扩展性",
+  "Security": "安全",
+  "Simplicity": "简单程度",
   "Status": "状态",
   "Strength of argument": "论证强度",
   "Summary": "总结",
@@ -136,6 +172,11 @@ const LINE_LABEL = new RegExp(
 );
 // The value such a label has when there is nothing to say: "none", "none.", "none。…".
 const NO_VALUE = /^none(?=[ \t]*(?:$|[.。,，;；(（]))/i;
+// How a design's complexity is judged, at the head of the value.
+const COMPLEXITY = /^(appropriate|over-engineered|under-designed)(?=[ \t]*(?:$|[.。,，;；(（]|--|—))/i;
+const COMPLEXITY_ZH: Record<string, string> = {
+  "appropriate": "合适", "over-engineered": "过度设计", "under-designed": "设计不足",
+};
 const STRENGTHS_ZH: Record<string, string> = { STRONG: "强", MODERATE: "中等", WEAK: "弱" };
 const STRENGTH = /^(STRONG|MODERATE|WEAK)\b/;
 // How heavy a risk is, at the head of its line: "[HIGH] ...", "- [MED] ...".
@@ -222,6 +263,7 @@ function lineLabel(line: string): string {
   let value = line.slice(all.length);
   if (NO_VALUE.test(value)) value = value.replace(NO_VALUE, "无");
   else if (label === "Strength of argument") value = value.replace(STRENGTH, (word) => STRENGTHS_ZH[word]);
+  else if (label === "Complexity") value = value.replace(COMPLEXITY, (word) => COMPLEXITY_ZH[word.toLowerCase()]);
   return `${before}${LINE_LABELS_ZH[label]}${after}${value}`;
 }
 

@@ -691,6 +691,7 @@
     "build": "按计划开始",
     "buildWithout": "没有计划也开始",
     "change": "修改计划",
+    "keep": "只要这个计划",
     "changeLabel": "计划要改什么",
     "placeholder": "想改什么？例如：先不做导出功能。",
     "rewrite": "重写计划",
