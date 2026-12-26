@@ -487,7 +487,7 @@ export function secondsBetween(from?: string | null, to?: string | null): number
 }
 
 /**
- * How long a stage's agents were at work. Between two of its turns the run
+ * How long a stage's agents were at work, thinking included. Between two of its turns the run
  * may have waited for the user, or another stage may have worked (a review
  * that sent the code back): that time is not the stage's. Turns that ran
  * side by side count once.

@@ -439,7 +439,10 @@
   ends as failed and says why. An agent that answered but wrote no plan
   still leaves the choice to you.
 - **A stage's time is its own** (25 December). It no longer counts the
-  wait for your answer, or another stage's work, between two rounds.
+  wait for your answer, or another stage's work, between two rounds, and
+  now includes what an agent thinks before its first word, which can be
+  minutes. The stages add up to the time of the task. Tasks from before
+  this are shown right as well.
 - **Answers in the language of the request** (25 December). Agents are
   now told by name to write in Chinese, Japanese or Korean when the
   request is; one that had just read an English project sometimes

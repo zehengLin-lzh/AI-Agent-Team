@@ -913,3 +913,37 @@ describe("stageSeconds", () => {
     expect(stageSeconds([])).toBeNull();
   });
 });
+
+describe("the time of each stage in a run", () => {
+  // As the backend records it: an agent reports in with its first word only.
+  const run: [number, string, Record<string, unknown>][] = [
+    [0, "user_message", { content: "Build it" }], [0, "task_status", { status: "running" }],
+    [2, "stages", { stages: ["planner", "executor", "reviewer"] }], [2, "stage", { stage: "planner" }],
+    [12, "agent_start", { agent: "PLAN_ATLAS" }], [20, "agent_done", { agent: "PLAN_ATLAS" }],
+    [20, "waiting_for_user", { agent: "PLAN_ATLAS", about: "plan", question: "Build it?" }], [20, "task_status", { status: "waiting_for_user" }],
+    [80, "user_reply", { content: "Build it" }], [80, "task_status", { status: "running" }], [80, "stage", { stage: "executor" }],
+    [280, "agent_start", { agent: "EXEC_KAI" }], [500, "agent_done", { agent: "EXEC_KAI" }],
+    [500, "stage", { stage: "reviewer" }], [500, "tests", { status: "running" }], [514, "tests", { status: "passed", passed: 3 }],
+    [580, "agent_start", { agent: "REV_QUINN" }], [600, "agent_done", { agent: "REV_QUINN" }],
+    [600, "status", { phase: "fix", message: "One more round" }], [605, "status", { phase: "provider", message: "Another source" }],
+    [612, "agent_start", { agent: "EXEC_KAI" }], [700, "agent_done", { agent: "EXEC_KAI" }],
+    [705, "agent_start", { agent: "REV_QUINN" }], [710, "agent_done", { agent: "REV_QUINN" }],
+    [710, "complete", {}], [710, "task_status", { status: "completed" }],
+  ];
+  const timeline = applyEvents(emptyTimeline(), run.map(([at, type, data], i) => (
+    { seq: i + 1, type, data, ts: new Date(at * 1000).toISOString() } as TaskEvent
+  )));
+  const of = (agent: string) => stageSeconds(
+    timeline.items.filter((item) => item.kind === "agent" && item.agent === agent) as Parameters<typeof stageSeconds>[0],
+  );
+
+  it("counts from when an agent is set to work, not from its first word", () => {
+    expect(of("PLAN_ATLAS")).toBe(18);
+    expect(of("EXEC_KAI")).toBe(420 + 100);
+    expect(of("REV_QUINN")).toBe(86 + 10);
+  });
+
+  it("adds up to the run, less the setup and the tests", () => {
+    expect(of("PLAN_ATLAS")! + of("EXEC_KAI")! + of("REV_QUINN")! + 2 + 14).toBe(workedSeconds(timeline));
+  });
+});

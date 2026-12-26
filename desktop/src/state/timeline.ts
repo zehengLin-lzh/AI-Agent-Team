@@ -22,7 +22,7 @@ export type TimelineItem =
       toolCalls: number;
       /** What the agent had written before it was asked to carry on. */
       base?: string;
-      /** When it began and last stopped writing, as the backend stamped them. */
+      /** When it was set to work (it thinks before its first word) and last stopped writing. */
       startedAt?: string;
       endedAt?: string;
     }
@@ -112,6 +112,8 @@ export interface Timeline {
   endedAt: string | null;
   /** When the latest event of any kind was recorded. */
   lastAt: string | null;
+  /** When the run last moved on: from here the next agent is at work, though it has written nothing yet. */
+  movedOnAt: string | null;
   /** When the question that is still open was asked; null when none is. */
   askedAt: string | null;
   /** Since when the task has been queued for a run slot; null while it has one. */
@@ -172,7 +174,7 @@ export const shortCount = (count: number) => (count >= 1000 ? `${(count / 1000).
 export function emptyTimeline(): Timeline {
   return {
     items: [], lastSeq: 0, status: null, stages: [], working: null, tests: null, totalTokens: null, spentTokens: 0, outcome: null,
-    projectContext: null, startedAt: null, endedAt: null, lastAt: null, askedAt: null, queuedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
+    projectContext: null, startedAt: null, endedAt: null, lastAt: null, movedOnAt: null, askedAt: null, queuedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
   };
 }
 
@@ -198,6 +200,11 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     startedAt: prev.startedAt ?? (event.seq != null && event.ts ? event.ts : null),
     lastAt: event.ts ?? prev.lastAt,
   };
+  // An agent reports in with its first word, minutes after it was set to work
+  // when it thinks long. It was set to work by whatever happened last: the
+  // agent before it finished, the user answered, the tests ended. A status
+  // line only comments on that.
+  if (event.seq != null && event.ts && event.type !== "status") tl.movedOnAt = event.ts;
   // Every task begins queued, with no event to say so: its first event is its
   // place in the queue, and its first "running" is where the work starts.
   if (prev.startedAt == null && tl.startedAt != null) tl.queuedAt = tl.startedAt;
@@ -217,7 +224,7 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
     const index = push({
       kind: "agent", id: nextId(), agent,
       name: agentName(agent, data.display_name), color: data.color || "", model: data.model || "",
-      text: "", streaming: true, toolCalls: 0, startedAt: event.ts,
+      text: "", streaming: true, toolCalls: 0, startedAt: prev.movedOnAt ?? event.ts,
     });
     tl.open[agent] = index;
     tl.latest[agent] = index;
