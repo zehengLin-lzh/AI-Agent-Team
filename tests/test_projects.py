@@ -581,8 +581,14 @@ class Tasks:
         def list_active_tasks(self):
             return self.active
 
+        def list_tasks(self):
+            return []
+
         def tasks_without_project(self):
             return self.orphans
+
+        def get_task(self, task_id):
+            return None
 
         def update_task(self, task_id, **fields):
             self.updated[task_id] = fields

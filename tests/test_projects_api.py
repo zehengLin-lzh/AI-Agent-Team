@@ -13,10 +13,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from agent_team.projects import ProjectService, ProjectStore
+from agent_team.projects.types import ArtifactRecord
 from agent_team.server.auth import API_TOKEN_ENV
 from agent_team.server.projects_api import discussions_router, router
 from agent_team.server.tasks_api import router as tasks_router
 from agent_team.tasks import TaskManager, TaskStore
+from agent_team.tasks.types import Review, TaskStatus
 
 DIAGRAM = "flowchart LR\n  ui[UI] --> api[API]\n  api --> store[Store]"
 PLAN_REPLY = ("Totals live in cart.py.\n\n<plan>\ntitle: Add discounts\nsteps:\n- Add apply() to cart.py\n"
@@ -521,3 +523,98 @@ def test_the_real_pipeline_builds_a_discussions_plan_under_the_projects_rules(tm
     # The rule's use was counted, and the plan was kept once.
     assert next(r for r in out["rules"] if r["id"] == out["rule_id"])["used_by"] == 1
     assert [a["kind"] for a in out["artifacts"]] == ["plan"]
+
+
+class TestBuildingAKeptPlan:
+    """A task that stopped at its plan leaves it among the project's artifacts, to be built later."""
+
+    ASKED = "只出计划，先不要写任何文件：给待办加上标签，一条可以有多个。"
+    PLAN = "1. `cart.py`: tags\n2. Tests"
+
+    def kept(self, client, repo, stages=("planner",), **task_fields):
+        """A finished task and the plan it left; returns (project id, task id, artifact id)."""
+        task = client.post("/tasks", json={"prompt": self.ASKED, "execution_path": str(repo)}).json()
+        until(lambda: client.get(f"/tasks/{task['id']}").json(), lambda t: t["status"] == "completed")
+        state, pid = client.app.state, task["project_id"]
+        events = state.task_manager.store
+        events.append_event(task["id"], events.max_seq(task["id"]) + 1, "stages", {"stages": list(stages)}, "2026-12-25T00:00:00")
+        if task_fields:
+            events.update_task(task["id"], **task_fields)
+        plan = state.projects.store.add_artifact(ArtifactRecord(
+            id="", project_id=pid, task_id=task["id"], kind="plan", title=task["title"], content=self.PLAN,
+            created_at="", agent="Atlas"))
+        return pid, task["id"], plan.id
+
+    def offered(self, client, pid, plan):
+        (listed,) = [a for a in client.get(f"/projects/{pid}/artifacts").json()["artifacts"] if a["id"] == plan]
+        assert client.get(f"/projects/{pid}/artifacts/{plan}").json()["buildable"] == listed["buildable"]
+        return listed["buildable"]
+
+    def test_it_is_built_as_it_stands_in_a_new_task(self, client, repo):
+        pid, source, plan = self.kept(client, repo)
+        assert self.offered(client, pid, plan)
+
+        res = client.post(f"/projects/{pid}/artifacts/{plan}/build", headers={"accept-language": "zh-CN"})
+        assert res.status_code == 201, res.text
+        task = res.json()
+        assert (task["mode"], task["project_id"], task["plan_only"]) == ("coding", pid, False)
+        assert task["id"] != source and "prior_plan" not in task
+        assert client.app.state.task_manager.store.get_task(task["id"]).prior_plan == self.PLAN
+        # Named after the work, not after "only a plan"; the old wish is quoted, and said to be over.
+        assert task["title"] == "实现计划：给待办加上标签，一条可以有多个。"
+        assert "现在按计划实现，把文件写出来" in task["prompt"] and task["prompt"].endswith("> " + self.ASKED)
+
+    def test_the_same_plan_is_not_built_twice_at_once(self, client, repo):
+        pid, _, plan = self.kept(client, repo)
+        # One that is still at it: this pipeline waits for an answer when the request says "wait".
+        client.app.state.projects.store.set_artifact_task(plan, "gone")
+        client.app.state.projects.store.conn.execute("UPDATE artifacts SET title = 'wait' WHERE id = ?", (plan,))
+        first = client.post(f"/projects/{pid}/artifacts/{plan}/build").json()
+        until(lambda: client.get(f"/tasks/{first['id']}").json(), lambda t: t["status"] == "waiting_for_user")
+        assert client.post(f"/projects/{pid}/artifacts/{plan}/build").status_code == 409
+        assert not self.offered(client, pid, plan)
+
+    @pytest.mark.parametrize("fields, stands", [
+        ({"review": Review.PENDING}, True), ({"review": Review.MERGED}, True), ({"review": Review.KEPT}, True),
+        ({"review": Review.DISCARDED}, False), ({"status": TaskStatus.FAILED}, False), ({}, False),   # {}: it wrote nothing
+    ])
+    def test_once_built_it_names_the_task_until_that_work_is_thrown_away(self, client, repo, fields, stands):
+        pid, _, plan = self.kept(client, repo)
+        built = client.post(f"/projects/{pid}/artifacts/{plan}/build").json()["id"]
+        until(lambda: client.get(f"/tasks/{built}").json(), lambda t: t["status"] == "completed")
+        if fields:
+            client.app.state.task_manager.store.update_task(built, **fields)
+        read = client.get(f"/projects/{pid}/artifacts/{plan}").json()
+        assert (read["buildable"], read["built_by"]) == (not stands, built if stands else None)
+
+    @pytest.mark.parametrize("stages, fields, offered", [
+        (("planner", "executor", "reviewer"), {}, False),                                   # built
+        (("planner", "executor", "reviewer"), {"review": Review.MERGED}, False),
+        (("planner", "executor", "reviewer"), {"review": Review.DISCARDED}, True),          # thrown away
+        (("planner",), {}, True),
+    ])
+    def test_it_is_offered_only_while_nothing_stands_built_of_it(self, client, repo, stages, fields, offered):
+        pid, _, plan = self.kept(client, repo, stages, **fields)
+        assert self.offered(client, pid, plan) is offered
+        assert client.post(f"/projects/{pid}/artifacts/{plan}/build").status_code == (201 if offered else 409)
+
+    def test_what_cannot_be_built_is_refused(self, client, repo):
+        pid, task, plan = self.kept(client, repo)
+        store = client.app.state.projects.store
+        answer = store.add_artifact(ArtifactRecord(id="", project_id=pid, task_id=task, kind="answer", title="Why",
+                                                   content="Because", created_at="", agent="Atlas"))
+        assert client.post(f"/projects/{pid}/artifacts/{answer.id}/build").status_code == 422
+        assert client.post(f"/projects/{pid}/artifacts/nope/build").status_code == 404
+        assert client.post(f"/projects/nope/artifacts/{plan}/build").status_code == 404
+
+    @pytest.mark.parametrize("asked, title", [
+        ("只出计划，不要写任何文件：把待办改成存到 SQLite", "把待办改成存到 SQLite"),
+        ("只要计划: 拆成两层", "拆成两层"),
+        ("Plan only, write no files: add tags", "add tags"),
+        ("Give me only a plan: add tags", "add tags"),
+        ("给计划页加一个按钮：导出", "给计划页加一个按钮：导出"),
+        ("Fix the plan page: the title is cut", "Fix the plan page: the title is cut"),
+    ])
+    def test_the_wish_for_only_a_plan_is_left_out_of_the_title(self, asked, title):
+        from agent_team.projects.service import _PLAN_ONLY_ASK
+        assert _PLAN_ONLY_ASK.sub("", asked) == title

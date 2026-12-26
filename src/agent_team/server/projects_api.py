@@ -14,6 +14,7 @@
     POST   /projects/{id}/rules/export       write them into the repository as a rule file
     GET    /projects/{id}/artifacts          what its tasks produced
     GET    /projects/{id}/artifacts/{a}
+    POST   /projects/{id}/artifacts/{a}/build   build a plan a task stopped at, in a new task
     POST   /projects/{id}/discussions        start a discussion
     POST   /discussions                      start a chat that belongs to no project
     GET    /discussions                      every discussion and chat
@@ -283,6 +284,15 @@ async def delete_rule(project_id: str, rule_id: str,
 
 
 # ── artifacts ───────────────────────────────────────────────────────────
+
+
+@router.post("/{project_id}/artifacts/{artifact_id}/build", status_code=201)
+async def build_plan(project_id: str, artifact_id: str,
+                     projects: ProjectService = Depends(get_projects)):
+    try:
+        return projects.build_plan(project_id, artifact_id).to_dict()
+    except _HANDLED as exc:
+        raise _fail(exc)
 
 
 @router.get("/{project_id}/artifacts")

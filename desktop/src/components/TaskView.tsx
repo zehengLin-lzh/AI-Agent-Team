@@ -5,6 +5,7 @@ import { useStore } from "../state/store";
 import { currentStatus, isCatchingUp, waitsForPlan } from "../state/tasks";
 import { emptyTimeline } from "../state/timeline";
 import { isActive } from "../types";
+import { BuildTaskPlan } from "./BuildPlan";
 import { ReviewActions } from "./ReviewPanel";
 import { TaskProject } from "./TaskProject";
 import { Timeline } from "./Timeline";
@@ -133,6 +134,8 @@ export function TaskView({ taskId }: { taskId: string }) {
               changes={changes}
               onOpenFile={onBranch && !settled ? (path) => openFile(taskId, path) : undefined}
               actions={task && !active && <ReviewActions task={task} />}
+              planActions={task?.project_id && status === "completed" && timeline.stages.includes("planner") && !timeline.stages.includes("executor")
+                ? <BuildTaskPlan task={task} project={task.project_id} /> : null}
             />
             </>
           )}

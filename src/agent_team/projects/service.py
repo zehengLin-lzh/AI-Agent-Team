@@ -30,6 +30,7 @@ from agent_team.projects.types import (
     ProjectConflictError, ProjectInputError, ProjectNotFoundError, Rule, RuleOrigin, RuleStatus,
 )
 from agent_team.tasks import worktree as wt
+from agent_team.tasks.types import Review, TaskStatus
 
 # (system prompt, messages, temperature) -> the model's text
 Llm = Callable[[str, list[dict], float], Awaitable[str]]
@@ -48,6 +49,13 @@ _SUGGESTED = (RuleOrigin.CARMA, RuleOrigin.DISCUSSION)
 _USERINFO = re.compile(r"(\bhttps?://)[^/@\s]+@")
 _GIT_URL = re.compile(r"^(?:https?://|ssh://|git://|file://|[\w.-]+@[\w.-]+:)\S+$")
 _READ_SHOWN = 6            # files named on a reply as "read"
+# How a request for no more than a plan begins: "只出计划，先不要写任何文件：…",
+# "Plan only, write no files: …". What follows the colon is the work itself.
+_PLAN_ONLY_ASK = re.compile(
+    r"^\s*(?:请|先)?(?:只|先)(?:出|要|做|写|给)(?:我)?(?:一?[份个])?(?:计划|方案)[^：:\n]{0,30}[：:]\s*"
+    r"|^\s*(?:plan only|(?:write |make |give me )?only (?:write |make )?(?:a |the )?plan)\b[^:\n]{0,50}:\s*",
+    re.I,
+)
 
 
 def _usage(used: TokenStats) -> dict | None:
@@ -636,14 +644,72 @@ class ProjectService:
 
     def artifacts(self, project_id: str) -> list[ArtifactRecord]:
         self.get(project_id)
-        return self.store.list_artifacts(project_id)
+        artifacts = self.store.list_artifacts(project_id)
+        self._note_building(artifacts)
+        return artifacts
 
     def artifact(self, project_id: str, artifact_id: str) -> ArtifactRecord:
         self.get(project_id)
         artifact = self.store.get_artifact(artifact_id)
         if artifact is None or artifact.project_id != project_id:
             raise ProjectNotFoundError(artifact_id)
+        self._note_building([artifact])
         return artifact
+
+    def _note_building(self, artifacts: list[ArtifactRecord]) -> None:
+        """Say of each plan whether it can be built, and which task has built it.
+
+        That goes for a plan its task stopped at, or whose changes were thrown
+        away. The plan of a discussion is built from the discussion, which then
+        points to the task and suggests what was agreed as rules.
+        """
+        plans = [a for a in artifacts if a.kind == "plan" and a.task_id and not a.discussion_id]
+        if not plans or self.tasks is None:
+            return
+        built = {t.prior_plan: t.id for t in reversed(self.tasks.store.list_tasks())
+                 if t.prior_plan and t.project_id == plans[0].project_id and self._stands(t)}
+        for plan in plans:
+            plan.built_by = built.get(plan.content)
+            plan.buildable = plan.built_by is None and self._stopped_at_plan(plan.task_id)
+
+    @staticmethod
+    def _stands(task) -> bool:
+        """The task is at work, or what it wrote is there: waiting, accepted, or in the folder itself."""
+        return task.is_active or task.review in (Review.PENDING, Review.MERGED, Review.KEPT) or (
+            task.status == TaskStatus.COMPLETED and not task.isolated)
+
+    def _stopped_at_plan(self, task_id: str) -> bool:
+        task = self.tasks.store.get_task(task_id)
+        if task is None or task.review == Review.DISCARDED:
+            return True
+        if task.is_active:
+            return False
+        ran = self.tasks.store.last_event(task.id, "stages") or {}
+        return task.plan_only or bool(ran) and "executor" not in ran.get("stages", [])
+
+    def build_plan(self, project_id: str, artifact_id: str):
+        """Start a coding task that builds a plan kept from an earlier task, as it stands."""
+        artifact = self.artifact(project_id, artifact_id)
+        if artifact.kind != "plan":
+            raise ProjectInputError("Only a plan can be built.")
+        if self.tasks is None:
+            raise ProjectConflictError("Tasks are not available here.")
+        if not artifact.buildable:
+            raise ProjectConflictError("This plan has been built already, or belongs to a discussion.")
+        project = self.get(project_id)
+        source = self.tasks.store.get_task(artifact.task_id) if artifact.task_id else None
+        asked = (source.prompt if source else artifact.title).strip()
+        # The old request often says "only a plan, write no files". It is still
+        # what the work is checked against, so it is quoted, after a line that
+        # says this part is over.
+        title = say("Build the plan: {title}", title=_PLAN_ONLY_ASK.sub("", asked).strip().split("\n")[0][:70] or artifact.title)
+        prompt = "\n\n".join((
+            title,
+            say("The plan below is accepted: build it now and write the files. "
+                "It was made for this request, and a wish there for only a plan is done:"),
+            "> " + asked[:4000].replace("\n", "\n> "),
+        ))
+        return self.tasks.create(prompt, mode="coding", execution_path=project.root, prior_plan=artifact.content)
 
     # ── discussions ─────────────────────────────────────────────────────
 

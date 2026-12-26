@@ -268,6 +268,10 @@ export interface ArtifactSummary {
   title: string;
   /** Display name of who wrote it, e.g. "Atlas". */
   agent: string;
+  /** A plan no work stands on yet: its task stopped at it, or its changes were discarded. Absent on an older backend. */
+  buildable?: boolean;
+  /** The task that built this plan, while its work stands. */
+  built_by?: string | null;
   created_at: string;
 }
 

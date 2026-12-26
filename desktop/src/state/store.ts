@@ -170,6 +170,8 @@ interface State {
    * that belongs to no project is carried out in the `project` named.
    */
   implementPlan: (id: string, project?: string) => Promise<void>;
+  /** Build a plan kept among a project's artifacts, in a new task, and show that task. */
+  buildPlan: (project: string, artifact: string) => Promise<void>;
   /** Delete a discussion or a chat, and close its tab. */
   deleteDiscussion: (id: string) => Promise<void>;
   /** A rail button: show that list, or hide the side panel when it is the one already shown. */
@@ -652,6 +654,13 @@ export const useStore = create<State>((set, get) => {
       // its own project or in the one a free chat was carried out in.
       const where = discussion.project_id ?? project ?? task.project_id;
       if (where) void get().refreshProject(where);
+    },
+
+    buildPlan: async (project, artifact) => {
+      const task = await get().api!.buildPlan(project, artifact);
+      set((s) => ({ tasks: [task, ...s.tasks.filter((t) => t.id !== task.id)] }));
+      get().select(task.id);
+      void get().refreshProject(project);
     },
 
     deleteDiscussion: async (id) => {

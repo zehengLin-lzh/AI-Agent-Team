@@ -197,6 +197,14 @@ class TaskStore:
             for r in rows
         ]
 
+    def last_event(self, task_id: str, event_type: str) -> dict | None:
+        """What the latest event of this type said, or None when there was none."""
+        row = self.conn.execute(
+            "SELECT data_json FROM task_events WHERE task_id = ? AND type = ? ORDER BY seq DESC LIMIT 1",
+            (task_id, event_type),
+        ).fetchone()
+        return json.loads(row["data_json"]) if row else None
+
     def max_seq(self, task_id: str) -> int:
         row = self.conn.execute(
             "SELECT COALESCE(MAX(seq), 0) AS m FROM task_events WHERE task_id = ?",

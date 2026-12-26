@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { readableText } from "../state/sections";
 import { useStore } from "../state/store";
 import type { ArtifactKind, ArtifactSummary, Project } from "../types";
+import { BuildPlan, hasWayOn, useArtifacts } from "./BuildPlan";
 import { COLUMN, FilterChip, PageHead, Problem, relativeTime, useLoaded } from "./pageParts";
 import { Prose } from "./Timeline";
 import { Button } from "./ui";
@@ -51,6 +52,7 @@ function Reader({ project, summary }: { project: Project; summary: ArtifactSumma
           <Button disabled={!artifact} onClick={() => void copy()}>{t(copied ? "artifacts.copied" : "artifacts.copy")}</Button>
         </div>
       </header>
+      {hasWayOn(summary) && <div className="border-b border-line py-3"><BuildPlan plan={summary} /></div>}
       <div className="selectable pt-3">
         {loaded.error != null ? (
           <Problem error={loaded.error} onRetry={loaded.reload} />
@@ -70,9 +72,7 @@ function Reader({ project, summary }: { project: Project; summary: ArtifactSumma
 /** What a project's tasks wrote that is not code: plans, answers, documents, queries. */
 export function ArtifactsPage({ project }: { project: Project }) {
   const { t, i18n } = useTranslation();
-  const api = useStore((s) => s.api);
-  // The count moves when a task leaves something: that is when the list is read again.
-  const loaded = useLoaded(`${project.id}:${project.counts.artifacts}`, () => api!.artifacts(project.id));
+  const loaded = useArtifacts(project.id);
   const [kind, setKind] = useState<ArtifactKind | "all">("all");
   const [picked, setPicked] = useState<string | null>(null);
 
