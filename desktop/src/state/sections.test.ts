@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "../types";
-import { buildSections, parseBrief, readableText, stepsAsList, resultOf, secondsBetween, stageOf, tabsOf, workedSeconds } from "./sections";
+import { buildSections, parseBrief, readableText, stepsAsList, resultOf, secondsBetween, stageOf, stageSeconds, tabsOf, workedSeconds } from "./sections";
 import { localLabels, localNote, localRefusal, withoutCodeMarks } from "./labels";
 import { agentName, applyEvents, emptyTimeline, usedTokens } from "./timeline";
 
@@ -891,3 +891,25 @@ describe("the tests a reviewer proposes", () => {
   });
 });
 
+
+describe("stageSeconds", () => {
+  const at = (from: number, to: number | null, streaming = false) => ({
+    startedAt: new Date(from * 1000).toISOString(),
+    endedAt: to === null ? undefined : new Date(to * 1000).toISOString(),
+    streaming,
+  }) as Parameters<typeof stageSeconds>[0][number];
+
+  it("leaves out the time between a stage's turns, when the user or another stage was busy", () => {
+    expect(stageSeconds([at(10, 17), at(40, 47)])).toBe(14);
+  });
+
+  it("counts turns that ran side by side once", () => {
+    expect(stageSeconds([at(10, 20), at(12, 30), at(14, 16)])).toBe(20);
+  });
+
+  it("says nothing while an agent works, or when no turn has its times", () => {
+    expect(stageSeconds([at(10, 17), at(40, null, true)])).toBeNull();
+    expect(stageSeconds([at(10, null)])).toBeNull();
+    expect(stageSeconds([])).toBeNull();
+  });
+});

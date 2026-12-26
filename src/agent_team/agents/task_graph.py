@@ -105,6 +105,12 @@ class TaskGraph:
         node = self.nodes[node_id]
         node.status = NodeStatus.SKIPPED
 
+    def skip_pending(self) -> None:
+        """The run ends here: what has not started will not."""
+        for node in self.nodes.values():
+            if node.status == NodeStatus.PENDING:
+                node.status = NodeStatus.SKIPPED
+
     def is_complete(self) -> bool:
         """True when no nodes are PENDING or RUNNING."""
         return all(
@@ -218,8 +224,9 @@ class GraphExecutor:
             if not plan_settled and any(node.config.stage == "executor" for node in ready):
                 # Building is the long and costly part: the user reads the plan first.
                 plan_settled = True
-                if hasattr(self.team, "settle_plan"):
-                    await self.team.settle_plan(self.graph)
+                if hasattr(self.team, "settle_plan") and not await self.team.settle_plan(self.graph):
+                    self.graph.skip_pending()
+                    break
                 if hasattr(self.team, "settle_tests"):
                     await self.team.settle_tests()
 

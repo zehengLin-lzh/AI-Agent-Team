@@ -6,7 +6,7 @@ A desktop app for the Mac in which a team of AI agents plans, writes and reviews
 
 *The real app with scripted agents, so the recording needs no model. `bash demo/desktop/record.sh` makes it again.*
 
-- **You decide.** Nothing is built until you accept the plan. In a Git repository each task works on its own branch. Nothing reaches your files until you accept it. (A folder without Git is written to directly.)
+- **You decide.** Nothing is built until you accept the plan, and you can stop there and keep just the plan. In a Git repository each task works on its own branch. Nothing reaches your files until you accept it. (A folder without Git is written to directly.)
 - **Tests, not promises.** With your permission, your project's own tests run on the new code in a sealed copy before it is reviewed.
 - **It asks first.** When something is unclear, you get a few choices to pick from.
 - **Projects.** Each folder keeps its own rules, documents, discussions and tasks.

@@ -692,6 +692,7 @@
     "build": "Build this plan",
     "buildWithout": "Build without a plan",
     "change": "Change the plan",
+    "keep": "Keep just the plan",
     "changeLabel": "What should change in the plan",
     "placeholder": "What should change? For example: leave out the export for now.",
     "rewrite": "Write it again",

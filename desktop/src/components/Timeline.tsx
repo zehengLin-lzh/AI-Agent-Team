@@ -177,6 +177,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 /** What the backend takes as "build this plan as it stands"; anything else is a change to it. */
 const PLAN_ACCEPTED = "Build it";
+const PLAN_KEPT = "Keep the plan only";
 
 /** What the backend takes as "their tests may be run", now and in later tasks of the project. */
 const TESTS_ALLOWED = "Run them";
@@ -374,8 +375,8 @@ function BriefBar({
 
 /** One stage, alone on the page. */
 /**
- * Under a plan that waits: have it built, or say what should change and have
- * it written again. It stays in view while the plan is read.
+ * Under a plan that waits: have it built, say what should change and have it
+ * written again, or stop there with the plan as the result. It stays in view while the plan is read.
  */
 function PlanDecision({ planned, onReply }: { planned: boolean; onReply: (content: string) => Promise<void> }) {
   const { t } = useTranslation();
@@ -429,6 +430,7 @@ function PlanDecision({ planned, onReply }: { planned: boolean; onReply: (conten
             {sending ? t("ask.sending") : t(planned ? "plan.build" : "plan.buildWithout")}
           </Button>
           <Button disabled={sending} onClick={() => setChanging(true)}>{t("plan.change")}</Button>
+          {planned && <Button disabled={sending} onClick={() => void send(PLAN_KEPT)}>{t("plan.keep")}</Button>}
         </div>
       )}
       {error && <p role="alert" className="mt-2 text-small text-fail">{error}</p>}
@@ -886,7 +888,7 @@ export function Timeline({
   const undecided = timeline.status === "waiting_for_user" ? plans.find((q) => q.answer === undefined) : undefined;
   const lastAsk = everyAsk.at(-1);
   const testsAsked = timeline.status === "waiting_for_user" && lastAsk?.aboutTests && lastAsk.answer === undefined ? lastAsk : undefined;
-  const wishes = plans.filter((q) => q.answer && q.answer !== PLAN_ACCEPTED);
+  const wishes = plans.filter((q) => q.answer && q.answer !== PLAN_ACCEPTED && q.answer !== PLAN_KEPT);
   const answered = asked.filter((q) => q.answer !== undefined);
   const pending = timeline.status === "waiting_for_user" ? asked.findLast((q) => q.answer === undefined) : undefined;
   const asker = timeline.items.findLast((i) => i.kind === "agent" && i.agent === (pending ?? answered.at(-1))?.agent);
