@@ -293,6 +293,11 @@
 
 ### Changed
 
+- **The app is now called Carma** (25 December), in its window, on the
+  Mac, in the documents and in the terminal. It was "Mat Agent Team". The
+  commands (`mat-agent-cli`, `mat-agent-desktop`), the bundle identifier
+  and the data folder keep their names, so nothing has to be moved: install
+  Carma, then move the old app to the Trash.
 - **One agent understands the request, not two** (25 December). For work
   that is built, Lumusi and Ivor wrote nearly the same brief and the same
   questions, then reviewed and merged each other's: five to seven calls

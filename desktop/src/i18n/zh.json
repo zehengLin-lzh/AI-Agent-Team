@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "Mat Agent Team"
+    "name": "Carma"
   },
   "nav": {
     "newTask": "新建任务",
@@ -140,7 +140,7 @@
       "review": "任务结束、有改动等你审时",
       "failed": "任务失败时"
     },
-    "notifyDenied": "系统没有允许这个 App 发通知。到「系统设置 → 通知 → Mat Agent Team」里打开。",
+    "notifyDenied": "系统没有允许这个 App 发通知。到「系统设置 → 通知 → Carma」里打开。",
     "notifyTest": "发一条测试通知",
     "version": "版本 {{version}}",
     "textSize": "字号",
@@ -257,7 +257,7 @@
     "reviewBody": "{{count}} 个文件",
     "reviewBody_other": "{{count}} 个文件",
     "failedTitle": "{{title}} 失败了",
-    "testTitle": "Mat Agent Team",
+    "testTitle": "Carma",
     "testBody": "通知可以正常显示。",
     "planTitle": "{{title}}：计划写好了",
     "planBody": "看过并确认以后，才会开始写代码。",

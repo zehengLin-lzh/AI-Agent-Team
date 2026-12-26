@@ -46,7 +46,7 @@ from agent_team.learning.feedback import detect_feedback, extract_and_store, MAX
 
 # ── Branding & Config ────────────────────────────────────────────────────────
 
-APP_NAME = "Mat Agent Team"
+APP_NAME = "Carma"
 APP_VERSION = "8.0.0"
 BACKEND_URL = os.getenv("AGENT_TEAM_BACKEND_URL", "http://localhost:8000")
 HISTORY_FILE = Path.home() / ".agent_team_history"
@@ -342,11 +342,11 @@ def render_startup_box():
 
     # Build all content as one Text object — use no_wrap to prevent line wrapping
     content = Text(no_wrap=True, overflow="ellipsis")
-    content.append(" __  __       _       _                  _   _____\n", style="bold cyan")
-    content.append("|  \\/  | __ _| |_    / \\   __ _  ___ _ _| |_|_   _|__ __ _ _ __\n", style="bold cyan")
-    content.append("| |\\/| |/ _` |  _|  / _ \\ / _` |/ -_) ' \\  _| | |/ -_) _` | '  \\\n", style="bold cyan")
-    content.append("|_|  |_|\\__,_|\\__| /_/ \\_\\\\__, |\\___|_||_\\__| |_|\\___|\\__,_|_|_|_|\n", style="bold blue")
-    content.append("                         |___/\n", style="bold magenta")
+    content.append("  ____\n", style="bold cyan")
+    content.append(" / ___|__ _ _ __ _ __ ___   __ _\n", style="bold cyan")
+    content.append("| |   / _` | '__| '_ ` _ \\ / _` |\n", style="bold cyan")
+    content.append("| |__| (_| | |  | | | | | | (_| |\n", style="bold blue")
+    content.append(" \\____\\__,_|_|  |_| |_| |_|\\__,_|\n", style="bold magenta")
 
     # Status line appended inside the panel
     from rich.console import Group

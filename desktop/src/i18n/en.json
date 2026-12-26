@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "Mat Agent Team"
+    "name": "Carma"
   },
   "nav": {
     "newTask": "New task",
@@ -140,7 +140,7 @@
       "review": "When a task ends with changes to review",
       "failed": "When a task fails"
     },
-    "notifyDenied": "The system is not letting this app post notifications. Turn them on in System Settings → Notifications → Mat Agent Team.",
+    "notifyDenied": "The system is not letting this app post notifications. Turn them on in System Settings → Notifications → Carma.",
     "notifyTest": "Send a test notification",
     "version": "Version {{version}}",
     "textSize": "Text size",
@@ -257,7 +257,7 @@
     "reviewBody_one": "{{count}} file",
     "reviewBody_other": "{{count}} files",
     "failedTitle": "{{title}} failed",
-    "testTitle": "Mat Agent Team",
+    "testTitle": "Carma",
     "testBody": "Notifications are working.",
     "planTitle": "{{title}}: the plan is ready",
     "planBody": "Nothing is built until you have read and accepted it.",

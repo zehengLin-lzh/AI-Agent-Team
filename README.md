@@ -1,4 +1,4 @@
-# Mat Agent Team
+# Carma
 
 A desktop app for the Mac in which a team of AI agents plans, writes and reviews code in your projects.
 

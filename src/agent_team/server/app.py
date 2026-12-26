@@ -225,7 +225,7 @@ async def _lifespan(app: FastAPI):
         project_store.close()
 
 
-app = FastAPI(title="Mat Agent Team v8.0", lifespan=_lifespan)
+app = FastAPI(title="Carma", lifespan=_lifespan)
 app.include_router(tasks_router)
 app.include_router(repo_router)
 app.include_router(projects_router)
@@ -262,7 +262,7 @@ def _app_version() -> str:
 async def meta():
     """What a UI needs to know before it can do anything else."""
     return {
-        "name": "Mat Agent Team",
+        "name": "Carma",
         "version": _app_version(),
         "modes": [m.value for m in AgentMode],
         "token_required": required_token() is not None,

@@ -1,7 +1,7 @@
 [package]
 name = "mat-agent-desktop"
 version = "0.2.0"
-description = "Desktop shell for Mat Agent Team"
+description = "Desktop shell for Carma"
 license = "BUSL-1.1"
 edition = "2021"
 

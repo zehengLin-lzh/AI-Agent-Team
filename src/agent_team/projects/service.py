@@ -450,7 +450,7 @@ class ProjectService:
         lines = [
             "# Project rules",
             "",
-            "Exported by Mat Agent Team from this project's rule list, for other tools that read rule",
+            "Exported by Carma from this project's rule list, for other tools that read rule",
             "files. Change the rules in the app and export again: edits made here are not read back.",
             "",
         ]

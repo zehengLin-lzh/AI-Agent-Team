@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Mat Agent Team",
+  "productName": "Carma",
   "version": "0.2.0",
   "identifier": "dev.matagent.desktop",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Mat Agent Team",
+        "title": "Carma",
         "width": 1180,
         "height": 800,
         "minWidth": 420,
