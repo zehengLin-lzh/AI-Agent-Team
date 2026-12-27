@@ -62,10 +62,15 @@ TEXT = {
         "soren": "Codes carry a percentage and an expiry date. `checkout` asks `discount.apply(subtotal, code)` and stays small. An expired code changes nothing and the result says why.",
         "question": "What should checkout do when a code has expired?",
         "options": ["Charge full price and say the code was not applied", "Refuse the order"],
-        "atlas": "1. `discount.py`: codes, validation, `apply`\n2. `checkout.py`: take an optional `code`\n3. Tests for a valid code, an unknown code and an expired one\n4. A line in the README",
-        "kai": "Done. An expired or unknown code leaves the price as it was and the result says why, so the shop can tell the customer.\n\n- `discount.py` is new\n- `checkout.py` now returns the amount and a note\n- three new tests, all passing",
+        "atlas": "1. `discount.py`: codes, validation, `apply`\n2. `checkout.py`: a new `checkout_with_code`\n3. Tests for a valid code, an unknown code and an expired one\n4. A line in the README",
+        "kai": "Done. An expired or unknown code leaves the price as it was and the result says why, so the shop can tell the customer.\n\n- `discount.py` is new\n- `checkout.py` has a new `checkout_with_code`, which returns the amount and a note\n- four new tests, all passing",
         "quinn": "Checked the three paths. Rounding happens once, after the discount, so a 15% code on 9.99 charges 8.49 and not 8.50. Ready for you to review.",
         "summary": "Checkout now takes a discount code. An unknown or expired code leaves the price as it was, and the result says why.",
+        "changes": [
+            ("Customers can use a discount code at checkout", "Until now everyone paid full price.", ["checkout.py", "discount.py"]),
+            ("A code that is unknown or has expired never stops an order", "The customer pays full price and is told why.", ["discount.py"]),
+        ],
+        "try": ["Order for $100 with the code `SPRING15`: it should charge $85.00."],
         "rounding_kai": "`subtotal` summed floats, so 0.1 + 0.2 came out as 0.30000000000000004. It now adds in cents and converts once at the end. Added a test with that exact case.",
         "tests_kai": "Writing the cases: an empty cart, a cart whose only line has quantity zero, and a missing `items` key.",
         "tests_more": "\n\nRunning them against the current code to see which already hold…",
@@ -88,7 +93,7 @@ TEXT = {
         "talk_question": "Codes could be a fixed amount or a percentage. `checkout.py` rounds once at the end, so a percentage fits without touching `cart.py`. Should an expired code refuse the order, or charge full price and say so?",
         "talk_plan": "Then an expired code charges full price and the result says why. That keeps `checkout.py` small.",
         "plan_title": "Add discount codes to checkout",
-        "plan_steps": ["`discount.py`: the codes, validation and `apply`", "`checkout.py`: take an optional `code`", "Tests for a valid, an unknown and an expired code"],
+        "plan_steps": ["`discount.py`: the codes, validation and `apply`", "`checkout.py`: a new `checkout_with_code`", "Tests for a valid, an unknown and an expired code"],
         "plan_convention": "An expired or unknown code never fails the order",
         "team": "**Soren:** a percentage with an expiry date covers every case the shop has today.\n\n**Vera:** the risk is rounding twice; keep it in one place.\n\n**Recommendation:** percentage codes, validated in a new `discount.py`, rounded once in `checkout`.",
         "chat": "This is the demo, so the answer is a prepared one. With a model connected, Atlas answers your question here directly. A chat belongs to no project: nothing is read and nothing is changed.",
@@ -102,10 +107,15 @@ TEXT = {
         "soren": "折扣码带一个百分比和一个过期日期。`checkout` 调用 `discount.apply(subtotal, code)`，自己保持简短。过期的码不改变价格，结果里会写明原因。",
         "question": "折扣码已过期时，结算应该怎么做？",
         "options": ["按原价结算，并说明折扣码没有生效", "拒绝这笔订单"],
-        "atlas": "1. `discount.py`：折扣码、校验、`apply`\n2. `checkout.py`：接收可选的 `code`\n3. 测试：有效的码、不存在的码、过期的码\n4. README 里加一行说明",
-        "kai": "做完了。过期或不存在的折扣码不改变价格，结果里会写明原因，商店可以据此告诉顾客。\n\n- 新增 `discount.py`\n- `checkout.py` 现在返回金额和一条说明\n- 新增三个测试，全部通过",
+        "atlas": "1. `discount.py`：折扣码、校验、`apply`\n2. `checkout.py`：新增 `checkout_with_code`\n3. 测试：有效的码、不存在的码、过期的码\n4. README 里加一行说明",
+        "kai": "做完了。过期或不存在的折扣码不改变价格，结果里会写明原因，商店可以据此告诉顾客。\n\n- 新增 `discount.py`\n- `checkout.py` 新增 `checkout_with_code`，返回金额和一条说明\n- 新增四个测试，全部通过",
         "quinn": "三条路径都检查过了。舍入只在打完折之后做一次，所以 9.99 用 15% 的码收 8.49，而不是 8.50。可以交给你审了。",
         "summary": "结算现在支持折扣码。不存在或已过期的折扣码不改变价格，结果里会写明原因。",
+        "changes": [
+            ("结算时可以使用折扣码", "以前所有人都只能按原价付款。", ["checkout.py", "discount.py"]),
+            ("折扣码不存在或已过期时，订单照常完成", "顾客按原价付款，并会看到原因。", ["discount.py"]),
+        ],
+        "try": ["下一笔 100 元的订单，用折扣码 `SPRING15`，应该收 85 元。"],
         "rounding_kai": "`subtotal` 直接把浮点数相加，所以 0.1 + 0.2 得到 0.30000000000000004。现在按「分」累加，最后只转换一次。并为这个例子加了测试。",
         "tests_kai": "正在写用例：空购物车、唯一一行数量为零的购物车、以及缺少 `items` 的情况。",
         "tests_more": "\n\n先对现有代码跑一遍，看哪些已经成立…",
@@ -128,7 +138,7 @@ TEXT = {
         "talk_question": "折扣码可以是固定金额，也可以是百分比。`checkout.py` 只在最后舍入一次，所以用百分比不需要改 `cart.py`。折扣码过期时，是拒绝订单，还是按原价结算并说明原因？",
         "talk_plan": "那就这样：过期的码按原价结算，结果里写明原因。这样 `checkout.py` 可以保持简短。",
         "plan_title": "给结算加上折扣码",
-        "plan_steps": ["`discount.py`：折扣码、校验和 `apply`", "`checkout.py`：接收可选的 `code`", "测试：有效的码、不存在的码、过期的码"],
+        "plan_steps": ["`discount.py`：折扣码、校验和 `apply`", "`checkout.py`：新增 `checkout_with_code`", "测试：有效的码、不存在的码、过期的码"],
         "plan_convention": "过期或不存在的折扣码不能让订单失败",
         "team": "**Soren：** 带过期日期的百分比折扣能覆盖商店现在的所有情况。\n\n**Vera：** 风险在于舍入两次，要只在一个地方做。\n\n**建议：** 用百分比折扣码，在新的 `discount.py` 里校验，在 `checkout` 里只舍入一次。",
         "chat": "这是演示模式，所以这里的回答是预置的。接上模型后，Atlas 会在这里直接回答你的问题。聊天不属于任何项目：不读任何文件，也不改任何东西。",
@@ -158,8 +168,13 @@ CHECKOUT_PY = '''from cart import subtotal
 from discount import apply
 
 
-def checkout(cart, code=None):
-    """The amount to charge for a cart, and a note about the discount code."""
+def checkout(cart):
+    """The amount to charge for a cart."""
+    return round(subtotal(cart["items"]), 2)
+
+
+def checkout_with_code(cart, code):
+    """The amount to charge with a discount code, and a note about the code."""
     amount, note = apply(subtotal(cart["items"]), code)
     return round(amount, 2), note
 '''
@@ -179,12 +194,11 @@ def test_unknown_code_changes_nothing():
 def test_expired_code_charges_full_price():
     assert apply(100, "WELCOME10", today=date(2026, 6, 1)) == (100, "code expired")
 '''
-TEST_CHECKOUT_PY = '''from checkout import checkout
+TEST_CHECKOUT_PY = SEED_FILES["tests/test_checkout.py"] + '''
 
-
-def test_checkout_charges_the_subtotal():
-    cart = {"items": [{"price": 4.5, "qty": 2}]}
-    assert checkout(cart) == (9.0, "")
+def test_a_code_is_rounded_once_after_the_discount():
+    from checkout import checkout_with_code
+    assert checkout_with_code({"items": [{"price": 9.99, "qty": 1}]}, "SPRING15") == (8.49, "15% off")
 '''
 CART_FIXED_PY = '''def subtotal(items):
     """Sum of price * quantity for every line in the cart, exact to the cent."""
@@ -285,6 +299,23 @@ def build_pipeline(text: dict, speed: float):
             await pause(0.8)
         await emitter.emit("tests", report.to_dict())
 
+    async def report(emitter, task) -> None:
+        """The change report: prepared words, with sizes and places counted by the real code."""
+        from agent_team.files.change_report import locate, measure
+        base = Path(task.execution_path)
+        git(base, "add", "-A")
+        names = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=base, capture_output=True, text=True).stdout.split()
+        before = {}
+        for name in names:
+            old = subprocess.run(["git", "show", f"HEAD:{name}"], cwd=base, capture_output=True, text=True)
+            before[base / name] = old.stdout if old.returncode == 0 else None
+        facts = measure(base, before)
+        await emitter.emit("change_report", {
+            **facts, "affects": [], "try": text["try"],
+            "changes": [{"what": what, "why": why, "places": locate("; ".join(where), facts["files"])}
+                        for what, why, where in text["changes"]],
+        })
+
     async def planned(emitter, task) -> None:
         """A task that builds the plan a discussion reached: no question, no planning."""
         await emitter.emit("status", {"message": text["reading"], "phase": "setup"})
@@ -297,6 +328,7 @@ def build_pipeline(text: dict, speed: float):
         await tested(emitter, task, consent)
         await say(emitter, "REV_QUINN", text["quinn"])
         await emitter.emit("outcome", {"summary": text["summary"], "verdict": "approved"})
+        await report(emitter, task)
         await rules_carried(emitter, task, ["EXEC_KAI", "REV_QUINN"])
         await emitter.emit("complete", {"model": MODEL, "token_summary": {"total": 9120}})
 
@@ -338,11 +370,12 @@ def build_pipeline(text: dict, speed: float):
         write(task, {
             "tests/test_checkout.py": TEST_CHECKOUT_PY,
             "README.md": SEED_FILES["README.md"]
-            + "\nPass a discount code as `checkout(cart, code)`. An unknown or expired code\nleaves the price unchanged and the note says why.\n",
+            + "\n`checkout_with_code(cart, code)` takes a discount code. An unknown or expired code\nleaves the price unchanged and the note says why.\n",
         })
         await tested(emitter, task, consent)
         await say(emitter, "REV_QUINN", text["quinn"])
         await emitter.emit("outcome", {"summary": text["summary"], "verdict": "approved"})
+        await report(emitter, task)
         await rules_carried(emitter, task, ["PLAN_ATLAS", "EXEC_KAI", "REV_QUINN"])
         await emitter.emit("complete", {"model": MODEL, "token_summary": {"total": 18452}})
 
