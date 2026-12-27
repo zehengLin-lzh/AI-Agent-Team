@@ -339,6 +339,11 @@
 
 ### Changed
 
+- **The demo shows the new result page** (27 December). The recording in the
+  README ends on what changed and why, with a look at the code on the way,
+  and the scripted demo sends a change report whose sizes and places are
+  counted by the real code.
+
 - **The app is now called Carma** (25 December), in its window, on the
   Mac, in the documents and in the terminal. It was "Mat Agent Team". The
   commands (`mat-agent-cli`, `mat-agent-desktop`), the bundle identifier

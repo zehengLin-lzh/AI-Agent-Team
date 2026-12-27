@@ -132,6 +132,12 @@ async function click(expression, what) {
   await sleep(250);
 }
 
+/** Scroll until an element is in view, at a pace the eye can follow. */
+async function scrollTo(expression) {
+  await page(`void (${expression}).scrollIntoView({ behavior: "smooth", block: "center" })`);
+  await sleep(900);
+}
+
 /** Click a field and make sure the typing that follows goes into it. */
 async function clickField(expression, what) {
   await click(expression, what);
@@ -207,17 +213,17 @@ try {
   await sleep(2200);
   await click(tests, "the button that allows them");
   await moveTo(620, 560);
-  // It finishes on the result page: what was done, and each file it changed.
+  // It finishes on the result page: what changed and why, in words.
   const merge = byText("[role=tabpanel] button", "main");
   await until(merge, "the finished task", 120_000);
-  await sleep(2400);
-  await click(byText("[role=tabpanel] li button", "checkout.py"), "checkout.py in the result");
-  await sleep(2400);
-  // Any stage is one tab away.
-  await click(byText("[role=tab]", "Plan"), "the plan tab");
-  await sleep(1800);
-  await click(byText("[role=tab]", "Result"), "the result tab");
-  await sleep(900);
+  await sleep(3600);
+  // The code is there for whoever wants it.
+  await click(byText("[data-change] button", "See the code"), "the way to the code");
+  await sleep(2600);
+  await click(`document.querySelector('button[aria-label="Hide changes panel"]')`, "the button that puts the code away");
+  await sleep(700);
+  await scrollTo(merge);
+  await sleep(2800);
   await click(merge, "the merge button");
   await until(byText("[role=tabpanel] p", "Merged"), "the merge");
   await moveTo(700, 330);
