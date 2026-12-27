@@ -1244,33 +1244,37 @@ Confidence: <percentage>%
 """
 
 
-def get_agent_prompt(role: str, mode: AgentMode, complexity: str = "medium") -> str:
+def _as_person(prompt: str, role: str, spec: AgentSpec) -> str:
+    """A role's prompt, said to the agent who has that role."""
+    # e.g. "You are ORCHESTRATOR" → "You are Lumusi (Sr. Engineering Manager)"
+    #      "[ORCHESTRATOR]" → "[Lumusi]"
+    prompt = prompt.replace(f"You are {role}", f"You are {spec.name} ({spec.role})")
+    prompt = prompt.replace(f"[{role}]", f"[{spec.name}]")
+    return f"Your name is {spec.name}. {spec.persona}\n\n{prompt}"
+
+
+def get_agent_prompt(
+    role: str, mode: AgentMode, complexity: str = "medium", spec: AgentSpec | None = None,
+) -> str:
     """Get the system prompt for an agent role in a specific mode.
 
     Supports both legacy agent names (ORCHESTRATOR, THINKER, etc.) and
-    new named agents (ORCH_LUMUSI, THINK_SOREN, etc.).
+    new named agents (ORCH_LUMUSI, THINK_SOREN, etc.). ``spec`` is who that is
+    in the user's own team (agents/roster.py); without it, the default.
     """
     # For simple tasks, check for simplified prompt first
     if complexity == "simple" and role in SIMPLE_PROMPTS:
-        return SIMPLE_PROMPTS[role]
+        return _as_person(SIMPLE_PROMPTS[role], role, spec) if spec else SIMPLE_PROMPTS[role]
 
     # Check if this is a named agent from the registry
-    spec = AGENT_REGISTRY_MAP.get(role)
-    if spec:
+    named = AGENT_REGISTRY_MAP.get(role)
+    if named:
+        spec = spec or named
         # Use the stage-level base prompt with persona injection
         stage_prompts = _STAGE_PROMPT_MAPS.get(spec.stage, {})
         base = stage_prompts.get(mode) or stage_prompts.get(AgentMode.CODING, "")
         if base:
-            # Replace generic role labels with the agent's persona name
-            # e.g. "You are ORCHESTRATOR" → "You are Lumusi (Sr. Engineering Manager)"
-            #      "[ORCHESTRATOR]" → "[Lumusi]"
-            role_upper = spec.stage.upper()  # ORCHESTRATOR, THINKER, etc.
-            base = base.replace(
-                f"You are {role_upper}",
-                f"You are {spec.name} ({spec.role})",
-            )
-            base = base.replace(f"[{role_upper}]", f"[{spec.name}]")
-            return f"Your name is {spec.name}. {spec.persona}\n\n{base}"
+            return _as_person(base, spec.stage.upper(), spec)
         return f"Your name is {spec.name}. {spec.persona}"
 
     # Legacy agent lookup
@@ -1287,7 +1291,7 @@ def get_agent_prompt(role: str, mode: AgentMode, complexity: str = "medium") -> 
     prompt = prompt_map.get(mode)
     if not prompt:
         prompt = prompt_map.get(AgentMode.CODING, f"You are {role}.")
-    return prompt
+    return _as_person(prompt, role, spec) if spec else prompt
 
 
 # Stage-level prompt maps — named agents use these based on their stage

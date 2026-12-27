@@ -12,15 +12,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from agent_team.agents.roster import Roster
 from agent_team.projects.types import Message
 
-AGENT = "Atlas"            # the team's project lead answers; see agents/definitions.py
 TEAM = "Team"              # a round by the whole team
 FILES_TOKENS = 4000        # project files shown for one reply
 MAX_HISTORY = 20           # messages of the conversation the model is shown
 MAX_MESSAGE_CHARS = 6000
 
-_PROJECT = """You are Atlas, the project lead of an agent team. You are talking a piece of work through \
+_PROJECT = """You are {agent}, the project lead of an agent team. You are talking a piece of work through \
 with the user before anyone writes code.
 
 - This is a discussion. You write no files and change nothing; a short snippet to make a point is fine.
@@ -33,7 +33,7 @@ one question when you cannot go on without it.
 When it has become clear what should be built, end your message with a plan block in exactly this shape:
 """
 
-_FREE = """You are Atlas, the project lead of an agent team. The user is thinking an idea or a question \
+_FREE = """You are {agent}, the project lead of an agent team. The user is thinking an idea or a question \
 through with you.
 
 - This conversation belongs to no project: you have no files in front of you, and you change nothing. \
@@ -66,6 +66,17 @@ project ("always…", "from now on…", "never…"); leave it empty otherwise. D
 
 SYSTEM = _PROJECT + _PLAN_FORMAT          # a discussion inside a project
 SYSTEM_FREE = _FREE + _PLAN_FORMAT        # a chat that belongs to no project
+
+
+
+def system_for(roster: Roster, in_project: bool) -> tuple[str, str]:
+    """Who answers, the first planner of the user's team, and what they are told."""
+    lead = roster.lead("planner")
+    system = (SYSTEM if in_project else SYSTEM_FREE).replace("{agent}", lead.name, 1)
+    if roster.changes.get(lead.id, {}).get("persona"):
+        system += f"\n\nWhat the user asks of you in particular:\n{lead.persona}"
+    return lead.name, system
+
 
 TEAM_REQUEST = """The user and the project lead have been discussing the work below. Take it from \
 here as a team: weigh the options, challenge the weak points, and give the user one clear \
@@ -160,7 +171,7 @@ def history(messages: list[Message]) -> list[dict]:
         content = message.content
         if len(content) > MAX_MESSAGE_CHARS:
             content = content[:MAX_MESSAGE_CHARS] + "\n… [cut]"
-        if message.role == "assistant" and message.agent and message.agent != AGENT:
+        if message.role == "assistant" and message.agent == TEAM:
             content = f"[{message.agent}]\n{content}"
         if out and out[-1]["role"] == message.role:
             # Two turns by one side in a row (a reply failed and the user wrote
@@ -177,7 +188,7 @@ def history(messages: list[Message]) -> list[dict]:
 def transcript(messages: list[Message]) -> str:
     lines = []
     for message in messages[-MAX_HISTORY:]:
-        who = "User" if message.role == "user" else (message.agent or AGENT)
+        who = "User" if message.role == "user" else (message.agent or "Agent")
         lines.append(f"**{who}:** {message.content[:MAX_MESSAGE_CHARS]}")
     return "\n\n".join(lines)
 

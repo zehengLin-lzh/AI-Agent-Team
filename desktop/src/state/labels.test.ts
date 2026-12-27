@@ -93,3 +93,25 @@ describe("the words of an architecture review", () => {
     }
   });
 });
+
+describe("marks of the formats inside Chinese text", () => {
+  it("are named in Chinese, once", () => {
+    const pairs: [string, string][] = [
+      ["- 说明:项目未声明 Python 版本 [UNVERIFIED],保险起见。", "- 说明:项目未声明 Python 版本 [未核实],保险起见。"],
+      ["- 版本均未声明/未核实 [UNVERIFIED]。", "- 版本均未声明/未核实。"],
+      ["- FastAPI [UNVERIFIED: 没有工具可查]", "- FastAPI [未核实: 没有工具可查]"],
+      ["- UNVERIFIED:测试实际通过情况", "- 未核实:测试实际通过情况"],
+      ["**UNVERIFIED check:** 没有发现", "**未核实内容检查:** 没有发现"],
+      ["**发现(Findings)**", "**发现**"],
+      ["集成说明（Integration notes）:", "集成说明:"],
+    ];
+    for (const [written, read] of pairs) expect(localLabels(written, "zh")).toBe(read);
+  });
+
+  it("leaves code, English sentences and other brackets alone", () => {
+    for (const line of [
+      "去掉 `[UNVERIFIED]` 标记", "The version is UNVERIFIED here", "人工服务(Concierge MVP)：先做", "来源（Origin）不允许",
+    ]) expect(localLabels(line, "zh")).toBe(line);
+    expect(localLabels("Python [UNVERIFIED]", "en")).toBe("Python [UNVERIFIED]");
+  });
+});

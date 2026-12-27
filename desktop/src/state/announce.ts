@@ -5,6 +5,7 @@ import { explainFailure } from "./failures";
 import { withoutCodeMarks } from "./labels";
 import { loadPrefs, noticesFor, oneLine, waitingCount, worthSending, type Notice } from "./notify";
 import { asksAboutTests, waitsForPlan } from "./tasks";
+import { agentName } from "./timeline";
 
 const sent = new Set<string>();
 
@@ -19,7 +20,7 @@ function wording(notice: Notice): { title: string; body: string } {
   }
   if (notice.kind === "question") {
     return {
-      title: t("notify.questionTitle", { title: task.title, agent: task.pending_question?.agent || t("notify.anAgent") }),
+      title: t("notify.questionTitle", { title: task.title, agent: agentName(task.pending_question?.agent ?? "", task.pending_question?.display_name) || t("notify.anAgent") }),
       body: oneLine(withoutCodeMarks(task.pending_question?.question ?? "")),
     };
   }

@@ -3,6 +3,7 @@ import { isActive } from "../types";
 import type { ChangedFile } from "../types";
 import { localLabels, outsideFences } from "./labels";
 import { agentName, type Timeline, type TimelineItem } from "./timeline";
+import { mentionedName } from "./team";
 
 /**
  * The conversation as the reader should see it: one section per stage of
@@ -208,8 +209,6 @@ const RULE_AT_END = /\n[ \t]*={6,}[ \t]*\s*$/;
 // "-> Executor: EXECUTOR" at the end of a plan step tells the pipeline who runs it.
 const ASSIGNED_TO = /[ \t]*(?:->|→)[ \t]*Executor[ \t]*[:：][ \t]*[A-Z][A-Z_]*\b/g;
 const AGENT_ID = /\b(?:ORCHESTRATOR|THINKER|PLANNER|EXECUTOR|REVIEWER|(?:ORCH|THINK|PLAN|EXEC|REV)_[A-Z]+)\b/g;
-// The thinker has no turn of its own on the short route, so no name there; on the full team it is Soren.
-const ROLE_NAMES: Record<string, string> = { THINKER: "Soren" };
 
 /** Runs a change over the text outside code fences and inline code only. */
 function outsideCode(text: string, change: (prose: string) => string): string {
@@ -231,7 +230,7 @@ function outsideCode(text: string, change: (prose: string) => string): string {
 function namedAgents(text: string): string {
   return outsideCode(text, (prose) =>
     prose.replace(ASSIGNED_TO, "").replace(AGENT_ID, (id) => {
-      const name = ROLE_NAMES[id] ?? agentName(id);
+      const name = mentionedName(id) ?? agentName(id);
       if (name !== id) return name;
       const given = id.split("_")[1];
       return given ? given[0] + given.slice(1).toLowerCase() : id;

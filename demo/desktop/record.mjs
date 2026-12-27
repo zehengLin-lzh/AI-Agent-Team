@@ -171,7 +171,7 @@ try {
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await send("Page.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", {
-    source: `localStorage.setItem("matAgent.language", "en"); ${POINTER}`,
+    source: `localStorage.setItem("matAgent.language", "en"); localStorage.setItem("matAgent.onboarding", '{"stage":"done"}'); ${POINTER}`,
   });
   await send("Page.navigate", { url: appUrl });
   await until(byText("nav button", "to review"), "the task list");

@@ -203,6 +203,19 @@ select {
   }
 }
 
+/* The tour darkens the window around the one part it is pointing at. */
+.tour-hole {
+  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.55);
+}
+.tour-hole-slides {
+  transition: left 0.22s ease, top 0.22s ease, width 0.22s ease, height 0.22s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-hole-slides {
+    transition: none;
+  }
+}
+
 /* Agent output is Markdown. Measure is capped for comfortable reading. */
 .prose-agent {
   max-width: 78ch;

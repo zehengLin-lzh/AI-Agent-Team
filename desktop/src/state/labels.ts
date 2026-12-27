@@ -128,6 +128,7 @@ const NOTHING = /^([ \t]*(?:[-*][ \t]+)?)none found(?=[ \t]*(?:$|[.。,，;；:�
 // write them, capital first: "mode: x" in an agent's own prose is left alone.
 const LINE_LABELS_ZH: Record<string, string> = {
   "Alternative rejected": "没有采用的做法",
+  "Alternatives considered": "考虑过的其他做法",
   "Best practices notes": "最佳实践说明",
   "Caveats": "需要注意",
   "Complexity": "复杂度",
@@ -137,6 +138,7 @@ const LINE_LABELS_ZH: Record<string, string> = {
   "Confirmed approach": "确定的做法",
   "Context used": "用到的上下文",
   "Dependencies": "依赖关系",
+  "Disagreements": "分歧",
   "Dependencies needed": "需要的依赖",
   "Done": "完成标准",
   "Feasibility": "可行性",
@@ -151,6 +153,7 @@ const LINE_LABELS_ZH: Record<string, string> = {
   "Missing": "缺少",
   "Mode": "模式",
   "Next": "接下来",
+  "Note": "说明",
   "Non-functional": "非功能要求",
   "Performance": "性能",
   "Problem": "问题",
@@ -158,6 +161,7 @@ const LINE_LABELS_ZH: Record<string, string> = {
   "Reliability": "可靠性",
   "Scalability": "可扩展性",
   "Security": "安全",
+  "Self-check": "自检",
   "Simplicity": "简单程度",
   "Status": "状态",
   "Strength of argument": "论证强度",
@@ -219,6 +223,24 @@ export function outsideFences(text: string, change: (prose: string) => string): 
     .join("");
 }
 
+// What an agent could not check: "[UNVERIFIED]", "[UNVERIFIED: why]", "- UNVERIFIED: …".
+// "未核实 [UNVERIFIED]" says it twice already. In capitals only, as the prompts have it.
+const SAID_TWICE = /(未核实|未验证)[ \t]*[[(（]UNVERIFIED[\])）]/g;
+const UNVERIFIED = /\bUNVERIFIED( check)?\b/g;
+// A heading in Chinese with the format's own label behind it: "**发现(Findings)**", "集成说明(Integration notes):".
+const GLOSS = /^([ \t]*(?:#{1,6}[ \t]+|[-*][ \t]+)?(?:\*\*)?[\u4e00-\u9fff]{2,12})[ \t]*[(（]([A-Z][A-Za-z -]{2,40})[)）](?=(?:\*\*)?[ \t]*(?:[:：]|$))/;
+
+/** The marks a reader does not need in English, in one line and outside `code`. */
+function marksNamed(line: string): string {
+  const named = line.replace(GLOSS, (found, chinese: string, label: string) =>
+    HEADINGS_ZH[label.toLowerCase()] || LINE_LABELS_ZH[label] ? chinese : found);
+  if (!named.includes("UNVERIFIED")) return named;
+  return outsideCode(named, (part) =>
+    part.replace(SAID_TWICE, "$1").replace(UNVERIFIED, (found, check: string | undefined, at: number, all: string) =>
+      // Bare in an English sentence it stays: half a translation reads worse than none.
+      all[at - 1] === "[" || CHINESE.test(line) ? (check ? "未核实内容检查" : "未核实") : found));
+}
+
 export function localLabels(text: string, language: string | undefined): string {
   if (!language?.toLowerCase().startsWith("zh")) return text;
   return outsideFences(text, (prose) =>
@@ -246,7 +268,7 @@ export function localLabels(text: string, language: string | undefined): string 
         `（${MARKS_ZH[mark]}${detail ? `，${MARK_DETAILS_ZH[detail.trim().toLowerCase()] ?? detail.trim()}` : ""}）`)
       .replace(STEP, (_m, before: string, n: string) => `${before}第 ${n} 步：`)
       .split("\n")
-      .map((line) => lineLabel(CHINESE.test(line) ? stepsNamed(line) : line))
+      .map((line) => lineLabel(marksNamed(CHINESE.test(line) ? stepsNamed(line) : line)))
       .join("\n"),
   );
 }
@@ -269,7 +291,12 @@ function lineLabel(line: string): string {
 
 /** "Step 2" and "Step 1–3" inside a Chinese sentence, leaving `code` alone. */
 function stepsNamed(line: string): string {
-  return line.split(/(`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(STEP_NAMED, "第 $1 步"))).join("");
+  return outsideCode(line, (part) => part.replace(STEP_NAMED, "第 $1 步"));
+}
+
+/** Runs a change over a line, leaving its `code` spans alone. */
+function outsideCode(line: string, change: (part: string) => string): string {
+  return line.split(/(`[^`\n]*`)/).map((part, i) => (i % 2 ? part : change(part))).join("");
 }
 
 /**
@@ -322,6 +349,9 @@ const REFUSALS_ZH: [RegExp, (...found: string[]) => string][] = [
   [/^Task has no changes waiting for review$/, () => "这个任务没有待审的改动。"],
   [/^Task is not running$/, () => "任务已经不在运行了。"],
   [/^The task's worktree no longer exists\.$/, () => "这个任务的工作文件夹已经不存在了。"],
+  [/^This name cannot be used\.$/, () => "这个名字不能用。请换一个，不超过 24 个字，也不要带方括号。"],
+  [/^Another agent already has this name\.$/, () => "已经有 agent 叫这个名字了，换一个吧。"],
+  [/^Each step needs at least one agent\.$/, () => "每一步至少要留一个 agent。"],
 ];
 
 export function localRefusal(text: string, language: string | undefined): string {

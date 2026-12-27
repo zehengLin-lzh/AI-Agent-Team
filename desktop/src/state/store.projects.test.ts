@@ -214,6 +214,16 @@ describe("where the window is", () => {
     expect(getProject).toHaveBeenCalledWith("p1");
   });
 
+  it("builds a kept plan in a new task, and shows that task", async () => {
+    const buildPlan = vi.fn(async () => makeTask({ id: "t8", project_id: "p1" }));
+    const getProject = vi.fn(async () => makeProject({ id: "p1" }));
+    useStore.setState({ api: { buildPlan, getProject } as unknown as ApiClient });
+    await useStore.getState().buildPlan("p1", "a1");
+    expect(buildPlan).toHaveBeenCalledWith("p1", "a1");
+    expect(useStore.getState().selected).toBe("t8");
+    expect(useStore.getState().tasks[0].id).toBe("t8");
+  });
+
   it("deletes a discussion: it leaves the list, its tab closes, and the window moves on", async () => {
     const deleteDiscussion = vi.fn(async () => null);
     const getProject = vi.fn(async () => makeProject({ id: "p1" }));

@@ -24,7 +24,7 @@ Everything the [README](../README.md) leaves out.
 bin/mat-agent-desktop
 ```
 
-Opens the desktop app if you have built it; otherwise builds the browser version on first run (needs Node.js 20+), starts the backend and opens `http://localhost:8000/app/`. You can run several tasks at once, watch each agent write, answer its questions, switch model, and manage API keys in Settings. Chinese and English; light and dark follow the system.
+Opens the desktop app if you have built it; otherwise builds the browser version on first run (needs Node.js 20+), starts the backend and opens `http://localhost:8000/app/`. You can run several tasks at once, watch each agent write, answer its questions, switch model, and manage API keys in Settings. Chinese and English; light and dark follow the system. The first time, a welcome asks for the language, shows what the app does with a practice run, connects a model (a key is checked with the provider before it is kept) and picks a folder; then a tour points at each part of the window. The question mark at the bottom left, or Settings, shows it again.
 
 A task's page shows one stage at a time. The stages (analysis, plan, build, review, result) are tabs across the top; the page follows the one being worked on until you pick another, and turns to the result when the run ends. Above them, one line says what the team understood you to want, and opens to the full account. When the team needs a decision it asks once, in a window of its own, as choices: pick one, pick several, write your own, or leave it to the agents. You can put the window aside and come back to it. The result page says in a sentence what was done, whether the review passed, what each file gained and lost, how long the run took and what it used, with the merge, keep and discard choices underneath. A task that only plans has the plan itself, in full, as its result.
 
@@ -54,6 +54,8 @@ npm --prefix desktop run bundle
 This makes `desktop/src-tauri/target/release/bundle/dmg/Carma_<version>_aarch64.dmg` (about 22 MB). That app carries the backend and its own `uv`, so the other person needs neither this repository nor Python. The program is built without the paths of the machine that made it, so your home folder and user name do not travel with it. The first time it opens it downloads Python and the libraries (a minute or two, needs the internet); after that it opens in a second or two. Everything it writes (API keys, `mcp.json`, databases, the Python environment) goes to `~/Library/Application Support/dev.matagent.desktop/`, never into the app. They still need an API key or a running Ollama; the app says so until one is there. The app is not signed by Apple, so macOS asks before the first open: see [docs/INSTALL.md](INSTALL.md) ([中文](INSTALL.zh.md)). Updating means installing a newer dmg over the old app; the data stays.
 
 A bundled app opened from `bin/mat-agent-desktop` still runs this checkout with your own keys and data, because the script sets `AGENT_TEAM_HOME`.
+
+**The team.** Settings → Team lists the agents of the five steps. Each can be renamed, given another persona (who it is and what it looks after) and turned off; "Reset" brings back the default. Every step keeps at least one agent. Most tasks use only the first agent of a step that is on, and the others join on large tasks, so turning those off makes large tasks quicker and cheaper. The fixed instructions (how files are written, when to ask you, how a review ends) are not editable. Changes apply from the next task on and are kept in `data/team.json`.
 
 **Notifications.** The desktop app posts a system notification when an agent is waiting for your answer, when a task ends with changes to review, and when a task fails, unless you are looking at that task. The Dock icon shows how many tasks are waiting on you. Switches and a test button are in Settings.
 
@@ -349,6 +351,7 @@ Rules read from configuration files are read again whenever the rules are listed
 | PATCH, DELETE | `/projects/{id}/rules/{rule}` | `{status: active\|off\|ignored\|proposed, text, paths}`; deleting a suggestion marks it ignored |
 | POST | `/projects/{id}/rules/accept-all`, `/rules/export` | Accept every suggestion; write the rule file |
 | GET | `/projects/{id}/artifacts`, `/artifacts/{id}` | What tasks produced |
+| POST | `/projects/{id}/artifacts/{a}/build` | Build a plan a task stopped at, in a new coding task |
 | POST | `/projects/{id}/discussions` | Start a discussion: `{content}` |
 | POST | `/discussions` | Start a chat that belongs to no project: `{content}` |
 | GET | `/discussions`, `/discussions/{id}` | Discussions and chats (a chat has `project_id: null`; poll while `pending`) |

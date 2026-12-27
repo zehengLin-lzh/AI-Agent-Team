@@ -11,6 +11,7 @@ for pure research tasks, use fewer agents for simple questions).
 from __future__ import annotations
 
 from agent_team.agents.task_graph import TaskGraph, TaskNode, AgentConfig
+from agent_team.agents.roster import Roster
 from agent_team.agents.complexity import TaskClassification, TaskComplexity
 from agent_team.agents.definitions import (
     AgentMode, AGENT_REGISTRY_MAP, MODE_TEMPERATURES,
@@ -46,14 +47,16 @@ class TaskRouter:
         plan_only: bool = False,
         reuse_plan: bool = False,
         domain_plugin=None,
+        roster: Roster | None = None,
     ) -> TaskGraph:
         """Build a task graph using static routing (mirrors current phase orders).
 
         Returns a TaskGraph that is structurally identical to the current
-        SIMPLE/MEDIUM/COMPLEX phase orders, ensuring zero behavior change.
+        SIMPLE/MEDIUM/COMPLEX phase orders, with the agents the user
+        has turned off (``roster``) left out.
         """
         return self._build_static_graph(
-            classification, mode, plan_only, reuse_plan, domain_plugin,
+            classification, mode, plan_only, reuse_plan, domain_plugin, roster or Roster(),
         )
 
     def _build_static_graph(
@@ -63,6 +66,7 @@ class TaskRouter:
         plan_only: bool,
         reuse_plan: bool,
         domain_plugin=None,
+        roster: Roster = Roster(),
     ) -> TaskGraph:
         """Convert static phase orders into a TaskGraph."""
         complexity = classification.complexity
@@ -75,6 +79,8 @@ class TaskRouter:
             phase_order = list(MEDIUM_PHASE_ORDER.get(mode, MEDIUM_PHASE_ORDER[AgentMode.CODING]))
         else:
             phase_order = list(COMPLEX_PHASE_ORDER.get(mode, COMPLEX_PHASE_ORDER[AgentMode.CODING]))
+
+        phase_order = roster.staff(phase_order)
 
         # Filter for plan_only or reuse_plan
         _exec_rev_ids = {"EXECUTOR", "EXEC_KAI", "EXEC_DEV", "EXEC_SAGE",

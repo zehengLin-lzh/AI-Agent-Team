@@ -24,8 +24,8 @@ npm --prefix desktop run bundle   # the .dmg is in desktop/src-tauri/target/rele
 ```
 
 1. Drag the app to Applications and open it. macOS asks once, because it is not signed by Apple: [how to allow it](docs/INSTALL.md) ([中文](docs/INSTALL.zh.md)).
-2. Paste an API key in Settings (the gear at the bottom left), or install [Ollama](https://ollama.com) and run `ollama pull qwen2.5-coder:7b`.
-3. Pick a folder, say what you want, press Start.
+2. Choose English or Chinese and follow the welcome. It shows what the app does with a practice run, connects an AI (an API key, or [Ollama](https://ollama.com) on your Mac), and picks a folder.
+3. Say what you want, press Start. The question mark at the bottom left shows the welcome again.
 
 Git repositories need Git: `xcode-select --install`.
 

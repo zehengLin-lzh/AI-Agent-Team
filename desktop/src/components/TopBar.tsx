@@ -175,7 +175,7 @@ export function TopBar({
           {isMac ? "⌘K" : "Ctrl K"}
         </kbd>
       </button>
-      <IconButton label={t("nav.settings")} className="md:hidden" onClick={onSettings}>
+      <IconButton label={t("nav.settings")} className="md:hidden" data-tour="settings" onClick={onSettings}>
         <Settings size={16} aria-hidden />
       </IconButton>
     </header>

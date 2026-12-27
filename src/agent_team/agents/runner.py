@@ -18,6 +18,7 @@ from agent_team.config import (
     SUBAGENT_MAX_INPUT_TOKENS, SUBAGENT_MAX_OUTPUT_TOKENS,
     USE_TASK_GRAPH,
 )
+from agent_team.agents import roster
 from agent_team.agents.definitions import (
     AgentMode, AGENT_COLORS, MODE_PHASE_ORDER, SIMPLE_PHASE_ORDER, MODE_TEMPERATURES,
     MEDIUM_PHASE_ORDER, COMPLEX_PHASE_ORDER,
@@ -184,6 +185,8 @@ class AgentTeam:
         tests=None,
     ):
         self.emitter = emitter
+        # The user's team as it is now; a change made meanwhile waits for the next run.
+        self.roster = roster.load()
         # projects/service.TestConsent: whether the user lets this project's tests
         # be run. None for a run with nobody to ask, which never runs them.
         self.tests = tests
@@ -229,6 +232,11 @@ class AgentTeam:
         self.mcp_tools_prompt = ""
         self.mcp_registry = None
         self.token_tracker = SessionTokenTracker()
+
+    def _name_of(self, agent: str) -> str:
+        """What an agent goes by in this run; a role nobody changed keeps its id."""
+        spec = self.roster.acting(agent)
+        return spec.name if spec else agent
 
     async def send_status(self, message: str, phase: str = ""):
         await self.ws.send_json({
@@ -751,7 +759,8 @@ class AgentTeam:
         ``carry_on`` is (what the agent already wrote, what to tell it now):
         the agent sees its own unfinished answer and is asked to go on from it.
         """
-        system_prompt = get_agent_prompt(agent_name, self.mode, complexity=self.complexity.value)
+        system_prompt = get_agent_prompt(agent_name, self.mode, complexity=self.complexity.value,
+                                         spec=self.roster.acting(agent_name))
         # The agents that read the request first get a shorter rule: their
         # prompts decide whether to ask the user anything, so only the
         # language is named. Without it the request came back restated in
@@ -770,7 +779,7 @@ class AgentTeam:
             system_prompt += "\n\n" + SUBAGENT_INSTRUCTION
 
         # Inject MCP tool descriptions into system prompt for agents that can use them
-        spec = AGENT_REGISTRY_MAP.get(agent_name)
+        spec = self.roster.spec(agent_name)
         mcp_stages = ("orchestrator", "thinker", "planner", "executor")
         mcp_legacy = ("ORCHESTRATOR", "THINKER", "PLANNER", "EXECUTOR")
         if self.mcp_tools_prompt:
@@ -817,7 +826,7 @@ class AgentTeam:
         if answered:
             messages.insert(1, {"role": "system", "content": answered})
 
-        display_name = spec.name if spec else agent_name
+        display_name = self._name_of(agent_name)
         proceed_msg = f"Please proceed as {display_name}."
         if extra_instruction:
             proceed_msg += f"\n\n{extra_instruction}"
@@ -1119,8 +1128,7 @@ class AgentTeam:
 
     async def _run_subagent(self, parent_agent: str, task: dict) -> str:
         """Run a lightweight subagent — uses fast model, no streaming, no tools."""
-        spec = AGENT_REGISTRY_MAP.get(parent_agent)
-        parent_name = spec.name if spec else parent_agent
+        parent_name = self._name_of(parent_agent)
         focus = task.get("focus", task["task"])
 
         result = await call_llm(
@@ -1188,6 +1196,7 @@ class AgentTeam:
                     "question": questions_as_text(questions),
                     "questions": questions,
                     "agent": agent_name,
+                    "display_name": self._name_of(agent_name),
                 })
                 data = json.loads(await self.ws.receive_text())
                 self.clarifications.append({
@@ -1293,6 +1302,7 @@ class AgentTeam:
             "questions": [{"id": "q1", "text": question, "multi": False,
                            "options": [TESTS_ALLOWED, TESTS_REFUSED]}],
             "agent": "REV_QUINN",
+            "display_name": self.roster.lead("reviewer").name,
         })
         answer = str(json.loads(await self.ws.receive_text()).get("content", "")).strip()
         allowed = answer.lower() == TESTS_ALLOWED.lower()
@@ -1387,7 +1397,7 @@ class AgentTeam:
             "reviewer": "Quality review",
         }.get(stage_name, stage_name.title())
         agent_names = ', '.join(
-            AGENT_REGISTRY_MAP[a].name for a in agent_ids if a in AGENT_REGISTRY_MAP
+            self.roster.spec(a).name for a in agent_ids if a in AGENT_REGISTRY_MAP
         )
         await self.send_status(f"{phase_label} ({agent_names})...", stage_name)
 
@@ -1422,7 +1432,7 @@ class AgentTeam:
         )
 
         all_perspectives = "\n\n---\n\n".join(
-            f"[{AGENT_REGISTRY_MAP[aid].name}]:\n{out}"
+            f"[{self.roster.spec(aid).name}]:\n{out}"
             for aid, out in think_outputs.items()
         )
 
@@ -1452,7 +1462,7 @@ class AgentTeam:
         self, lead_agent_id: str, outputs: dict[str, str], stage_name: str,
     ) -> str:
         """Synthesize multiple agent outputs into a single stage output."""
-        spec = AGENT_REGISTRY_MAP.get(lead_agent_id)
+        spec = self.roster.spec(lead_agent_id)
         if not spec:
             # Fallback: just concatenate
             return "\n\n".join(outputs.values())
@@ -1462,9 +1472,7 @@ class AgentTeam:
         # Build the perspectives text
         perspectives = []
         for aid, out in outputs.items():
-            s = AGENT_REGISTRY_MAP.get(aid)
-            name = s.name if s else aid
-            perspectives.append(f"[{name}]:\n{out}")
+            perspectives.append(f"[{self._name_of(aid)}]:\n{out}")
         perspectives_text = "\n\n---\n\n".join(perspectives)
 
         synth_output = await self.run_agent(
@@ -1820,6 +1828,8 @@ class AgentTeam:
                 self.mode, COMPLEX_PHASE_ORDER[AgentMode.CODING]
             ))
 
+        full_phase_order = self.roster.staff(full_phase_order)
+
         _exec_rev_ids = {"EXECUTOR", "EXEC_KAI", "EXEC_DEV", "EXEC_SAGE",
                          "REVIEWER", "REV_QUINN", "REV_LENA"}
         if self.reuse_plan and self.prior_phase_outputs:
@@ -2010,6 +2020,7 @@ class AgentTeam:
                     plan_only=self.plan_only,
                     reuse_plan=self.reuse_plan,
                     domain_plugin=domain_plugin,
+                    roster=self.roster,
                 )
 
                 await self.ws.send_json({

@@ -12,6 +12,7 @@ import type {
 import { analysisRunning, isActive } from "../types";
 import { applyEvents, emptyTimeline, type Timeline } from "./timeline";
 import { pageProject, parseHash, parseTab, tabKey, viewHash, viewOf, type Page, type ProjectPage, type View } from "./views";
+import { setMentionedNames, type TeamChanges } from "./team";
 
 /** "failed": the desktop shell could not start the backend at all. */
 export type Connection = "connecting" | "ok" | "offline" | "unauthorized" | "failed";
@@ -99,6 +100,8 @@ interface State {
   startup: StartupProgress | null;
   /** Whether a model is available to run tasks; null until known. */
   setup: SetupStatus | null;
+  /** What the user changed about the agents; null until read, or when the backend cannot say. */
+  team: TeamChanges | null;
   meta: Meta | null;
   model: ModelInfo | null;
   tasks: Task[];
@@ -146,6 +149,8 @@ interface State {
   refresh: () => Promise<void>;
   refreshModel: () => Promise<void>;
   refreshSetup: () => Promise<void>;
+  refreshTeam: () => Promise<void>;
+  setTeam: (team: TeamChanges) => void;
   select: (id: string | null) => void;
   /** Go to any view: a task, the new-task form, a project page, a discussion. */
   show: (view: View) => void;
@@ -170,6 +175,8 @@ interface State {
    * that belongs to no project is carried out in the `project` named.
    */
   implementPlan: (id: string, project?: string) => Promise<void>;
+  /** Build a plan kept among a project's artifacts, in a new task, and show that task. */
+  buildPlan: (project: string, artifact: string) => Promise<void>;
   /** Delete a discussion or a chat, and close its tab. */
   deleteDiscussion: (id: string) => Promise<void>;
   /** A rail button: show that list, or hide the side panel when it is the one already shown. */
@@ -411,7 +418,7 @@ export const useStore = create<State>((set, get) => {
     set({
       backend, api: new ApiClient(backend), connection: "connecting",
       meta: null, model: null, tasks: [], selected: null, page: null, timelines: {}, streamStates: {},
-      changes: {}, pickedFile: null, setup: null, projects: [], discussions: [], threads: {},
+      changes: {}, pickedFile: null, setup: null, team: null, projects: [], discussions: [], threads: {},
     });
     try {
       set({ meta: await get().api!.meta() });
@@ -422,6 +429,7 @@ export const useStore = create<State>((set, get) => {
     await get().refreshProjects();
     void get().refreshModel();
     void get().refreshSetup();
+    void get().refreshTeam();
     if (get().connection === "ok") {
       // Tabs for tasks, projects and discussions this backend no longer has are dropped.
       setTabs(get().tabs.filter((key) => exists(parseTab(key))));
@@ -464,6 +472,7 @@ export const useStore = create<State>((set, get) => {
     startupError: "",
     startup: null,
     setup: null,
+    team: null,
     meta: null,
     model: null,
     tasks: [],
@@ -542,6 +551,7 @@ export const useStore = create<State>((set, get) => {
           if (!get().meta) set({ meta: await api.meta() });
           void get().refreshModel();
           void get().refreshSetup();
+          void get().refreshTeam();
         }
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) set({ connection: "unauthorized" });
@@ -555,6 +565,19 @@ export const useStore = create<State>((set, get) => {
       } catch {
         /* an older backend has no such endpoint; say nothing */
       }
+    },
+
+    refreshTeam: async () => {
+      try {
+        get().setTeam(await get().api!.team());
+      } catch {
+        /* an older backend has no such endpoint; the settings say so */
+      }
+    },
+
+    setTeam: (team) => {
+      setMentionedNames(team);
+      set({ team });
     },
 
     refreshModel: async () => {
@@ -652,6 +675,13 @@ export const useStore = create<State>((set, get) => {
       // its own project or in the one a free chat was carried out in.
       const where = discussion.project_id ?? project ?? task.project_id;
       if (where) void get().refreshProject(where);
+    },
+
+    buildPlan: async (project, artifact) => {
+      const task = await get().api!.buildPlan(project, artifact);
+      set((s) => ({ tasks: [task, ...s.tasks.filter((t) => t.id !== task.id)] }));
+      get().select(task.id);
+      void get().refreshProject(project);
     },
 
     deleteDiscussion: async (id) => {

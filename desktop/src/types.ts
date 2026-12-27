@@ -28,6 +28,8 @@ export interface ReplyAnswer {
 }
 
 export interface PendingQuestion {
+  /** What the asking agent goes by; missing from an older backend. */
+  display_name?: string;
   question?: string;
   agent?: string;
   /** "plan": the plan is written, and the task waits for the user to accept it. "tests": may the project's tests be run. */
@@ -120,6 +122,12 @@ export interface KeyStatus {
   set: boolean;
   masked: string | null;
   url: string;
+}
+
+/** What a provider said about a key that was tried and not kept. */
+export interface KeyVerdict {
+  status: "ok" | "rejected" | "blocked" | "unreachable" | "unsure";
+  detail: string;
 }
 
 export interface ModelInfo {
@@ -268,6 +276,10 @@ export interface ArtifactSummary {
   title: string;
   /** Display name of who wrote it, e.g. "Atlas". */
   agent: string;
+  /** A plan no work stands on yet: its task stopped at it, or its changes were discarded. Absent on an older backend. */
+  buildable?: boolean;
+  /** The task that built this plan, while its work stands. */
+  built_by?: string | null;
   created_at: string;
 }
 

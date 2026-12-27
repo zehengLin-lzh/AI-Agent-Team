@@ -6,6 +6,26 @@
 
 ### Added
 
+- **A team page in Settings** (27 December). The agents of each step can be
+  renamed, given another persona, or turned off; every step keeps at least
+  one, and when the usual one is off the next takes over. What an agent has
+  to output is not editable, since files and verdicts are read out of it.
+  Changes hold from the next task on, also for chats and the command line
+  (`GET`/`PUT`/`DELETE /team`, kept in `data/team.json`).
+- **A welcome for the first start** (27 December). It asks for English or
+  Chinese, says what the app does, lets you click through a practice run
+  that uses no model, connects an AI, picks a folder and a first request,
+  and then points at each part of the window. It can be read while the
+  first start is still downloading, goes on where it was left, and is not
+  shown to someone who already uses the app. The question mark in the rail
+  and a button in Settings show it again. Shown again, it does not go on
+  with a folder in use that has been deleted since.
+- **A key is checked before it is kept**, in the welcome
+  (`POST /keys/{provider}/check`): a wrong key, a refused region and no
+  connection are told apart.
+- **"Show in Finder" on a result** (27 December), for files written into
+  your own folder.
+
 - **What a conversation took** (25 December). Every reply in a chat or a
   discussion shows its tokens, and the status bar their sum. Before, only
   tasks were counted, so a plan talked through in a chat looked free. A
@@ -13,6 +33,12 @@
 - **A new, empty project** (25 December). Importing a project offers a
   third way beside a folder and a Git address: name a folder and it is
   made.
+- **Build a kept plan later** (25 December). A plan that a task stopped at
+  has a "Carry out this plan" button, on the task's result and under
+  Artifacts. It starts a coding task that takes the plan as it stands,
+  so nothing is asked or analysed a second time. Once built, the button
+  leads to that task; if its changes are discarded, the plan can be
+  built again. `POST /projects/{id}/artifacts/{a}/build`.
 - **Keep just the plan** (25 December). A finished plan offers a third
   choice beside building and changing it: the task ends there, with the
   plan as its result and no file written. Asked for "only a plan", a
@@ -448,6 +474,9 @@
   request is; one that had just read an English project sometimes
   answered in English. More fixed labels of the agents' formats are
   shown in Chinese on the Chinese page.
+- **Marks in Chinese** (25 December). "[UNVERIFIED]", and an English label
+  repeated behind its Chinese one ("发现(Findings)"), are shown in
+  Chinese on the Chinese page, in older tasks too.
 - **Easier to read** (25 December). The blue of the selected stage and of
   the main buttons is a little darker, for enough contrast.
 - **A chat's plan is never built in a project nobody picked** (25

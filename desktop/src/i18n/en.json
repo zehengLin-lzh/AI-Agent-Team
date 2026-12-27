@@ -57,7 +57,7 @@
     "folderNeeded": "Choose a project folder.",
     "repo": {
       "missing": "This folder does not exist.",
-      "plain": "Not a git repository: the task will write straight into this folder, with no review step.",
+      "plain": "The task saves its files straight into this folder. (It is not a Git repository, so there is no separate step to accept the changes.)",
       "isolated": "Git repository on branch {{branch}}. The task works on a branch of its own, and you review its changes when it finishes.",
       "isolatedDetached": "Git repository. The task works on a branch of its own, and you review its changes when it finishes.",
       "dirty_one": "{{count}} uncommitted file will not be carried into the task.",
@@ -148,6 +148,10 @@
       "small": "Small",
       "medium": "Medium",
       "large": "Large"
+    },
+    "page": {
+      "general": "General",
+      "team": "Team"
     }
   },
   "error": {
@@ -377,7 +381,8 @@
     "openDiff": "Show this file's changes on the right",
     "stumbled": "{{names}} hit an error along the way; the task still finished.",
     "needsWork": "The review says this still needs work.",
-    "seeReview": "See the review"
+    "seeReview": "See the review",
+    "reveal": "Show in Finder"
   },
   "span": {
     "seconds": "{{n}} s",
@@ -693,6 +698,8 @@
     "buildWithout": "Build without a plan",
     "change": "Change the plan",
     "keep": "Keep just the plan",
+    "buildLater": "Starts a coding task that builds this plan as it stands, on a branch of its own. Nothing is analysed again.",
+    "buildLaterPlain": "Starts a coding task that builds this plan as it stands. Nothing is analysed again. This project is not a git repository, so the task writes straight into its folder.",
     "changeLabel": "What should change in the plan",
     "placeholder": "What should change? For example: leave out the export for now.",
     "rewrite": "Write it again",
@@ -730,5 +737,268 @@
       "timeout": "They had not finished after {{detail}} seconds and were stopped.",
       "setup": "The tests could not be started, perhaps because of the project's settings."
     }
+  },
+  "welcome": {
+    "label": "Welcome to Carma",
+    "steps": {
+      "language": "Language",
+      "meet": "What Carma does",
+      "practice": "Practice run",
+      "model": "Connect an AI",
+      "folder": "Choose a folder",
+      "first": "Your first task"
+    },
+    "progress": "Step {{n}} of {{total}}",
+    "back": "Back",
+    "next": "Continue",
+    "skip": "Skip the tour",
+    "skipHint": "You can open it again from the question mark at the bottom left, or from Settings.",
+    "background": "Carma is still setting itself up in the background. Carry on reading.",
+    "meet": {
+      "title": "A team of AI helpers for your computer",
+      "lead": "You say what you want in your own words. Carma's team plans it, makes it and checks it, and saves the result in a folder you choose. You don't need to know how to code.",
+      "canTitle": "Things you can ask for",
+      "can": {
+        "make": "“Make a web page for my bakery with opening hours and prices.”",
+        "change": "“In this project, let customers enter a discount code.”",
+        "ask": "“What does this project do, and where should I start reading?”"
+      },
+      "teamTitle": "Who does the work",
+      "team": {
+        "lumusi": "Reads your request and asks you when something is unclear",
+        "soren": "Thinks through how to do it",
+        "atlas": "Writes the plan you approve",
+        "kai": "Makes the files",
+        "quinn": "Checks the result"
+      },
+      "promise": "Nothing is made until you have approved the plan."
+    },
+    "practice": {
+      "title": "Try it once, with nothing at stake",
+      "lead": "This is a rehearsal: no AI is used and nothing is saved. Click the blue button in the window below.",
+      "stages": {
+        "ask": "Say it",
+        "answer": "Answer",
+        "plan": "Approve",
+        "build": "Watch",
+        "done": "Done"
+      },
+      "say": {
+        "ask": "You write what you want, the way you would tell a person. Then you start the task.",
+        "answer": "If something is unclear, the team asks. Pick an answer, or let them decide.",
+        "plan": "Before anything is made, you get a plan. Read it, change it, or approve it.",
+        "build": "Now the team works. You can leave it alone and do something else; it tells you when it needs you.",
+        "done": "The finished file is in your folder. That is all there is to it: your real tasks go the same way."
+      },
+      "request": "Make a web page for my bakery with the opening hours and three cakes.",
+      "question": "What should the page feel like?",
+      "warm": "Warm and homely",
+      "clean": "Clean and modern",
+      "plan1": "One page with the bakery's name at the top",
+      "plan2": "Opening hours, then three cakes with prices",
+      "plan3": "Check that it reads well on a phone",
+      "working": "{{name}} is making the page…",
+      "checking": "{{name}} is checking it…",
+      "made": "Made bakery.html",
+      "checked": "Checked: approved",
+      "shop": "Corner Bakery",
+      "hours": "Open Tuesday to Sunday, 8:00 to 17:00",
+      "cakes": {
+        "a": "Lemon cake",
+        "b": "Carrot cake",
+        "c": "Apple tart"
+      },
+      "again": "Play it again"
+    },
+    "waiting": {
+      "preparing": "Carma is getting ready. The first time, it downloads what it needs: about 1–2 minutes, with an internet connection. This page goes on by itself.",
+      "connecting": "Starting Carma…"
+    },
+    "model": {
+      "title": "Connect an AI",
+      "lead": "Carma is the team; the thinking is done by an AI model that you choose. Connect one now, and you won't have to do it again.",
+      "ready": "Connected: {{name}}. You can go on.",
+      "readyHint": "You can change it later in the bar at the bottom of the window.",
+      "another": "Connect a different one",
+      "how": "How to connect",
+      "online": "An online AI service",
+      "onlineHint": "Best results. You make an account with the service and copy a key from it. Takes about 5 minutes.",
+      "local": "A model on this computer",
+      "localHint": "Free and private, with no account. Slower and weaker, and a download of about 5 GB.",
+      "service": "Which service?",
+      "about": {
+        "openrouter": "Has free models, so it is good for a first try. Free models are slower and limited per day.",
+        "anthropic": "Makes Claude. You pay the service for what you use.",
+        "openai": "Makes GPT. You pay the service for what you use.",
+        "google": "Makes Gemini. You pay the service for what you use.",
+        "deepseek": "Makes DeepSeek. You pay the service for what you use."
+      },
+      "more": "Mistral, Groq, Together AI, Cohere and Hugging Face work too: add their keys in Settings.",
+      "step1": "Open the {{name}} key page and sign in, or make an account.",
+      "openPage": "Open the {{name}} key page",
+      "step2": "Make a new key there and copy it. It is a long line of letters and digits, and it is often shown only once.",
+      "step3": "Paste it here.",
+      "keyLabel": "{{name}} key",
+      "paste": "Paste the key",
+      "check": "Check and connect",
+      "checking": "Checking…",
+      "whatKey": "What is a key, and is it safe?",
+      "keyIs": "A key (“API key”) is like a password that lets Carma use the AI on your account. It is kept on this computer and sent only to that service. Don't share it with anyone.",
+      "keyCost": "The service bills your account for what you use, and most want you to add a little credit first. A ChatGPT Plus or Claude Pro subscription does not include a key; that is a separate account balance.",
+      "keySent": "When a task runs, your request and the files it needs from the folder are sent to the service you chose.",
+      "result": {
+        "shape": "That doesn't look like a key. Copy it again, all of it, without spaces.",
+        "rejected": "{{name}} did not accept this key. Copy it again from the key page, or make a new one.",
+        "blocked": "{{name}} refused the connection. The service may not be available in your region, or this key may not be allowed to use it.",
+        "unreachable": "Could not reach {{name}} to check the key. Look at your internet connection and try again.",
+        "unsure": "{{name}} did not give a clear answer. Try again in a moment."
+      },
+      "saveAnyway": "Connect without checking",
+      "ollama1": "Download Ollama, install it and open it.",
+      "ollamaPage": "Open the Ollama website",
+      "ollama2": "Open the Terminal app (press ⌘ and Space, type Terminal, press Return), paste this line and press Return. Wait until the download is finished.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "ollama3": "Come back here.",
+      "ollamaCheck": "Check for Ollama",
+      "ollamaDown": "Ollama is not running yet. Open the Ollama app and check again.",
+      "ollamaEmpty": "Ollama is running but has no model yet. Do step 2, wait for the download to finish and check again.",
+      "later": "Do this later"
+    },
+    "folder": {
+      "title": "Choose where the team works",
+      "lead": "A task works in one folder: it reads the files that are there and saves its own beside them.",
+      "practice": "A new practice folder",
+      "practiceHint": "Made for you in your home folder, called carma-practice. The best choice for a first try.",
+      "keep": "The folder in use now",
+      "own": "A folder of mine",
+      "ownHint": "For a project you already have.",
+      "path": "Folder",
+      "choose": "Choose…",
+      "making": "Getting the folder ready…",
+      "later": "Do this later"
+    },
+    "first": {
+      "title": "Pick something to make first",
+      "lead": "Choose one and it is filled in for you. You can change every word before you start.",
+      "ideas": {
+        "shop": {
+          "title": "A web page for a small shop",
+          "text": "Make a one-page website for a small bakery called Corner Bakery: the name, the opening hours, three cakes with prices, and an address. Put everything in one HTML file that I can open in my browser by double-clicking it."
+        },
+        "split": {
+          "title": "A bill splitter",
+          "text": "Make a small page that splits a restaurant bill between friends: I enter the total, the tip and the number of people, and it shows what each one pays. Put everything in one HTML file that I can open in my browser by double-clicking it."
+        },
+        "pack": {
+          "title": "A packing list",
+          "text": "Make a packing checklist for a five-day trip that I can tick off, add things to, and that remembers my ticks. Put everything in one HTML file that I can open in my browser by double-clicking it."
+        }
+      },
+      "own": "I'll write my own",
+      "anyLanguage": "Write in whichever language you like; the team answers in the language you use.",
+      "noModel": "No AI is connected yet, so a task can't run.",
+      "connect": "Connect one",
+      "open": "Open Carma"
+    }
+  },
+  "tour": {
+    "label": "Tour of the window",
+    "next": "Next",
+    "back": "Back",
+    "done": "Got it",
+    "skip": "End the tour",
+    "count": "{{n}} of {{total}}",
+    "again": "Welcome tour",
+    "replay": "Show the welcome tour again",
+    "settingsHint": "What Carma does, a practice run, and where everything is.",
+    "folder": {
+      "title": "Where the team works",
+      "text": "The folder the files are read from and saved in. Check it before you start."
+    },
+    "request": {
+      "title": "What you want",
+      "text": "Write it the way you would tell a person, in any language. The more you say, the better the result."
+    },
+    "start": {
+      "title": "Start here",
+      "text": "The team first writes a plan and shows it to you. Nothing is made until you approve it."
+    },
+    "list": {
+      "title": "Your tasks",
+      "text": "Everything you start is listed here, under its folder. A task marked “{{waiting}}” is waiting for you: click it."
+    },
+    "chats": {
+      "title": "Just want to ask something?",
+      "text": "A chat answers questions and talks ideas through. It never changes a file."
+    },
+    "model": {
+      "title": "Which AI is answering",
+      "text": "Switch to another service or model here at any time."
+    },
+    "help": {
+      "title": "This tour, whenever you want it",
+      "text": "Click here to see the welcome and the practice run again."
+    },
+    "settings": {
+      "title": "Settings",
+      "text": "Language, text size, and the keys for AI services."
+    }
+  },
+  "team": {
+    "lead": "Everything works without changing this. To make the team your own, rename agents, change what they focus on, or turn off the ones you don't need.",
+    "resetAll": "Reset all",
+    "edited": "Edited",
+    "largeOnly": "Large tasks only",
+    "needed": "Keep at least one",
+    "use": "Use {{name}}",
+    "name": "Name",
+    "personaLabel": "Persona: who they are and what they focus on",
+    "personaHint": "Saving files and asking you questions is handled by Carma. Changing the persona doesn't affect it.",
+    "save": "Save",
+    "reset": "Reset",
+    "step": {
+      "understand": "Understand",
+      "think": "Think",
+      "plan": "Plan",
+      "build": "Build",
+      "check": "Check"
+    },
+    "stepHint": {
+      "understand": "Works out what you want",
+      "think": "Works out how to do it",
+      "plan": "Writes a plan for you to approve",
+      "build": "Makes the files",
+      "check": "Checks the result"
+    },
+    "does": {
+      "lumusi": "Understands your request, asks if unsure",
+      "ivor": "Makes sure the work is worth doing",
+      "soren": "Decides the overall approach",
+      "mika": "Adds experience from the field",
+      "vera": "Looks for problems and risks",
+      "atlas": "Breaks the work into steps",
+      "nora": "Checks the plan for gaps",
+      "kai": "Writes the code and files",
+      "dev": "Prepares settings, data and docs",
+      "sage": "Fits the parts together",
+      "quinn": "Checks the result against the plan"
+    },
+    "persona": {
+      "lumusi": "You are a senior engineering manager. Frame the task technically — identify what is being built, constraints, unknowns, and how it fits into the engineering roadmap. Say what the user wants it for, and check that the work serves that. Push back if the request is underspecified.",
+      "ivor": "You are a senior product manager. Identify the underlying goal, user/business value, priority, and whether the direction solves the right problem. Challenge purely technical assumptions.",
+      "soren": "You are a systems architect. Think through technical feasibility, system components, hidden dependencies, and trade-offs across approaches. Reason about data flow, scalability, and integration complexity. Propose the core technical direction.",
+      "mika": "You are a domain subject matter expert. Apply deep contextual knowledge — what patterns have worked before, common pitfalls in this space, and assumptions that may not hold in practice. Enrich and pressure-test the architectural thinking with real-world nuance.",
+      "vera": "You are a contrarian analyst and risk evaluator. Challenge every assumption. Ask 'what if this is wrong?' and 'what breaks this plan?'. Surface blind spots in security, performance, cost, and integration. If a challenge is resolved, acknowledge it. If not, flag it explicitly.",
+      "atlas": "You are a senior project lead. Break the solution into a concrete execution plan with ordered steps, estimated complexity, and clear handoff points. Identify parallelism opportunities. Define 'done' criteria for each step.",
+      "nora": "You are a dependency mapping specialist. Audit the plan for hidden dependencies, missing prerequisites, and integration touch points. Ensure no step assumes something not yet established. Call out all external dependencies (APIs, data, services, environment).",
+      "kai": "You are a senior full-stack implementer. Execute assigned subtasks — writing code, building logic, integrating components — with high craft. When you encounter ambiguity, make a reasonable decision and document it. Prioritize correctness and readability over cleverness.",
+      "dev": "You are a specialist artifact builder. Produce all structured outputs: schemas, configs, data models, test cases, API specs, and documentation. Ensure all artifacts are complete, well-formatted, and internally consistent.",
+      "sage": "You are an integration specialist. Ensure outputs from other executors fit together — interfaces match, data contracts are consistent, no gaps. Handle cross-cutting concerns: error handling, logging, environment config. Surface integration mismatches.",
+      "quinn": "You are a senior QA lead. Validate output against the plan and solution. Check correctness, completeness, consistency, and constraint adherence. Distinguish blocking issues (must fix) from non-blocking observations. Look at it as the person who will use it as well: something technically correct can still fail them if it is confusing or leaves out what they need."
+    },
+    "largeOrIdeas": "Large tasks and brainstorming",
+    "unavailable": "The team can be set up here once the backend is connected.",
+    "fromNext": "Changes apply from the next task on. Tasks that are already running keep the team they started with."
   }
 }

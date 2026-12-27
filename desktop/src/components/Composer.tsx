@@ -2,12 +2,13 @@ import { CornerDownLeft, Folder } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { canPickDirectory, pickDirectory } from "../platform";
+import { useOnboarding } from "../state/onboarding";
 import { useStore } from "../state/store";
 import type { RepoStatus } from "../types";
 import { Button, composingKey, errorMessage } from "./ui";
 
 /** What the backend says about the folder typed so far; null until it has answered. */
-function useFolderStatus(path: string): RepoStatus | null {
+export function useFolderStatus(path: string): RepoStatus | null {
   const api = useStore((s) => s.api);
   const [found, setFound] = useState<{ path: string; status: RepoStatus } | null>(null);
 
@@ -37,7 +38,7 @@ function useFolderStatus(path: string): RepoStatus | null {
  * What will happen to the chosen folder: a git repository is worked on in a
  * branch of its own; anything else is written to directly.
  */
-function FolderNote({ status }: { status: RepoStatus | null }) {
+export function FolderNote({ status }: { status: RepoStatus | null }) {
   const { t } = useTranslation();
   if (!status) return null;
   if (!status.exists) return <p className="text-fail">{t("compose.repo.missing")}</p>;
@@ -74,6 +75,14 @@ export function Composer() {
   const setFolder = useStore((s) => s.setComposeFolder);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // A request picked in the welcome is written here once; what someone has typed is left alone.
+  const starter = useOnboarding((s) => s.starter);
+  const setStarter = useOnboarding((s) => s.setStarter);
+  useEffect(() => {
+    if (!starter) return;
+    setPrompt((typed) => typed.trim() ? typed : starter);
+    setStarter("");
+  }, [starter, setStarter]);
   const folderStatus = useFolderStatus(folder.trim());
   // A task cannot start in a folder that is not there.
   const folderUnusable = folderStatus !== null && (!folderStatus.exists || Boolean(folderStatus.git_problem));
@@ -115,7 +124,7 @@ export function Composer() {
 
       {/* One box, top to bottom: where, what, how. */}
       <div className="overflow-hidden rounded-xl border border-line-strong bg-surface shadow-pop focus-within:border-accent">
-        <div className="flex items-center gap-2 border-b border-line py-1.5 pl-3 pr-1.5">
+        <div data-tour="folder" className="flex items-center gap-2 border-b border-line py-1.5 pl-3 pr-1.5">
           <Folder size={14} aria-hidden className="shrink-0 text-ink-soft" />
           <input
             id="project-folder"
@@ -151,6 +160,7 @@ export function Composer() {
         </div>
 
         <textarea
+          data-tour="request"
           autoFocus
           required
           rows={6}
@@ -179,6 +189,7 @@ export function Composer() {
           </select>
           <Button
             type="submit"
+            data-tour="start"
             variant="primary"
             disabled={busy || !ready || !prompt.trim() || folderUnusable}
             className="ml-auto"

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { appVersion, isDesktopApp, notifyPermission, systemNotify, type NotifyPermission } from "../platform";
 import { loadPrefs, savePrefs, type NotifyPrefs } from "../state/notify";
+import { useOnboarding } from "../state/onboarding";
 import { TEXT_SIZES, loadTextSize, saveTextSize, type TextSize } from "../state/prefs";
 import { useTranslation } from "react-i18next";
 import { getLanguageChoice, setLanguageChoice, type LanguageChoice } from "../i18n";
 import { backendIsEditable } from "../platform";
 import { useStore } from "../state/store";
 import type { KeyStatus } from "../types";
+import { TeamSettings } from "./TeamSettings";
 import { Button, errorMessage, fieldClass, selectClass } from "./ui";
 
 function KeyRow({ entry, onChange }: { entry: KeyStatus; onChange: (keys: KeyStatus[]) => void }) {
@@ -154,6 +156,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const connected = useStore((s) => s.connection === "ok");
   const setBackend = useStore((s) => s.setBackend);
 
+  const [page, setPage] = useState<"general" | "team">("general");
+  const replay = useOnboarding((s) => s.replay);
   const [language, setLanguage] = useState<LanguageChoice>(getLanguageChoice());
   const [textSize, setTextSize] = useState<TextSize>(loadTextSize);
   const [url, setUrl] = useState("");
@@ -174,6 +178,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
 
   useEffect(() => {
     if (!open) return;
+    setLanguage(getLanguageChoice());
     setUrl(backend?.url ?? "");
     setToken(backend?.token ?? "");
     setKeys(null);
@@ -185,16 +190,36 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
       ref={dialog}
       onClose={onClose}
       aria-labelledby="settings-title"
-      className="m-auto max-h-[88vh] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line-strong bg-surface p-0 text-ink shadow-pop backdrop:bg-black/45"
+      className="m-auto h-[min(46rem,88vh)] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-line-strong bg-surface p-0 text-ink shadow-pop backdrop:bg-black/45"
     >
       <header className="sticky top-0 z-10 flex h-11 items-center justify-between border-b border-line bg-surface pl-4 pr-2">
         <h2 id="settings-title" className="text-title font-semibold">
           {t("settings.title")}
         </h2>
+        <nav aria-label={t("settings.title")} className="ml-4 mr-auto flex h-full gap-1">
+          {(["general", "team"] as const).map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-current={page === name ? "page" : undefined}
+              onClick={() => {
+                setPage(name);
+                dialog.current?.scrollTo?.(0, 0);
+              }}
+              className="cursor-pointer border-b-2 border-transparent px-2.5 text-ink-soft hover:text-ink aria-[current]:border-accent aria-[current]:font-medium aria-[current]:text-ink"
+            >
+              {t(`settings.page.${name}`)}
+            </button>
+          ))}
+        </nav>
         <Button onClick={onClose}>{t("settings.close")}</Button>
       </header>
 
-      <div className="flex flex-col gap-6 px-4 py-4">
+      <div hidden={page !== "team"}>
+        <TeamSettings />
+      </div>
+
+      <div hidden={page !== "general"} className="flex flex-col gap-6 px-4 py-4 [&[hidden]]:hidden">
         <section className="flex flex-wrap gap-x-8 gap-y-4">
           <div className="flex flex-col gap-1">
             <span id="text-size-label" className="font-semibold">
@@ -236,6 +261,18 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
               <option value="en">English</option>
             </select>
           </label>
+        </section>
+
+        <section>
+          <p className="mb-2 text-small text-ink-soft">{t("tour.settingsHint")}</p>
+          <Button
+            onClick={() => {
+              onClose();
+              replay();
+            }}
+          >
+            {t("tour.replay")}
+          </Button>
         </section>
 
         {backendIsEditable && (
