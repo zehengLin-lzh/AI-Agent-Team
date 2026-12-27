@@ -222,6 +222,11 @@ class ProjectStore:
             self.conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (project_id,))
         self.conn.commit()
 
+    def forget_tasks(self, task_ids: list[str]) -> None:
+        """Chats that belong to no project stay, but no longer point at tasks that are gone."""
+        with self.conn:
+            self.conn.executemany("UPDATE discussions SET task_id = NULL WHERE task_id = ?", [(i,) for i in task_ids])
+
     def counts(self, project_id: str) -> dict:
         def count(sql: str) -> int:
             return self.conn.execute(sql, (project_id,)).fetchone()[0]

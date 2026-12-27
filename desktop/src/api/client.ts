@@ -139,7 +139,9 @@ export class ApiClient {
   listProjects = async () => (await this.request<{ projects: Project[] }>("GET", "/projects")).projects;
   getProject = (id: string) => this.request<Project>("GET", `/projects/${id}`);
   createProject = (project: NewProject) => this.request<Project>("POST", "/projects", project);
-  deleteProject = (id: string) => this.request<null>("DELETE", `/projects/${id}`);
+  /** Forget a project; its folder is untouched. `discard` lets changes go that could not be saved in it. */
+  deleteProject = (id: string, discard = false) =>
+    this.request<null>("DELETE", `/projects/${id}${discard ? "?discard=true" : ""}`);
   setRunTests = (id: string, allowed: boolean) => this.request<Project>("PATCH", `/projects/${id}`, { run_tests: allowed });
   analyzeProject = (id: string) => this.request<Project>("POST", `/projects/${id}/analysis`);
   projectDocs = (id: string) => this.request<ProjectDocs>("GET", `/projects/${id}/docs`);

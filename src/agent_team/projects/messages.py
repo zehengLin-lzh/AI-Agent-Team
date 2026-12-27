@@ -31,6 +31,8 @@ ZH = {
     "The clone took too long and was stopped.": "克隆用时太长，已停止。",
     "git clone failed: {reason}": "git clone 失败：{reason}",
     "A task of this project is still running.": "这个项目还有任务在运行。",
+    "Some changes could not be saved to the project's repository. Removing the project deletes them.":
+        "有些改动没法存到项目的仓库里。移除项目会把这些改动删掉。",
     "Rule files are changed in the repository, not here.": "规则文件要在仓库里改，不能在这里改。",
     "A rule needs some text.": "规则不能为空。",
     "That is already one of this project's rules.": "这个项目已经有这条规则了。",

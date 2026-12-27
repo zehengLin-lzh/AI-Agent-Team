@@ -344,7 +344,7 @@ Rules read from configuration files are read again whenever the rules are listed
 |---|---|---|
 | POST | `/projects` | Add a project: `{source: "local", path}` or `{source: "git", url, dest}`, or `{source: "new", path}` for an empty folder to make; the first two with `analyze: true` to write its documents straight away |
 | GET | `/projects`, `/projects/{id}` | Projects with their analysis state and counts (poll while `analysis.status` is `queued` or `running`) |
-| DELETE | `/projects/{id}` | Forget a project. Files on disk are untouched |
+| DELETE | `/projects/{id}` | Remove a project from Carma with its tasks, discussions, rules, docs and artifacts. Its folder is untouched. Unmerged changes are first committed on their task's branch; if that fails it answers 409 `unsaved_changes`, and `?discard=true` deletes them |
 | POST | `/projects/{id}/analysis` | Write or refresh the documents |
 | GET | `/projects/{id}/docs` | Sections, diagrams, warnings |
 | GET, POST | `/projects/{id}/rules` | List (reads the configuration files again first), add |

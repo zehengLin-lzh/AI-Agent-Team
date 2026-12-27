@@ -149,6 +149,18 @@ class TaskStore:
         ).fetchall()
         return [self._row_to_task(r) for r in rows]
 
+    def tasks_of_project(self, project_id: str) -> list[Task]:
+        rows = self.conn.execute(
+            f"SELECT {_TASK_COLUMNS} FROM tasks WHERE project_id = ?", (project_id,)
+        ).fetchall()
+        return [self._row_to_task(r) for r in rows]
+
+    def delete_tasks(self, task_ids: list[str]) -> None:
+        """Forget these tasks and everything recorded of their runs."""
+        with self.conn:
+            for table, column in (("task_events", "task_id"), ("tasks", "id")):
+                self.conn.executemany(f"DELETE FROM {table} WHERE {column} = ?", [(i,) for i in task_ids])
+
     def tasks_without_project(self) -> list[Task]:
         """Tasks that have a folder but no project yet (from before projects existed)."""
         rows = self.conn.execute(

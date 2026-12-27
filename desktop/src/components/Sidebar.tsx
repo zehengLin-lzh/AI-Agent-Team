@@ -3,7 +3,9 @@ import {
   SquarePen, Trash2,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../api/client";
 import { sectionKey, useStore, type ProjectSection } from "../state/store";
 import { groupProjects, groupSignal, projectHint, projectName, taskLine, waitingInside, type ProjectGroup } from "../state/tasks";
 import { pageProject } from "../state/views";
@@ -117,6 +119,7 @@ function ProjectHeading({
   open,
   current,
   onToggle,
+  onMenu,
 }: {
   path: string;
   name?: string;
@@ -127,6 +130,8 @@ function ProjectHeading({
   /** The new-task form is in view and this is the project it is for. */
   current: boolean;
   onToggle: () => void;
+  /** A right click, or the keyboard's menu key: what can be done with the project. */
+  onMenu?: (at: { x: number; y: number }) => void;
 }) {
   const { t } = useTranslation();
   const label = name ?? (path ? projectName(path) : t("list.noFolder"));
@@ -141,6 +146,12 @@ function ProjectHeading({
         aria-current={current ? "true" : undefined}
         title={[path, t(open ? "list.collapse" : "list.expand")].filter(Boolean).join("\n")}
         onClick={onToggle}
+        onContextMenu={onMenu && ((e) => {
+          e.preventDefault();
+          // The keyboard has no pointer: then the menu hangs off the name.
+          const box = e.currentTarget.getBoundingClientRect();
+          onMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: box.left + 24, y: box.bottom });
+        })}
         className={`flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left ${
           current ? "bg-accent-wash" : "hover:bg-hover"
         }`}
@@ -158,6 +169,133 @@ function ProjectHeading({
         <Chevron size={13} aria-hidden className="shrink-0 text-ink-faint" />
       </button>
     </h3>
+  );
+}
+
+/** The menu a right click on a project opens, at the pointer. */
+function ProjectMenu({ name, at, onRemove, onClose }: {
+  name: string;
+  at: { x: number; y: number };
+  onRemove: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const menu = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    const away = (e: Event) => {
+      if (!menu.current?.contains(e.target as Node)) close.current();
+    };
+    const leave = () => close.current();
+    document.addEventListener("mousedown", away);
+    // The user's own scrolling, not any "scroll": a running task scrolls its page by itself.
+    document.addEventListener("wheel", away);
+    window.addEventListener("resize", leave);
+    window.addEventListener("blur", leave);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("wheel", away);
+      window.removeEventListener("resize", leave);
+      window.removeEventListener("blur", leave);
+      if (opener?.isConnected && document.activeElement === document.body) opener.focus();
+    };
+  }, []);
+  // Outside the side panel, which would otherwise be what "fixed" is measured from.
+  return createPortal(
+    <div
+      ref={menu}
+      role="menu"
+      aria-label={name}
+      onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" && e.key !== "Tab") return;
+        e.preventDefault();
+        onClose();
+      }}
+      style={{ left: Math.max(4, Math.min(at.x, window.innerWidth - 216)), top: Math.max(4, Math.min(at.y, window.innerHeight - 44)) }}
+      className="fixed z-40 w-52 rounded-lg border border-line-strong bg-raised p-1 shadow-pop"
+    >
+      <button
+        type="button"
+        role="menuitem"
+        onClick={onRemove}
+        className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-fail hover:bg-hover focus-visible:bg-hover"
+      >
+        <Trash2 size={14} aria-hidden className="shrink-0" />
+        {t("project.remove")}
+      </button>
+    </div>,
+    document.body,
+  );
+}
+
+/** Asked once, under the project's name, before it is removed: what goes, and what stays. */
+function RemoveProject({ group, project, onClose }: { group: ProjectGroup; project: Project; onClose: () => void }) {
+  const { t } = useTranslation();
+  const removeProject = useStore((s) => s.removeProject);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const box = useRef<HTMLDivElement>(null);
+  // In braces: newer browsers answer with a promise, which React would take for the effect's clean-up.
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+  const running = group.tasks.some((task) => isActive(task.status));
+  const unmerged = group.tasks.filter((task) => task.review === "pending").length;
+  // Some changes could not be saved in the repository: only a second yes lets them go.
+  const unsaved = error instanceof ApiError && error.code === "unsaved_changes" ? error.files : null;
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await removeProject(project.id, unsaved !== null);
+    } catch (failure) {
+      setError(failure);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      ref={box}
+      role="group"
+      aria-label={t("project.removeAsk", { project: project.name })}
+      data-confirm
+      className="mx-1.5 my-1 rounded-md bg-hover px-2.5 py-2 text-small"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !busy) onClose();
+      }}
+    >
+      <p className="break-words font-medium">{t("project.removeAsk", { project: project.name })}</p>
+      {running ? (
+        <p className="mt-1 text-wait">{t("project.removeRunning")}</p>
+      ) : (
+        <>
+          <p className="mt-1">{t("project.removeGone", { tasks: group.tasks.length, discussions: group.discussions.length })}</p>
+          <p className="mt-1 [overflow-wrap:anywhere]">{t("project.removeStays", { path: project.root })}</p>
+          {unmerged > 0 && !unsaved && <p className="mt-1">{t("project.removeUnmerged", { count: unmerged })}</p>}
+        </>
+      )}
+      {error != null && (
+        <div role="alert" className="mt-1.5 break-words text-fail">
+          <p>{errorMessage(error)}</p>
+          {unsaved && <ul className="ml-4 list-disc">{unsaved.map((title, i) => <li key={i}>{title}</li>)}</ul>}
+        </div>
+      )}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {!running && (
+          <Button variant="danger" disabled={busy} onClick={() => void remove()}>
+            {t(busy ? "project.removing" : unsaved ? "project.removeAnyway" : "project.removeYes")}
+          </Button>
+        )}
+        {/* Focus lands on the way out, so a second Enter does not remove. */}
+        <Button autoFocus disabled={busy} onClick={onClose}>{t(running ? "project.removeOk" : "project.removeNo")}</Button>
+      </div>
+    </div>
   );
 }
 
@@ -580,6 +718,10 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
     onNavigate();
   };
   const groups = groupProjects(tasks, projects, discussions);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const menuFor = menu && projects.find((p) => p.id === menu.id);
 
   return (
     <nav aria-label={t("nav.tasks")} className="flex h-full flex-col bg-surface">
@@ -594,7 +736,19 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
           onImport={() => go(() => setImportOpen(true))}
         />
       </PanelHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+      {menu && menuFor && (
+        <ProjectMenu
+          key={`${menu.id}:${menu.x}:${menu.y}`}
+          name={menuFor.name}
+          at={menu}
+          onClose={() => setMenu(null)}
+          onRemove={() => {
+            setMenu(null);
+            setRemoving(menu.id);
+          }}
+        />
+      )}
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {groups.length === 0 && <p className="px-3 py-3 text-ink-soft">{t("list.empty")}</p>}
         {groups.map((group) => {
           const open = !collapsed.includes(group.path);
@@ -602,6 +756,7 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
             <section
               key={group.path}
               aria-label={group.project?.name ?? (group.path || t("list.noFolder"))}
+              data-project={group.project?.id}
               className="border-line py-1.5 not-first:border-t"
             >
               <ProjectHeading
@@ -612,7 +767,19 @@ export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
                 open={open}
                 current={composeIn !== null && group.path !== "" && group.path === composeIn}
                 onToggle={() => toggleProject(group.path)}
+                onMenu={group.project && ((at) => setMenu({ id: group.project!.id, ...at }))}
               />
+              {group.project && removing === group.project.id && (
+                <RemoveProject
+                  group={group}
+                  project={group.project}
+                  onClose={() => {
+                    setRemoving(null);
+                    // The question goes away: the keyboard is given back to the project's name.
+                    list.current?.querySelector<HTMLElement>(`[data-project="${removing}"] h3 button`)?.focus();
+                  }}
+                />
+              )}
               {open &&
                 (group.project ? (
                   <ProjectBody group={group} project={group.project} go={go} />

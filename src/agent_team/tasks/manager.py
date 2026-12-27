@@ -361,6 +361,49 @@ class TaskManager:
                 raise ReviewRefused("git_error", str(exc)) from exc
             return self._reviewed(task, Review.DISCARDED)
 
+    async def settle_project(self, project_id: str, discard: bool = False) -> list[Task]:
+        """Leave no unmerged work of a project's tasks behind in Carma's own folders.
+
+        Each task's changes are committed on the task's branch in the user's
+        repository, as "keep the branch" does. Returns the tasks for which
+        that could not be done; with `discard` their changes are deleted.
+        """
+        stuck = []
+        for task in self.store.tasks_of_project(project_id):
+            if task.is_active or not (task.repo_path and task.worktree_path):
+                continue
+            async with self._repo_lock(task.repo_path):
+                task = self.store.get_task(task.id)
+                if task is None or not task.worktree_path or not Path(task.worktree_path).is_dir():
+                    continue                 # settled while we waited, or nothing is left of it
+                try:
+                    await asyncio.to_thread(
+                        wt.accept, task.repo_path, task.worktree_path, task.branch, task.base_branch,
+                        task.base_commit, f"{task.title}\n\nCarma task {task.id}", "keep", self._worktrees_dir,
+                    )
+                    self._reviewed(task, Review.KEPT)
+                    continue
+                except wt.MergeRefused:
+                    empty = True             # it made no changes: there is nothing to lose
+                except Exception:
+                    empty = False            # the repository is gone, or git will not have it
+                if not (empty or discard):
+                    stuck.append(task)
+                elif Path(task.repo_path).is_dir():
+                    await asyncio.to_thread(
+                        wt.discard, task.repo_path, task.worktree_path, task.branch, self._worktrees_dir)
+                if (empty or discard) and Path(task.worktree_path).exists():
+                    await asyncio.to_thread(wt.drop_folder, task.worktree_path, self._worktrees_dir)
+        return stuck
+
+    def forget_project(self, project_id: str) -> list[str]:
+        """Forget every task of a project; returns their ids. None may be running."""
+        ids = [task.id for task in self.store.tasks_of_project(project_id)]
+        self.store.delete_tasks(ids)
+        for task_id in ids:
+            self._emitters.pop(task_id, None)
+        return ids
+
     def reply(self, task_id: str, content: str, answers: list[dict] | None = None) -> Task:
         self.get(task_id)
         emitter = self._emitters.get(task_id)

@@ -29,6 +29,7 @@ from agent_team.projects.store import ProjectStore, new_id, now
 from agent_team.projects.types import (
     ANALYSIS_ACTIVE, AnalysisStatus, ArtifactRecord, Discussion, Docs, Project,
     ProjectConflictError, ProjectInputError, ProjectNotFoundError, Rule, RuleOrigin, RuleStatus,
+    UnsavedChangesError,
 )
 from agent_team.tasks import worktree as wt
 from agent_team.tasks.types import Review, TaskStatus
@@ -348,14 +349,33 @@ class ProjectService:
             raise ProjectInputError("git clone failed: {reason}",
                                     reason=_without_secret(" ".join(lines[-2:])) or "unknown error")
 
-    def delete(self, project_id: str) -> None:
+    async def delete(self, project_id: str, discard: bool = False) -> None:
+        """Take a project off the list, with its tasks, discussions, rules, docs and artifacts.
+
+        Its folder is not touched. Changes nobody has merged are first saved
+        on their task's branch there; if that cannot be done the project
+        stays, unless `discard` says that they may be lost.
+        """
+        self._not_at_work(project_id)
+        if self.tasks:
+            stuck = await self.tasks.settle_project(project_id, discard)
+            if stuck:
+                raise UnsavedChangesError([t.title for t in stuck])
+            self._not_at_work(project_id)        # a task may have started while git was working
+        jobs = [self._jobs.pop(project_id, None)]
+        jobs += [self._replies.pop(d.id, None) for d in self.store.list_discussions(project_id)]
+        for job in jobs:
+            if job:
+                job.cancel()
+        if self.tasks:
+            self.store.forget_tasks(self.tasks.forget_project(project_id))
+        self.store.delete_project(project_id)
+        self._read_at.pop(project_id, None)
+
+    def _not_at_work(self, project_id: str) -> None:
         self.get(project_id)
         if self.tasks and any(t.project_id == project_id for t in self.tasks.store.list_active_tasks()):
             raise ProjectConflictError("A task of this project is still running.")
-        job = self._jobs.pop(project_id, None)
-        if job:
-            job.cancel()
-        self.store.delete_project(project_id)
 
     # ── rules ───────────────────────────────────────────────────────────
 

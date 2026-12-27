@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import i18n from "../i18n";
-import type { ApiClient } from "../api/client";
+import { ApiError, type ApiClient } from "../api/client";
 import { useStore } from "../state/store";
 import { click, makeProject, makeTask, mount, withText } from "../testing";
 import { Sidebar } from "./Sidebar";
@@ -202,6 +202,91 @@ describe("a project in the list", () => {
     expect(api.getProject).toHaveBeenCalledWith("p1");
   });
 
+  const name = () => page.host.querySelector<HTMLButtonElement>("h3 button")!;
+  const rightClick = () =>
+    act(async () => {
+      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 });
+      name().dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true); // not the window's own menu, with its Reload
+    });
+  const ask = async () => {
+    await rightClick();
+    await click(withText(document.body, "[role=menuitem]", "Remove from Carma"));
+    return page.host.querySelector<HTMLElement>("[data-project=p1] > [data-confirm]")!;
+  };
+  const settled = () => useStore.setState({
+    tasks: useStore.getState().tasks.map((task) => (task.id === "b" ? { ...task, status: "completed" as const } : task)),
+  });
+
+  it("removes a project from Carma after a right click and one question", async () => {
+    const api = {
+      deleteProject: vi.fn(async () => null), listTasks: vi.fn(async () => useStore.getState().tasks),
+      listProjects: vi.fn(async () => []), listDiscussions: vi.fn(async () => []),
+    };
+    useStore.setState({
+      api: api as unknown as ApiClient, threads: {}, page: null, selected: "a",
+      tabs: ["a", "project:p1:docs", "discussion:d6", "d"], composeFolder: "/work/shop/api", recentFolders: ["/work/shop", "/work/shop-two"],
+    });
+    await act(async () => settled());
+    const asked = await ask();
+    expect(document.querySelector("[role=menu]")).toBeNull();
+    expect(asked.textContent).toContain("Remove “shop” from Carma?");
+    expect(asked.textContent).toContain("tasks (2), discussions (7)");
+    expect(asked.textContent).toContain("stays as it is: /work/shop");
+    expect(asked.textContent).toContain("1 task has changes that are not merged");
+    expect(document.activeElement?.textContent).toBe("Keep it");
+    expect(api.deleteProject).not.toHaveBeenCalled();
+
+    await click(withText(asked, "button", "Remove"));
+    expect(api.deleteProject).toHaveBeenCalledWith("p1", false);
+    const now = useStore.getState();
+    expect(now.projects).toEqual([]);
+    expect(now.tasks.map((task) => task.id)).toEqual(["d"]);
+    expect(now.discussions).toEqual([]);
+    expect(now.tabs).toEqual(["d"]);
+    expect(show).toHaveBeenCalledWith({ kind: "task", id: "d" });
+    // A folder that only begins with the same letters is another one.
+    expect([now.composeFolder, now.recentFolders]).toEqual(["/work/shop-two", ["/work/shop-two"]]);
+  });
+
+  it("asks again before changes that cannot be saved are lost", async () => {
+    const deleteProject = vi.fn().mockRejectedValueOnce(new ApiError(409, "Could not be saved.", "unsaved_changes", ["Fix rounding"]));
+    useStore.setState({ api: { deleteProject } as unknown as ApiClient });
+    await act(async () => settled());
+    const asked = await ask();
+    await click(withText(asked, "button", "Remove"));
+    expect(asked.querySelector("[role=alert]")!.textContent).toBe("Could not be saved.Fix rounding");
+    expect(useStore.getState().projects).toHaveLength(1);
+    deleteProject.mockRejectedValueOnce(new Error("no"));
+    await click(withText(asked, "button", "Remove and lose these changes"));
+    expect(deleteProject).toHaveBeenLastCalledWith("p1", true);
+  });
+
+  it("does not offer to remove a project that is at work, and closes on Escape", async () => {
+    // As newer browsers do.
+    const scroll = vi.fn(() => Promise.resolve());
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll as unknown as typeof before;
+    onTestFinished(() => void (Element.prototype.scrollIntoView = before));
+    const asked = await ask();
+    expect(asked.textContent).toContain("has not finished");
+    expect([...asked.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["OK"]);
+    await act(async () => {
+      asked.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(page.host.querySelector("[data-confirm]")).toBeNull();
+    expect(document.activeElement).toBe(name());
+
+    await rightClick();
+    // A running task scrolls its page as it writes; that does not take the menu away.
+    await act(async () => page.host.dispatchEvent(new Event("scroll")));
+    expect(document.querySelector<HTMLElement>("[role=menu]")!.style.left).toBe("40px");
+    await act(async () => {
+      document.querySelector("[role=menu]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.querySelector("[role=menu]")).toBeNull();
+  });
+
   it("folds discussions and tasks each by itself, and remembers it for the project", async () => {
     const heading = (name: string) => section(name).querySelector<HTMLButtonElement>("h4 button")!;
     expect(heading("tasks").textContent).toContain("2");
@@ -299,7 +384,7 @@ describe("a project in the list", () => {
 
     await click(items()[1]);
     expect(show).toHaveBeenCalledWith({ kind: "newDiscussion", project: null });
-    expect(page.host.querySelector("[role=menu]")).toBeNull();
+    expect(document.querySelector("[role=menu]")).toBeNull();
 
     // From inside a project, the discussion is that project's.
     await act(async () => useStore.setState({ page: { kind: "project", id: "p1", page: "rules" } }));

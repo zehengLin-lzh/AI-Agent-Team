@@ -456,7 +456,19 @@
     "waitingInside_one": "{{count}} waiting for you",
     "waitingInside_other": "{{count}} waiting for you",
     "reviewInside_one": "{{count}} to review",
-    "reviewInside_other": "{{count}} to review"
+    "reviewInside_other": "{{count}} to review",
+    "remove": "Remove from Carma…",
+    "removeAsk": "Remove “{{project}}” from Carma?",
+    "removeGone": "This deletes what Carma keeps about it: tasks ({{tasks}}), discussions ({{discussions}}), rules, docs and artifacts. It cannot be undone.",
+    "removeStays": "The folder on your computer stays as it is: {{path}}",
+    "removeUnmerged_one": "{{count}} task has changes that are not merged. They are saved on its own Git branch first.",
+    "removeUnmerged_other": "{{count}} tasks have changes that are not merged. They are saved on their own Git branches first.",
+    "removeRunning": "A task in this project has not finished. Wait for it, or cancel it first.",
+    "removeYes": "Remove",
+    "removing": "Removing…",
+    "removeAnyway": "Remove and lose these changes",
+    "removeNo": "Keep it",
+    "removeOk": "OK"
   },
   "import": {
     "title": "Import a project",
