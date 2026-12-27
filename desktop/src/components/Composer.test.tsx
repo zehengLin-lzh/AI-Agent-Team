@@ -149,7 +149,7 @@ describe("the new task form", () => {
     repoStatus.mockResolvedValue(plain);
     await show();
     expect(start().disabled).toBe(false);
-    expect(host.textContent).toContain("Not a git repository");
+    expect(host.textContent).toContain("saves its files straight into this folder");
   });
 
   it("will not start in a repository that git cannot open, and says what to install", async () => {

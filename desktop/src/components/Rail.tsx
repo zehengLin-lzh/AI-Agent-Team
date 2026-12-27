@@ -1,6 +1,7 @@
-import { FileDiff, ListTodo, MessageCircle, Search, Settings } from "lucide-react";
+import { CircleHelp, FileDiff, ListTodo, MessageCircle, Search, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useOnboarding } from "../state/onboarding";
 import type { SidePanel } from "../state/store";
 import type { ReviewToggle } from "./TopBar";
 
@@ -9,12 +10,15 @@ function RailButton({
   pressed,
   disabled,
   onClick,
+  tour,
   children,
 }: {
   label: string;
   pressed?: boolean;
   disabled?: boolean;
   onClick: () => void;
+  /** What the tour calls this button. */
+  tour?: string;
   children: ReactNode;
 }) {
   return (
@@ -24,6 +28,7 @@ function RailButton({
       title={label}
       aria-pressed={pressed}
       disabled={disabled}
+      data-tour={tour}
       onClick={onClick}
       className="relative flex size-8 cursor-pointer items-center justify-center rounded-md text-ink-soft hover:bg-hover hover:text-ink aria-pressed:bg-accent-wash aria-pressed:text-accent"
     >
@@ -51,6 +56,7 @@ export function Rail({
   onSettings: () => void;
 }) {
   const { t } = useTranslation();
+  const replay = useOnboarding((s) => s.replay);
   return (
     <nav
       aria-label={t("rail.label")}
@@ -60,7 +66,7 @@ export function Rail({
         <ListTodo size={17} aria-hidden />
         {waiting > 0 && panel !== "tasks" && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-wait" />}
       </RailButton>
-      <RailButton label={t("rail.chats")} pressed={panel === "chats"} onClick={() => onPanel("chats")}>
+      <RailButton label={t("rail.chats")} pressed={panel === "chats"} onClick={() => onPanel("chats")} tour="chats">
         <MessageCircle size={17} aria-hidden />
       </RailButton>
       <RailButton
@@ -75,7 +81,10 @@ export function Rail({
         <Search size={17} aria-hidden />
       </RailButton>
       <span className="flex-1" />
-      <RailButton label={t("nav.settings")} onClick={onSettings}>
+      <RailButton label={t("tour.again")} onClick={replay} tour="help">
+        <CircleHelp size={17} aria-hidden />
+      </RailButton>
+      <RailButton label={t("nav.settings")} onClick={onSettings} tour="settings">
         <Settings size={17} aria-hidden />
       </RailButton>
     </nav>

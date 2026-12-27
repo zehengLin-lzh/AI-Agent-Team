@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { appVersion, isDesktopApp, notifyPermission, systemNotify, type NotifyPermission } from "../platform";
 import { loadPrefs, savePrefs, type NotifyPrefs } from "../state/notify";
+import { useOnboarding } from "../state/onboarding";
 import { TEXT_SIZES, loadTextSize, saveTextSize, type TextSize } from "../state/prefs";
 import { useTranslation } from "react-i18next";
 import { getLanguageChoice, setLanguageChoice, type LanguageChoice } from "../i18n";
@@ -154,6 +155,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const connected = useStore((s) => s.connection === "ok");
   const setBackend = useStore((s) => s.setBackend);
 
+  const replay = useOnboarding((s) => s.replay);
   const [language, setLanguage] = useState<LanguageChoice>(getLanguageChoice());
   const [textSize, setTextSize] = useState<TextSize>(loadTextSize);
   const [url, setUrl] = useState("");
@@ -174,6 +176,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
 
   useEffect(() => {
     if (!open) return;
+    setLanguage(getLanguageChoice());
     setUrl(backend?.url ?? "");
     setToken(backend?.token ?? "");
     setKeys(null);
@@ -236,6 +239,18 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
               <option value="en">English</option>
             </select>
           </label>
+        </section>
+
+        <section>
+          <p className="mb-2 text-small text-ink-soft">{t("tour.settingsHint")}</p>
+          <Button
+            onClick={() => {
+              onClose();
+              replay();
+            }}
+          >
+            {t("tour.replay")}
+          </Button>
         </section>
 
         {backendIsEditable && (

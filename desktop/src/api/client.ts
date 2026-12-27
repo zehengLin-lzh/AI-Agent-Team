@@ -7,6 +7,7 @@ import type {
   Discussion,
   DiscussionSummary,
   KeyStatus,
+  KeyVerdict,
   Meta,
   ModelInfo,
   Project,
@@ -183,6 +184,9 @@ export class ApiClient {
   keys = async () => (await this.request<{ keys: KeyStatus[] }>("GET", "/keys")).keys;
   setKey = async (provider: string, key: string) =>
     (await this.request<{ keys: KeyStatus[] }>("PUT", `/keys/${provider}`, { key })).keys;
+  /** Ask the provider whether it takes this key; nothing is stored. */
+  checkKey = (provider: string, key: string) =>
+    this.request<KeyVerdict>("POST", `/keys/${provider}/check`, { key });
   deleteKey = async (provider: string) =>
     (await this.request<{ keys: KeyStatus[] }>("DELETE", `/keys/${provider}`)).keys;
 }

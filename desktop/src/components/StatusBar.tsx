@@ -36,7 +36,9 @@ export function StatusBar() {
         {/* A narrow window keeps the dot and gives the words' room to the rest. */}
         <span className="max-[32rem]:sr-only">{t(`bar.${connection}`)}</span>
       </span>
-      <ModelPicker />
+      <span data-tour="model" className="flex min-w-0">
+        <ModelPicker />
+      </span>
       {running + queued > 0 && (
         <span className="min-w-0 truncate">
           {[running > 0 && t("bar.running", { count: running }), queued > 0 && t("bar.queued", { count: queued })]

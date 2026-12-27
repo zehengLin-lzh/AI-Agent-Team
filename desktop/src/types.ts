@@ -122,6 +122,12 @@ export interface KeyStatus {
   url: string;
 }
 
+/** What a provider said about a key that was tried and not kept. */
+export interface KeyVerdict {
+  status: "ok" | "rejected" | "blocked" | "unreachable" | "unsure";
+  detail: string;
+}
+
 export interface ModelInfo {
   provider: string;
   /** What to show for the provider; older backends do not send it. */

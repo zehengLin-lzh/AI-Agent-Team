@@ -42,6 +42,35 @@ export function PageHead({ title, hint, children }: { title: string; hint: strin
   );
 }
 
+/** One of a few choices, with a line on what it means. */
+export function Choice({
+  name,
+  checked,
+  onPick,
+  title,
+  hint,
+}: {
+  name: string;
+  checked: boolean;
+  onPick: () => void;
+  title: string;
+  hint: string;
+}) {
+  return (
+    <label
+      className={`flex cursor-pointer gap-2.5 rounded-lg border px-3 py-2 ${
+        checked ? "border-accent bg-accent-wash" : "border-line-strong bg-raised hover:bg-hover"
+      }`}
+    >
+      <input type="radio" name={name} checked={checked} onChange={onPick} className="mt-0.5 shrink-0 accent-[var(--accent-solid)]" />
+      <span className="min-w-0">
+        <span className="block font-medium">{title}</span>
+        <span className="block text-small text-ink-soft">{hint}</span>
+      </span>
+    </label>
+  );
+}
+
 /** A failure said in place, with the way to try again when there is one. */
 export function Problem({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const { t } = useTranslation();

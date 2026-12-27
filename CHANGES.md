@@ -6,6 +6,19 @@
 
 ### Added
 
+- **A welcome for the first start** (27 December). It asks for English or
+  Chinese, says what the app does, lets you click through a practice run
+  that uses no model, connects an AI, picks a folder and a first request,
+  and then points at each part of the window. It can be read while the
+  first start is still downloading, goes on where it was left, and is not
+  shown to someone who already uses the app. The question mark in the rail
+  and a button in Settings show it again.
+- **A key is checked before it is kept**, in the welcome
+  (`POST /keys/{provider}/check`): a wrong key, a refused region and no
+  connection are told apart.
+- **"Show in Finder" on a result** (27 December), for files written into
+  your own folder.
+
 - **What a conversation took** (25 December). Every reply in a chat or a
   discussion shows its tokens, and the status bar their sum. Before, only
   tasks were counted, so a plan talked through in a chat looked free. A

@@ -81,6 +81,72 @@ class TestKeys:
         assert client.get("/keys", headers=good).status_code == 200
 
 
+class TestCheckKey:
+    """A key can be tried before it is kept."""
+
+    @pytest.fixture
+    def answer(self, monkeypatch):
+        """Stand in for the provider: say what it answers, and see what it was sent."""
+        import httpx
+
+        from agent_team.llm import openai_compat
+        sent = []
+
+        def use(status=200, body=None, fail=False):
+            def handle(request):
+                sent.append(request)
+                if fail:
+                    raise httpx.ConnectError("no route")
+                return httpx.Response(status, json=body or {})
+
+            async def client(_name):
+                return httpx.AsyncClient(transport=httpx.MockTransport(handle))
+            monkeypatch.setattr(openai_compat, "_get_client", client)
+            return sent
+        return use
+
+    def check(self, client, provider="openai", key=SECRET):
+        return client.post(f"/keys/{provider}/check", json={"key": key})
+
+    @pytest.mark.parametrize("provider", list(keys.PROVIDER_KEY_NAMES))
+    def test_a_good_key_is_sent_and_not_stored(self, client, tmp_path, answer, provider):
+        sent = answer(200, {"data": []})
+        assert self.check(client, provider).json() == {"status": "ok", "detail": ""}
+        assert any(SECRET in value for value in sent[0].headers.values())
+        assert not (tmp_path / ".env").exists()
+        assert _entry(client.get("/keys").json(), provider)["set"] is False
+
+    @pytest.mark.parametrize("status,body,verdict", [
+        (401, {"error": "Incorrect API key"}, "rejected"),
+        (400, {"error": "API key not valid. Please pass a valid API key."}, "rejected"),
+        (403, {"error": "Country, region, or territory not supported"}, "blocked"),
+        (500, {"error": "oops"}, "unsure"),
+        (400, {"error": "bad request"}, "unsure"),
+    ])
+    def test_says_what_is_wrong(self, client, answer, status, body, verdict):
+        answer(status, body)
+        assert self.check(client).json()["status"] == verdict
+
+    def test_unreachable(self, client, answer):
+        answer(fail=True)
+        assert self.check(client).json()["status"] == "unreachable"
+
+    def test_never_returns_the_key(self, client, answer):
+        answer(401, {"error": f"Incorrect API key provided: {SECRET}"})
+        assert SECRET not in self.check(client).text
+
+    def test_refuses_what_is_not_a_key(self, client, answer):
+        sent = answer()
+        assert self.check(client, key="has space in it 12345").status_code == 422
+        assert self.check(client, "nope").status_code == 404
+        assert not sent
+
+    def test_requires_token_when_configured(self, client, monkeypatch, answer):
+        answer()
+        monkeypatch.setenv(API_TOKEN_ENV, "s3cret")
+        assert self.check(client).status_code == 401
+
+
 class TestMeta:
     def test_meta(self, client, monkeypatch):
         body = client.get("/meta").json()

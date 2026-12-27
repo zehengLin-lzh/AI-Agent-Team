@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { NewProject } from "../api/client";
 import { canPickDirectory, pickDirectory } from "../platform";
 import { useStore } from "../state/store";
-import { Problem } from "./pageParts";
+import { Choice, Problem } from "./pageParts";
 import { Button, fieldClass } from "./ui";
 
 type Source = "local" | "git" | "new";
@@ -24,35 +24,6 @@ function focusable(root: HTMLElement | null): HTMLElement[] {
     const group = all.filter((other) => other instanceof HTMLInputElement && other.type === "radio" && other.name === el.name);
     return el.checked || (!group.some((other) => (other as HTMLInputElement).checked) && group[0] === el);
   });
-}
-
-/** One of two choices, with a line on what it means. */
-function Choice({
-  name,
-  checked,
-  onPick,
-  title,
-  hint,
-}: {
-  name: string;
-  checked: boolean;
-  onPick: () => void;
-  title: string;
-  hint: string;
-}) {
-  return (
-    <label
-      className={`flex cursor-pointer gap-2.5 rounded-lg border px-3 py-2 ${
-        checked ? "border-accent bg-accent-wash" : "border-line-strong bg-raised hover:bg-hover"
-      }`}
-    >
-      <input type="radio" name={name} checked={checked} onChange={onPick} className="mt-0.5 shrink-0 accent-[var(--accent-solid)]" />
-      <span className="min-w-0">
-        <span className="block font-medium">{title}</span>
-        <span className="block text-small text-ink-soft">{hint}</span>
-      </span>
-    </label>
-  );
 }
 
 /**

@@ -35,9 +35,11 @@ The first time, the window says "Getting things ready": the app is downloading P
 
 If it fails, the window says why. Click **Try again**.
 
-## 4. Give it a model
+## 4. Follow the welcome
 
-The app needs a model to work with. Either:
+The first time, the app asks whether you want English or Chinese, then shows what it does, lets you click through a practice run, and helps you connect an AI and choose a folder. You can start reading while step 3 is still downloading. The question mark at the bottom left opens it again; the language can be changed in Settings.
+
+If you skipped it, this is how to give the app a model yourself. Either:
 
 - **A cloud model**: click the gear at the bottom left, paste your key under API keys, and close Settings. The first key is put to use right away; with several providers, choose one in the status bar at the bottom of the window.
 - **A local model**: install and open [Ollama](https://ollama.com), then download a model in Terminal (about 4.7 GB):

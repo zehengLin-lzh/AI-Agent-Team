@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { isDesktopApp } from "../platform";
+import { useOnboarding } from "../state/onboarding";
 import { LAYOUT_LIMITS, useStore } from "../state/store";
 import { Composer } from "./Composer";
 import { DiscussionPage } from "./DiscussionPage";
@@ -17,7 +18,9 @@ import { StatusBar } from "./StatusBar";
 import { Tabs } from "./Tabs";
 import { TaskView } from "./TaskView";
 import { TopBar } from "./TopBar";
+import { Tour } from "./Tour";
 import { Button } from "./ui";
+import { Welcome } from "./Welcome";
 
 function ConnectionNotice({ onSettings }: { onSettings: () => void }) {
   const { t } = useTranslation();
@@ -137,6 +140,10 @@ export function App() {
   const layout = useStore((s) => s.layout);
   const setLayout = useStore((s) => s.setLayout);
   const togglePanel = useStore((s) => s.togglePanel);
+  // The welcome and the tour lie over the window, which is not to be reached meanwhile.
+  const stage = useOnboarding((s) => s.stage);
+  const connected = useStore((s) => s.connection === "ok");
+  const covered = stage === "welcome" || (stage === "tour" && connected);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
@@ -159,12 +166,12 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setJumpOpen((open) => !open);
+        if (!covered) setJumpOpen((open) => !open);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [covered]);
 
   useEffect(() => setOverlayReview(false), [selected]);
 
@@ -183,7 +190,8 @@ export function App() {
   const openSettings = () => setSettingsOpen(true);
 
   return (
-    <div className="flex h-full flex-col" style={widths}>
+    <>
+    <div className="flex h-full flex-col" style={widths} inert={covered}>
       <TopBar
         review={reviewToggle}
         waiting={waiting}
@@ -207,6 +215,7 @@ export function App() {
         {/* Beside the conversation on a wide window; a drawer on a narrow one. */}
         <aside
           ref={listPane}
+          data-tour="list"
           className={`fixed inset-y-0 left-0 z-30 w-[18rem] max-w-[85vw] border-r border-line transition-transform md:static md:z-auto md:w-[var(--sidebar-w)] md:min-w-[200px] md:max-w-none md:shrink md:translate-x-0 md:border-r-0 ${
             menuOpen ? "translate-x-0" : "-translate-x-full"
           } ${layout.sidebarOpen ? "" : "md:hidden"}`}
@@ -285,6 +294,7 @@ export function App() {
       </div>
 
       <StatusBar />
+    </div>
 
       <JumpPalette open={jumpOpen} onClose={() => setJumpOpen(false)} />
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
@@ -296,6 +306,8 @@ export function App() {
           void refreshSetup();
         }}
       />
-    </div>
+      <Welcome onSettings={openSettings} />
+      {stage === "tour" && connected && <Tour />}
+    </>
   );
 }

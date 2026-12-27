@@ -1,10 +1,11 @@
-import { Square } from "lucide-react";
+import { FolderOpen, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isDesktopApp, revealPath } from "../platform";
 import { useStore } from "../state/store";
 import { currentStatus, isCatchingUp, waitsForPlan } from "../state/tasks";
-import { emptyTimeline } from "../state/timeline";
-import { isActive } from "../types";
+import { emptyTimeline, type Timeline as TimelineState } from "../state/timeline";
+import { isActive, type Task } from "../types";
 import { ReviewActions } from "./ReviewPanel";
 import { TaskProject } from "./TaskProject";
 import { Timeline } from "./Timeline";
@@ -14,6 +15,26 @@ const EMPTY = emptyTimeline();
 
 /** The column the conversation is set in: wide enough for code, narrow enough to read. */
 const COLUMN = "mx-auto w-full max-w-[54rem] px-5";
+
+/** Desktop app only: the way to the files a task has put in the user's own folder. */
+function RevealFiles({ task, timeline }: { task: Task; timeline: TimelineState }) {
+  const { t } = useTranslation();
+  // On a branch of its own the files are not in the folder until they are merged.
+  const inFolder = task.status === "completed" && task.execution_path && (!task.isolated || task.review === "merged");
+  const written = timeline.items.flatMap((item) => (item.kind === "files" ? item.files : []));
+  const file = written[written.length - 1];
+  if (!isDesktopApp || !inFolder || !file) return null;
+  const path = file.path.startsWith("/") ? file.path : `${task.execution_path}/${file.path}`;
+  return (
+    <div>
+      {/* The file may have been moved since: the folder is still there. */}
+      <Button onClick={() => void revealPath(path).catch(() => revealPath(task.execution_path!))}>
+        <FolderOpen size={13} aria-hidden />
+        {t("result.reveal")}
+      </Button>
+    </div>
+  );
+}
 
 export function TaskView({ taskId }: { taskId: string }) {
   const { t } = useTranslation();
@@ -132,7 +153,12 @@ export function TaskView({ taskId }: { taskId: string }) {
               // Kept after a merge too: the branch is gone, what it changed is still worth reading.
               changes={changes}
               onOpenFile={onBranch && !settled ? (path) => openFile(taskId, path) : undefined}
-              actions={task && !active && <ReviewActions task={task} />}
+              actions={task && !active && (
+                <>
+                  <ReviewActions task={task} />
+                  <RevealFiles task={task} timeline={timeline} />
+                </>
+              )}
             />
             </>
           )}
