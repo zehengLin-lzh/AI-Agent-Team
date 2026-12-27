@@ -8,6 +8,8 @@ import {
   buildSections, parseBrief, readableText, resultOf, stageSeconds, stepsAsList, tabsOf,
   type AgentItem, type QuestionItem, type Result, type ResultFile, type Section, type Step, type StepKey,
 } from "../state/sections";
+import { adviceOn } from "../state/report";
+import { AdviceLine, ChangeReportView } from "./ChangeReport";
 import { localNote } from "../state/labels";
 import { shortCount, usedTokens, type TestResult, type Timeline as TimelineState } from "../state/timeline";
 import type { AskedQuestion, ChangedFile, ReplyAnswer } from "../types";
@@ -661,6 +663,16 @@ function Figure({ label, children, tone = "" }: { label: string; children: React
 
 const tokens = shortCount;
 
+function Folded({ when, label, children }: { when: boolean; label: string; children: ReactNode }) {
+  if (!when) return <div>{children}</div>;
+  return (
+    <details>
+      <summary className="cursor-pointer text-small text-accent hover:underline">{label}</summary>
+      {children}
+    </details>
+  );
+}
+
 /**
  * How the run ended: what was done in a sentence, whether the review
  * passed, each file with what it gained and lost, what the run cost, and
@@ -696,6 +708,28 @@ function ResultPanel({
   const outcome = timeline.outcome;
   const status = end?.status;
   const verdict = outcome?.verdict || "";
+  // With a report the page says what changed in words, and the code stays closed until asked for.
+  const report = status === "completed" ? timeline.report : null;
+  const seeCode = (path: string) => {
+    const open = onOpenFile;
+    const file = files.find((f) => f.path === path || f.path.endsWith(`/${path}`));
+    if (open && file) {
+      return (
+        <button type="button" onClick={() => open(file.path)} className="cursor-pointer text-accent hover:underline">
+          {t("report.seeCode")}
+        </button>
+      );
+    }
+    const written = timeline.items.flatMap((item) => (item.kind === "files" ? item.files : [])).findLast((f) => f.path === path);
+    return written?.diff ? (
+      <details>
+        <summary className="cursor-pointer text-accent hover:underline">{t("report.seeCode")}</summary>
+        <pre className="mt-1 overflow-x-auto rounded-md border border-line bg-code p-3 font-mono text-small leading-snug text-ink">
+          {written.diff}
+        </pre>
+      </details>
+    ) : null;
+  };
   const used = usedTokens(timeline);
   // Shown in full: it is what the run was for.
   const answer = status === "completed" && !files.length && said ? conclusionOf(said.turns).text : "";
@@ -737,7 +771,14 @@ function ResultPanel({
         )}
       </div>
 
-      {end && (
+      {report && (
+        <AdviceLine
+          advice={adviceOn(report, outcome, timeline.tests, warnings.length + stumbled.names.length)}
+          onSeeReview={onSeeReview}
+        />
+      )}
+
+      {end && !report && (
         <dl className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2">
           {reviewed && (
             <Figure
@@ -765,7 +806,7 @@ function ResultPanel({
         </dl>
       )}
 
-      {verdict === "needs_work" && onSeeReview && (
+      {verdict === "needs_work" && onSeeReview && !report && (
         <p className="flex items-start gap-1.5 text-warn">
           <AlertTriangle size={14} aria-hidden className="mt-[0.2rem] shrink-0" />
           <span>
@@ -816,9 +857,24 @@ function ResultPanel({
         </section>
       )}
 
+      {report && (
+        <ChangeReportView
+          report={report}
+          tests={timeline.tests}
+          testsLine={
+            !timeline.tests || timeline.tests.status === "running" ? t("tests.notRun")
+              : timeline.tests.status === "not_run"
+                ? t(`tests.reason.${timeline.tests.reason || "setup"}`, { detail: timeline.tests.detail })
+                : [testWords(timeline.tests), timeline.tests.failedBefore && t("tests.failedBefore")].filter(Boolean).join(t("report.comma"))
+          }
+          seeCode={seeCode}
+        />
+      )}
+
       {files.length > 0 && (
-        <div>
-          <h4 className="text-small font-semibold">{t("result.files", { count: files.length })}</h4>
+        // Folded under a report, which has already said where the changes are.
+        <Folded when={report != null} label={t("report.allFiles", { count: files.length })}>
+          {!report && <h4 className="text-small font-semibold">{t("result.files", { count: files.length })}</h4>}
           <ul className="mt-1">
             {files.map((file) => (
               <li key={file.path} className="border-t border-line py-1 first:border-t-0">
@@ -851,7 +907,17 @@ function ResultPanel({
               </li>
             ))}
           </ul>
-        </div>
+        </Folded>
+      )}
+
+      {report && (
+        <p className="text-small text-ink-soft">
+          {[
+            seconds != null && seconds > 0 && `${t("result.took")} ${span(seconds)}`,
+            models.length > 0 && models.map((model) => model.split("/").pop()).join(t("section.and")),
+            used != null && `${tokens(used)} tokens`,
+          ].filter(Boolean).join(" · ")}
+        </p>
       )}
 
       {actions}

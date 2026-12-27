@@ -81,6 +81,36 @@ The files the executor wrote out are saved into the project by the system once
 this review is over. Judge their content; do not report them as missing from
 the folder, unsaved or unconfirmed on disk."""
 
+# The person who asked reads this instead of the code. Sizes and line numbers
+# are left out on purpose: the program counts those (files/change_report.py).
+CHANGE_FORMAT = """\
+CHANGE LINES
+The person who asked will not read the code. Right before the Summary line,
+write for them what the work changed, in this form, each on a line of its own:
+
+Change: <one thing that is different now for someone who uses the result>
+Why: <what that is good for, or what would go wrong without it>
+Where: <file path: function or class names, comma-separated; another path: names>
+
+Repeat those three lines for each change, one to five in all, the most
+important first. Group by what is different for the person, not by file, and do
+not list tests as a change. Give the reason itself: not "this meets the
+requirement that ...". Then, once:
+
+Affects: <something that worked before and may now behave differently, and for whom>
+Try: <one thing the person can do in a minute to see that it works>
+
+Write up to three Affects lines, each about a real consequence you can point to
+in the code, or the single line "Affects: none". Write one or two Try lines.
+A limit of the new part is not an effect on what was there. For Try, name what
+to click or enter where the work has something to open; a command only where it
+has not.
+Do not say how large the change is and give no line numbers or test counts:
+the system counts those. Except in Where, write as you would speak to a friend
+who does not program: short sentences, and no names of functions, parameters or
+files they did not use themselves. Write the text in the language of the
+request and keep the labels in English."""
+
 # A run with no executor (a question, a brainstorm) ends at the planning stage:
 # what that stage writes is all the user gets, so it has to be the answer.
 ANSWER_INSTRUCTION = """\
@@ -155,8 +185,9 @@ the review; the files it did not output again are unchanged.
 Check only whether the problems the review named are now fixed. Say briefly
 which are and which are not, then end with the closing lines. The person who
 asked has not read the first review: the Summary line says what the whole
-run produced for them, not only what was revised. Write the whole check, the
-Summary line included, in the language of their request, which may not be the
+run produced for them, not only what was revised. The same goes for the Change,
+Why, Where, Affects and Try lines: write them again for the whole run. Write
+the whole check, those lines and the Summary line included, in the language of their request, which may not be the
 language of this note.
 
 The review:
@@ -187,3 +218,33 @@ def parse_closing(output: str) -> dict[str, str]:
     else:
         verdict = ""
     return {"summary": summaries[-1].strip("* ") if summaries else "", "verdict": verdict}
+
+
+_CHANGE_LINE = re.compile(
+    r"^\s*(?:[-*]\s+)?\**\s*(Change|Why|Where|Affects|Try)\s*\**\s*[:：]\s*\**\s*(.+?)\s*$", re.IGNORECASE,
+)
+_NOTHING = re.compile(r"^(?:none|nothing|n/?a|无|没有|暂无)[\s.。]*$", re.IGNORECASE)
+
+
+def parse_changes(output: str) -> dict[str, list]:
+    """The change lines a review ended with: {"changes": [{what, why, where}], "affects", "try"}."""
+    report: dict[str, list] = {"changes": [], "affects": [], "try": []}
+    fenced = False
+    for line in output.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        found = None if fenced else _CHANGE_LINE.match(line)
+        if not found:
+            continue
+        label, text = found[1].lower(), found[2].strip("* ")
+        if label == "change":
+            report["changes"].append({"what": text, "why": "", "where": ""})
+        elif label in ("affects", "try"):
+            if not _NOTHING.match(text):
+                report[label].append(text)
+        elif report["changes"]:
+            report["changes"][-1][label] = text
+    # "Change:" may also open a remark of the review's own; only one that says where is part of the report.
+    report["changes"] = [c for c in report["changes"] if c["why"] or c["where"]][:5]
+    report["affects"], report["try"] = report["affects"][:3], report["try"][:2]
+    return report

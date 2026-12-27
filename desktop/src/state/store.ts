@@ -49,7 +49,7 @@ export interface Layout {
 }
 export type SidePanel = "tasks" | "chats";
 export const LAYOUT_LIMITS = { sidebar: [200, 420], review: [320, 760] } as const;
-const DEFAULT_LAYOUT: Layout = { sidebar: 248, review: 460, reviewOpen: true, sidebarOpen: true, panel: "tasks" };
+const DEFAULT_LAYOUT: Layout = { sidebar: 248, review: 460, reviewOpen: false, sidebarOpen: true, panel: "tasks" };
 
 function clamp(value: number, [min, max]: readonly [number, number]): number {
   return Math.min(max, Math.max(min, Math.round(value)));
@@ -75,11 +75,12 @@ function loadSections(): string[] {
 }
 
 function loadLayout(): Layout {
-  const saved = loadJson(LAYOUT_KEY) as Partial<Layout> | null;
+  const saved = loadJson(LAYOUT_KEY) as (Partial<Layout> & { changesOpen?: boolean }) | null;
   return {
     sidebar: clamp(Number(saved?.sidebar) || DEFAULT_LAYOUT.sidebar, LAYOUT_LIMITS.sidebar),
     review: clamp(Number(saved?.review) || DEFAULT_LAYOUT.review, LAYOUT_LIMITS.review),
-    reviewOpen: saved?.reviewOpen ?? DEFAULT_LAYOUT.reviewOpen,
+    // Under a new name: "reviewOpen" was saved as open for everyone, back when the page needed the code beside it.
+    reviewOpen: saved?.changesOpen ?? DEFAULT_LAYOUT.reviewOpen,
     sidebarOpen: saved?.sidebarOpen ?? DEFAULT_LAYOUT.sidebarOpen,
     panel: saved?.panel === "chats" ? "chats" : DEFAULT_LAYOUT.panel,
   };
@@ -728,7 +729,8 @@ export const useStore = create<State>((set, get) => {
         sidebarOpen: next.sidebarOpen,
         panel: next.panel === "chats" ? "chats" : "tasks",
       };
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+      const { reviewOpen: changesOpen, ...rest } = layout;
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ ...rest, changesOpen }));
       set({ layout });
     },
 

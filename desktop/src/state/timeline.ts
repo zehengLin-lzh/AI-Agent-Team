@@ -85,6 +85,73 @@ function reviewedFiles(raw: unknown): ReviewedFile[] | undefined {
   });
 }
 
+/** One place a change is in: line numbers of the file as it is now, and what stands there. */
+export interface ChangedPlace {
+  start: number;
+  end: number;
+  names: string[];
+}
+
+/**
+ * What a run changed, for someone who will not read the code. The words are
+ * the reviewer's; every number, place and file name was counted by the backend.
+ */
+export interface ChangeReport {
+  changes: { what: string; why: string; places: { path: string; isNew: boolean; places: ChangedPlace[] }[] }[];
+  affects: string[];
+  /** What the person can do to see that it works. */
+  tryIt: string[];
+  files: { path: string; isNew: boolean; added: number; removed: number }[];
+  level: "small" | "medium" | "large";
+  added: number;
+  removed: number;
+  /** Share of the project's code as it is now, tests aside, in percent; null when that says nothing. */
+  percent: number | null;
+  newProject: boolean;
+  usedBy: string[];
+  usedByCount: number;
+  testsAdded: string[];
+  /** Tests that were there before and were edited: they may have been made to pass. */
+  testsChanged: string[];
+}
+
+const texts = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x !== "") : []);
+const count = (raw: unknown): number => (typeof raw === "number" && Number.isFinite(raw) ? raw : 0);
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function changeReport(data: Record<string, any>): ChangeReport | null {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const list = (raw: unknown): Record<string, any>[] => (Array.isArray(raw) ? raw.filter((x) => x && typeof x === "object") : []);
+  const files = list(data.files).map((f) => ({
+    path: String(f.path ?? ""), isNew: Boolean(f.is_new), added: count(f.added), removed: count(f.removed),
+  })).filter((f) => f.path);
+  if (!files.length) return null;
+  const size = data.size ?? {};
+  return {
+    changes: list(data.changes).map((c) => ({
+      what: String(c.what ?? ""),
+      why: String(c.why ?? ""),
+      places: list(c.places).map((p) => ({
+        path: String(p.path ?? ""),
+        isNew: Boolean(p.is_new),
+        places: list(p.places).map((at) => ({ start: count(at.start), end: count(at.end), names: texts(at.names) })),
+      })),
+    })).filter((c) => c.what),
+    affects: texts(data.affects),
+    tryIt: texts(data.try),
+    files,
+    level: size.level === "small" || size.level === "large" ? size.level : "medium",
+    added: count(size.added),
+    removed: count(size.removed),
+    percent: typeof size.percent === "number" ? size.percent : null,
+    newProject: Boolean(size.new_project),
+    usedBy: texts(data.used_by),
+    usedByCount: count(data.used_by_count),
+    testsAdded: texts(data.tests_added),
+    testsChanged: texts(data.tests_changed),
+  };
+}
+
 /** How the review said the run ended. */
 export interface Outcome {
   summary: string;
@@ -105,6 +172,8 @@ export interface Timeline {
   /** Tokens of the rounds that have finished so far; stands in while no total has come. */
   spentTokens: number;
   outcome: Outcome | null;
+  /** What the run changed and what that touches; null for a run from before this, or one that wrote nothing. */
+  report: ChangeReport | null;
   /** The project rules the run's agents carried; null when it had none, or the backend did not say. */
   projectContext: ProjectContext | null;
   /** When the first and the closing event of the run were recorded. */
@@ -173,7 +242,7 @@ export const shortCount = (count: number) => (count >= 1000 ? `${(count / 1000).
 
 export function emptyTimeline(): Timeline {
   return {
-    items: [], lastSeq: 0, status: null, stages: [], working: null, tests: null, totalTokens: null, spentTokens: 0, outcome: null,
+    items: [], lastSeq: 0, status: null, stages: [], working: null, tests: null, totalTokens: null, spentTokens: 0, outcome: null, report: null,
     projectContext: null, startedAt: null, endedAt: null, lastAt: null, movedOnAt: null, askedAt: null, queuedAt: null, waitedMs: 0, open: {}, latest: {}, counter: 0,
   };
 }
@@ -429,6 +498,10 @@ export function applyEvent(prev: Timeline, event: TaskEvent): Timeline {
 
     case "complete":
       if (typeof data.token_summary?.total === "number") tl.totalTokens = data.token_summary.total;
+      break;
+
+    case "change_report":
+      tl.report = changeReport(data);
       break;
 
     // The review's closing lines: what was done, and whether it passed.

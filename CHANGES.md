@@ -6,6 +6,16 @@
 
 ### Added
 
+- **The result says what changed, so the code need not be read**
+  (27 December). When a task has written files, its result page says
+  whether the changes can be used, how large they are, what changed and why,
+  what it may affect, how the tests went and what to try. The reviewer
+  writes the words; sizes, lines, the files that use the changed code and
+  edited tests are counted by the program (`files/change_report.py`, the
+  `change_report` event), and "good to use" needs tests that ran and passed.
+  The code is one click away; the panel of changes no longer opens by itself.
+  Nothing is merged until you press the button, as before.
+
 - **A team page in Settings** (27 December). The agents of each step can be
   renamed, given another persona, or turned off; every step keeps at least
   one, and when the usual one is off the next takes over. What an agent has

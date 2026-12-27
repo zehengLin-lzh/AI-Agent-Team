@@ -205,6 +205,8 @@ const OWN_NAME = /^\s*\[[^\]\n]{1,40}\]\s*\n?/;
 // The review's closing lines (a Summary line, then the Verdict) are read by
 // the app and shown on the result page, so the review itself ends before them.
 const CLOSING = /(?:^[ \t]*\**[ \t]*Summary[ \t]*\**[ \t]*[:：].*\n(?:[ \t]*\n)*)?^[ \t]*\**[ \t]*(?:Verdict|Overall)[ \t]*\**[ \t]*[:：][ \t]*\**[ \t]*(?:APPROVED|NEEDS[ _]WORK)\b.*\n?/gim;
+// Before them it lists what changed, for the same page: a "Change:" line followed by its "Why:" or "Where:".
+const CHANGE_LINES = /^[ \t]*(?:[-*][ \t]+)?\**[ \t]*Change[ \t]*\**[ \t]*[:：].*\n(?:[ \t]*\n)*[ \t]*(?:[-*][ \t]+)?\**[ \t]*(?:Why|Where)[ \t]*\**[ \t]*[:：].*(?:\n(?:[ \t]*\n)*[ \t]*(?:[-*][ \t]+)?\**[ \t]*(?:Change|Why|Where|Affects|Try)[ \t]*\**[ \t]*[:：].*)*\n?/gim;
 const RULE_AT_END = /\n[ \t]*={6,}[ \t]*\s*$/;
 // "-> Executor: EXECUTOR" at the end of a plan step tells the pipeline who runs it.
 const ASSIGNED_TO = /[ \t]*(?:->|→)[ \t]*Executor[ \t]*[:：][ \t]*[A-Z][A-Z_]*\b/g;
@@ -240,7 +242,7 @@ function namedAgents(text: string): string {
 
 /** The text without the closing Summary and Verdict lines, and without the rule drawn above them. */
 function withoutClosing(text: string): string {
-  const cut = text.replace(CLOSING, "");
+  const cut = text.replace(CLOSING, "").replace(CHANGE_LINES, "");
   return cut === text ? text : cut.replace(RULE_AT_END, "");
 }
 
@@ -566,7 +568,9 @@ export function resultOf(timeline: Timeline, changes?: ChangedFile[]): Result {
     for (const item of items) {
       if (item.kind !== "files") continue;
       for (const file of item.files) {
-        const [additions, deletions] = file.diff ? countDiff(file.diff) : [null, null];
+        // The backend's own count, when there is one: the diff on record may be cut short.
+        const counted = timeline.report?.files.find((f) => f.path === file.path);
+        const [additions, deletions] = counted ? [counted.added, counted.removed] : file.diff ? countDiff(file.diff) : [null, null];
         // Written twice in one run: it is new if it was new the first time.
         const before = byPath.get(file.path);
         byPath.set(file.path, {
