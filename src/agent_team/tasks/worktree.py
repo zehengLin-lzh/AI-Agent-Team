@@ -381,6 +381,13 @@ def accept(repo_root: str | Path, worktree: str | Path, branch: str,
     return "merged"
 
 
+def drop_folder(worktree: str | Path, worktrees_dir: Path | None = None) -> None:
+    """Delete a task's worktree whose repository is gone, so git cannot."""
+    if not _owned(Path(worktree), worktrees_dir):
+        raise GitError(f"Refusing to remove {worktree}: not a task worktree")
+    shutil.rmtree(worktree, ignore_errors=True)
+
+
 def discard(repo_root: str | Path, worktree: str | Path | None, branch: str | None,
             worktrees_dir: Path | None = None) -> None:
     """Throw the task's work away: its worktree and its branch."""

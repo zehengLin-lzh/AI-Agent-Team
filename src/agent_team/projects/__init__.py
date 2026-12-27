@@ -3,10 +3,10 @@ from agent_team.projects.context import ProjectContext
 from agent_team.projects.service import ProjectService
 from agent_team.projects.store import ProjectStore
 from agent_team.projects.types import (
-    Project, ProjectConflictError, ProjectInputError, ProjectNotFoundError, Rule,
+    Project, ProjectConflictError, ProjectInputError, ProjectNotFoundError, UnsavedChangesError, Rule,
 )
 
 __all__ = [
     "Project", "ProjectConflictError", "ProjectContext", "ProjectInputError",
-    "ProjectNotFoundError", "ProjectService", "ProjectStore", "Rule",
+    "ProjectNotFoundError", "UnsavedChangesError", "ProjectService", "ProjectStore", "Rule",
 ]

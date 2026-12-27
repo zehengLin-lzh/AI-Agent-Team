@@ -6,6 +6,12 @@
 
 ### Added
 
+- **A project can be removed from Carma** (27 December). Right-click its name
+  in the list. Its tasks, discussions, rules, docs and artifacts go; the
+  folder on the computer is not touched. Changes that were not merged are
+  first saved on their task's Git branch, and where that is not possible
+  (the folder is gone) Carma asks again before losing them.
+
 - **The result says what changed, so the code need not be read**
   (27 December). When a task has written files, its result page says
   whether the changes can be used, how large they are, what changed and why,

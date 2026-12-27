@@ -594,6 +594,12 @@ class Tasks:
         def update_task(self, task_id, **fields):
             self.updated[task_id] = fields
 
+    async def settle_project(self, project_id, discard=False):
+        return []
+
+    def forget_project(self, project_id):
+        return []
+
     def __init__(self):
         self.store = self._Store()
         self.created = []
@@ -726,14 +732,15 @@ class TestProjects:
         assert not (tmp_path / "c").exists() and (tmp_path / "full" / "a.txt").exists()
         assert service.list() == []
 
-    def test_deleting_a_project_with_a_running_task_is_refused(self, service, repo):
+    @pytest.mark.asyncio
+    async def test_deleting_a_project_with_a_running_task_is_refused(self, service, repo):
         from types import SimpleNamespace
         project = service.ensure(str(repo))
         service.tasks.store.active = [SimpleNamespace(project_id=project.id)]
         with pytest.raises(ProjectConflictError):
-            service.delete(project.id)
+            await service.delete(project.id)
         service.tasks.store.active = []
-        service.delete(project.id)
+        await service.delete(project.id)
         with pytest.raises(ProjectNotFoundError):
             service.get(project.id)
         assert repo.exists()                        # the files are the user's
@@ -1113,7 +1120,7 @@ class TestChatsWithoutAProject:
         inside = service.start_discussion(project.id, "About this project")
         await settle(service)
 
-        service.delete(project.id)
+        await service.delete(project.id)
 
         assert [d.id for d in service.discussions()] == [chat.id]
         with pytest.raises(ProjectNotFoundError):

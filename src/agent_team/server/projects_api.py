@@ -31,7 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from agent_team.projects import (
-    ProjectConflictError, ProjectInputError, ProjectNotFoundError, ProjectService,
+    ProjectConflictError, ProjectInputError, ProjectNotFoundError, ProjectService, UnsavedChangesError,
 )
 from agent_team.projects.messages import LANGUAGE, say as worded
 from agent_team.config import MAX_INPUT_LENGTH
@@ -99,6 +99,8 @@ def _fail(exc: Exception) -> HTTPException:
     if isinstance(exc, ProjectNotFoundError):
         return HTTPException(status_code=404, detail=worded("Not found"))
     detail = exc.worded() if hasattr(exc, "worded") else str(exc)
+    if isinstance(exc, UnsavedChangesError):
+        detail = {"code": "unsaved_changes", "message": detail, "files": exc.titles}
     if isinstance(exc, (ProjectConflictError, TaskConflictError)):
         return HTTPException(status_code=409, detail=detail)
     return HTTPException(status_code=422, detail=detail)
@@ -179,9 +181,10 @@ async def get_project(project_id: str, projects: ProjectService = Depends(get_pr
 
 
 @router.delete("/{project_id}", status_code=204)
-async def delete_project(project_id: str, projects: ProjectService = Depends(get_projects)):
+async def delete_project(project_id: str, discard: bool = False,
+                         projects: ProjectService = Depends(get_projects)):
     try:
-        projects.delete(project_id)
+        await projects.delete(project_id, discard)
     except _HANDLED as exc:
         raise _fail(exc)
 

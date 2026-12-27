@@ -226,3 +226,12 @@ class ProjectInputError(_Worded, ValueError):
 
 class ProjectConflictError(_Worded, RuntimeError):
     """The request conflicts with what the project is doing right now."""
+
+
+class UnsavedChangesError(ProjectConflictError):
+    """Removing the project would lose changes of these tasks that nobody has merged."""
+
+    def __init__(self, titles: list[str]):
+        super().__init__("Some changes could not be saved to the project's repository. "
+                         "Removing the project deletes them.")
+        self.titles = titles

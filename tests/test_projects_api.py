@@ -7,6 +7,7 @@ import sys
 import textwrap
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -18,6 +19,7 @@ from agent_team.server.auth import API_TOKEN_ENV
 from agent_team.server.projects_api import discussions_router, router
 from agent_team.server.tasks_api import router as tasks_router
 from agent_team.tasks import TaskManager, TaskStore
+from agent_team.tasks import worktree as wt
 from agent_team.tasks.types import Review, TaskStatus
 
 DIAGRAM = "flowchart LR\n  ui[UI] --> api[API]\n  api --> store[Store]"
@@ -172,6 +174,71 @@ class TestProjects:
         until(lambda: client.get(f"/tasks/{task['id']}").json(),
               lambda t: t["status"] in ("completed", "failed"))
         assert client.delete(f"/projects/{task['project_id']}").status_code == 204
+
+
+class TestRemovingAProject:
+    """Everything Carma keeps about it goes; nothing in the user's folder does."""
+
+    def ended(self, client, repo, prompt="Tidy up"):
+        task = client.post("/tasks", json={"prompt": prompt, "execution_path": str(repo)}).json()
+        return until(lambda: client.get(f"/tasks/{task['id']}").json(), lambda t: t["status"] == "completed")
+
+    def unmerged(self, client, repo, tmp_path, title="Add tax"):
+        """A finished task whose changes wait, uncommitted, in its worktree."""
+        task = self.ended(client, repo, title)
+        manager = client.app.state.task_manager
+        manager._worktrees_dir = tmp_path / "trees"
+        tree = wt.create(repo, task["id"], title, worktrees_dir=tmp_path / "trees")
+        (Path(tree.path) / "tax.py").write_text("RATE = 7\n")
+        manager.store.update_task(task["id"], worktree_path=tree.path, branch=tree.branch, review="pending",
+                                  review_files=1, base_branch="main", base_commit=tree.base_commit)
+        return client.get(f"/tasks/{task['id']}").json()
+
+    def test_its_tasks_and_discussions_go_and_others_stay(self, client, repo, tmp_path):
+        other = make_repo(tmp_path / "blog")
+        gone, kept = self.ended(client, repo), self.ended(client, other)
+        talk = client.post(f"/projects/{gone['project_id']}/discussions", json={"content": "Why?"}).json()
+        chat = client.post("/discussions", json={"content": "Hello"}).json()
+        client.app.state.projects.store.update_discussion(chat["id"], task_id=gone["id"])
+        before = sorted(str(p) for p in repo.rglob("*"))
+
+        assert client.delete(f"/projects/{gone['project_id']}").status_code == 204
+        assert [t["id"] for t in client.get("/tasks").json()["tasks"]] == [kept["id"]]
+        assert [p["id"] for p in client.get("/projects").json()["projects"]] == [kept["project_id"]]
+        assert client.get(f"/discussions/{talk['id']}").status_code == 404
+        assert client.get(f"/discussions/{chat['id']}").json()["task_id"] is None
+        assert client.app.state.task_manager.store.list_events(gone["id"]) == []
+        assert client.app.state.task_manager.store.list_events(kept["id"])
+        assert sorted(str(p) for p in repo.rglob("*")) == before
+        # Adding the folder again starts afresh.
+        assert add(client, repo)["id"] != gone["project_id"]
+
+    def test_unmerged_changes_are_saved_on_their_branch(self, client, repo, tmp_path):
+        task = self.unmerged(client, repo, tmp_path)
+        assert client.delete(f"/projects/{task['project_id']}").status_code == 204
+        shown = subprocess.run(["git", "-C", str(repo), "show", f"{task['branch']}:tax.py"], capture_output=True, text=True)
+        assert shown.stdout == "RATE = 7\n"
+        assert not Path(task["worktree_path"]).exists() and not (repo / "tax.py").exists()
+
+    def test_changes_that_cannot_be_saved_need_a_second_yes(self, client, repo, tmp_path):
+        task = self.unmerged(client, repo, tmp_path)
+        repo.rename(tmp_path / "moved")
+        url = f"/projects/{task['project_id']}"
+        refused = client.delete(url, headers={"Accept-Language": "zh"})
+        assert refused.status_code == 409
+        detail = refused.json()["detail"]
+        assert (detail["code"], detail["files"]) == ("unsaved_changes", ["Add tax"]) and "改动" in detail["message"]
+        assert (Path(task["worktree_path"]) / "tax.py").exists() and client.get(url).status_code == 200
+
+        assert client.delete(f"{url}?discard=true").status_code == 204
+        assert not Path(task["worktree_path"]).exists() and client.get("/tasks").json()["tasks"] == []
+        assert (tmp_path / "moved" / "cart.py").exists()
+
+    def test_a_project_whose_folder_is_gone_can_be_removed(self, client, repo, tmp_path):
+        task = self.ended(client, repo)
+        repo.rename(tmp_path / "moved")
+        assert client.delete(f"/projects/{task['project_id']}").status_code == 204
+        assert client.get("/projects").json() == {"projects": []}
 
 
 class TestRules:

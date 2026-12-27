@@ -180,6 +180,8 @@ interface State {
   buildPlan: (project: string, artifact: string) => Promise<void>;
   /** Delete a discussion or a chat, and close its tab. */
   deleteDiscussion: (id: string) => Promise<void>;
+  /** Take a project off Carma's list with everything kept about it; its folder is untouched. */
+  removeProject: (id: string, discard?: boolean) => Promise<void>;
   /** A rail button: show that list, or hide the side panel when it is the one already shown. */
   togglePanel: (panel: SidePanel) => void;
   closeTab: (id: string) => void;
@@ -700,6 +702,57 @@ export const useStore = create<State>((set, get) => {
       });
       // The project's count of discussions is one fewer.
       if (project) void get().refreshProject(project);
+    },
+
+    removeProject: async (id, discard = false) => {
+      const s = get();
+      const root = s.projects.find((p) => p.id === id)?.root;
+      await s.api!.deleteProject(id, discard);
+      const tasks = get().tasks.filter((task) => task.project_id === id).map((task) => task.id);
+      const talks = get().discussions.filter((d) => d.project_id === id).map((d) => d.id);
+      unwatch(`p:${id}`);
+      for (const talk of talks) unwatch(`d:${talk}`);
+      for (const task of tasks) {
+        streams.get(task)?.close();
+        streams.delete(task);
+        batches.get(task)?.cancel();
+        batches.delete(task);
+      }
+      const without = <T,>(all: Record<string, T>, gone: string[]) =>
+        Object.fromEntries(Object.entries(all).filter(([key]) => !gone.includes(key)));
+      const inView = tabKey(viewOf(get()));
+      const viewed = viewOf(get());
+      set((now) => ({
+        projects: now.projects.filter((p) => p.id !== id),
+        tasks: now.tasks.filter((task) => !tasks.includes(task.id)),
+        discussions: now.discussions.filter((d) => !talks.includes(d.id)),
+        timelines: without(now.timelines, tasks),
+        streamStates: without(now.streamStates, tasks),
+        changes: without(now.changes, tasks),
+        threads: without(now.threads, talks),
+        drafts: without(now.drafts, [...tasks, ...talks]),
+      }));
+      const { tabs } = get();
+      const rest = tabs.filter((key) => exists(parseTab(key)));
+      setTabs(rest);
+      // The next new task is not for the folder just removed.
+      if (root) {
+        const inside = (path: string) => path === root || path.startsWith(`${root}/`);
+        const recentFolders = get().recentFolders.filter((path) => !inside(path));
+        localStorage.setItem(RECENT_KEY, JSON.stringify(recentFolders));
+        set({ recentFolders });
+        if (inside(get().composeFolder)) {
+          localStorage.removeItem(COMPOSE_KEY);
+          set({ composeFolder: recentFolders[0] ?? "" });
+        }
+      }
+      if (!exists(viewed)) {
+        const next = rest[Math.min(Math.max(inView ? tabs.indexOf(inView) : 0, 0), rest.length - 1)];
+        get().show(next ? parseTab(next) : { kind: "compose" });
+      }
+      // An answer that was already on its way may still have named what is gone.
+      void get().refresh();
+      void get().refreshProjects();
     },
 
     togglePanel: (panel) => {
