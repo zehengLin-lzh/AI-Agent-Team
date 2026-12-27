@@ -167,6 +167,33 @@ describe("the welcome", () => {
     expect(button("Continue")!.disabled).toBe(false);
   });
 
+  it("does not go on with a folder in use that is gone", async () => {
+    useStore.setState({ composeFolder: "/Users/me/deleted" });
+    api.repoStatus.mockResolvedValue({ exists: false });
+    vi.useFakeTimers();
+    await open("folder");
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(api.repoStatus).toHaveBeenCalledWith("/Users/me/deleted");
+    expect(page.host.querySelector("[role=alert]")!.textContent).toContain(i18n.t("compose.repo.missing"));
+    expect(button("Continue")!.disabled).toBe(true);
+    // Another choice is still open to them.
+    await click(page.host.querySelectorAll<HTMLInputElement>("input[name=welcome-folder]")[1]);
+    expect(page.host.querySelector("[role=alert]")).toBeNull();
+    expect(button("Continue")!.disabled).toBe(false);
+  });
+
+  it("goes on with a folder in use that is there", async () => {
+    useStore.setState({ composeFolder: "/Users/me/shop" });
+    api.repoStatus.mockResolvedValue({ exists: true, git_problem: "", can_isolate: false });
+    vi.useFakeTimers();
+    await open("folder");
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(page.host.querySelector("[role=alert]")).toBeNull();
+    await click(button("Continue"));
+    expect(at()).toBe("first");
+    expect(api.createProject).not.toHaveBeenCalled();
+  });
+
   it("offers to connect an AI at the end when there is none, and hands over the request", async () => {
     await open("first");
     expect(page.host.textContent).toContain("No AI is connected yet");

@@ -206,8 +206,10 @@ function FolderPage({ onSettings }: { onSettings: () => void }) {
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const status = useFolderStatus(kind === "own" ? path.trim() : "");
-  const unusable = kind === "own" && (!path.trim() || (status !== null && (!status.exists || Boolean(status.git_problem))));
+  // The folder in use can be gone by now, just as a typed one can be wrong.
+  const status = useFolderStatus(kind === "own" ? path.trim() : kind === "keep" ? current : "");
+  const refused = status !== null && (!status.exists || Boolean(status.git_problem));
+  const unusable = refused || (kind === "own" && !path.trim());
 
   /** The practice folder: made, or the one from an earlier try with files in it. */
   const practice = async (): Promise<Project> => {
@@ -288,6 +290,7 @@ function FolderPage({ onSettings }: { onSettings: () => void }) {
             <div className="mt-2"><FolderNote status={status} /></div>
           </div>
         )}
+        {kind === "keep" && refused && <div role="alert" className="mt-3"><FolderNote status={status} /></div>}
         {error != null && <div className="mt-3"><Problem error={error} /></div>}
       </WhenConnected>
     </Page>

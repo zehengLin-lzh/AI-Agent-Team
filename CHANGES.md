@@ -18,7 +18,8 @@
   and then points at each part of the window. It can be read while the
   first start is still downloading, goes on where it was left, and is not
   shown to someone who already uses the app. The question mark in the rail
-  and a button in Settings show it again.
+  and a button in Settings show it again. Shown again, it does not go on
+  with a folder in use that has been deleted since.
 - **A key is checked before it is kept**, in the welcome
   (`POST /keys/{provider}/check`): a wrong key, a refused region and no
   connection are told apart.
