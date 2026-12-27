@@ -351,6 +351,7 @@ Rules read from configuration files are read again whenever the rules are listed
 | PATCH, DELETE | `/projects/{id}/rules/{rule}` | `{status: active\|off\|ignored\|proposed, text, paths}`; deleting a suggestion marks it ignored |
 | POST | `/projects/{id}/rules/accept-all`, `/rules/export` | Accept every suggestion; write the rule file |
 | GET | `/projects/{id}/artifacts`, `/artifacts/{id}` | What tasks produced |
+| POST | `/projects/{id}/artifacts/{a}/build` | Build a plan a task stopped at, in a new coding task |
 | POST | `/projects/{id}/discussions` | Start a discussion: `{content}` |
 | POST | `/discussions` | Start a chat that belongs to no project: `{content}` |
 | GET | `/discussions`, `/discussions/{id}` | Discussions and chats (a chat has `project_id: null`; poll while `pending`) |

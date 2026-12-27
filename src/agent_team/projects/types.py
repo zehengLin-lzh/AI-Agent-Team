@@ -125,6 +125,10 @@ class ArtifactRecord:
     agent: str = ""
     task_id: str | None = None
     discussion_id: str | None = None
+    # Worked out when it is read, not stored: a plan that nothing stands built
+    # of, and the task that built it when there is one.
+    buildable: bool = False
+    built_by: str | None = None
 
     def summary(self) -> dict:
         d = asdict(self)

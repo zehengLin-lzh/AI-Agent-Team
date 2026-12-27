@@ -698,6 +698,8 @@
     "buildWithout": "Build without a plan",
     "change": "Change the plan",
     "keep": "Keep just the plan",
+    "buildLater": "Starts a coding task that builds this plan as it stands, on a branch of its own. Nothing is analysed again.",
+    "buildLaterPlain": "Starts a coding task that builds this plan as it stands. Nothing is analysed again. This project is not a git repository, so the task writes straight into its folder.",
     "changeLabel": "What should change in the plan",
     "placeholder": "What should change? For example: leave out the export for now.",
     "rewrite": "Write it again",

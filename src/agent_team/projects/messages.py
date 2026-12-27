@@ -53,6 +53,13 @@ ZH = {
     "Tasks are not available here.": "这里不能创建任务。",
     "Choose the project to build this in.": "请选择在哪个项目里实现。",
     "The task this plan started is still running.": "这份计划启动的任务还在运行。",
+    "Only a plan can be built.": "只有计划才能实现。",
+    "This plan has been built already, or belongs to a discussion.": "这份计划已经实现过了，或者属于一个讨论。",
+    # the request of a task that builds a kept plan
+    "Build the plan: {title}": "实现计划：{title}",
+    "The plan below is accepted: build it now and write the files. "
+    "It was made for this request, and a wish there for only a plan is done:":
+        "计划已经确认，现在按计划实现，把文件写出来。计划是为下面这个请求做的；其中「只出计划」的部分已经完成：",
     "That text has characters that cannot be stored.": "这段文字里有无法保存的字符。",
     # notes kept on rules
     "Exported from the rules below, for other tools. Agents here are given the rules themselves, not this copy.":

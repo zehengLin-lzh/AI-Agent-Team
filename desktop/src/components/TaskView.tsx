@@ -6,6 +6,7 @@ import { useStore } from "../state/store";
 import { currentStatus, isCatchingUp, waitsForPlan } from "../state/tasks";
 import { emptyTimeline, type Timeline as TimelineState } from "../state/timeline";
 import { isActive, type Task } from "../types";
+import { BuildTaskPlan } from "./BuildPlan";
 import { ReviewActions } from "./ReviewPanel";
 import { TaskProject } from "./TaskProject";
 import { Timeline } from "./Timeline";
@@ -159,6 +160,8 @@ export function TaskView({ taskId }: { taskId: string }) {
                   <RevealFiles task={task} timeline={timeline} />
                 </>
               )}
+              planActions={task?.project_id && status === "completed" && timeline.stages.includes("planner") && !timeline.stages.includes("executor")
+                ? <BuildTaskPlan task={task} project={task.project_id} /> : null}
             />
             </>
           )}

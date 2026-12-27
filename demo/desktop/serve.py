@@ -246,6 +246,15 @@ def build_pipeline(text: dict, speed: float):
             context.block(agent)
         await emitter.emit("project_context", context.report())
 
+    def keep_plan(task) -> None:
+        """The plan a task stopped at stays among its project's artifacts, as after a real run."""
+        from agent_team.projects.types import ArtifactRecord
+        from agent_team.server import app as backend
+        if backend._projects and task.project_id:
+            backend._projects.store.add_artifact(ArtifactRecord(
+                id="", project_id=task.project_id, task_id=task.id, kind="plan", title=task.title,
+                content=text["atlas"], created_at="", agent="Atlas"))
+
     async def may_test(emitter, task):
         """The project's answer about running its tests, asked for once, as the real pipeline does."""
         from agent_team.server import app as backend
@@ -314,6 +323,7 @@ def build_pipeline(text: dict, speed: float):
             said = (await emitter.receive()).get("content")
             if said == "Keep the plan only":
                 await emitter.emit("stages", {"stages": ["orchestrator", "thinker", "planner"]})
+                keep_plan(task)
                 await emitter.emit("complete", {"model": MODEL, "token_summary": {"total": 7310}})
                 return
             if said == "Build it":

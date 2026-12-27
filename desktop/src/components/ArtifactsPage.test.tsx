@@ -129,6 +129,24 @@ describe("a project's artifacts", () => {
     expect(page.host.querySelector("article .prose-agent")!.textContent).toContain("[Atlas]");
   });
 
+  it("offers to build a plan nothing is built of, and says why it could not", async () => {
+    page.unmount();
+    const buildPlan = vi.fn(async () => {});
+    useStore.setState({ buildPlan, projects: [makeProject({ id: "p1" })] });
+    artifacts.mockImplementationOnce(async () => [{ ...list[0], buildable: true }, list[2]]);
+    page = await mount(<ArtifactsPage project={makeProject({ id: "p1" })} />);
+    await click(withText(page.host, "article button", "Carry out this plan"));
+    expect(buildPlan).toHaveBeenCalledExactlyOnceWith("p1", "a1");
+    expect(page.host.querySelector("article")!.textContent).toContain("on a branch of its own");
+
+    buildPlan.mockRejectedValueOnce(new Error("still running"));
+    await click(withText(page.host, "article button", "Carry out this plan"));
+    expect(page.host.querySelector("article [role=alert]")!.textContent).toContain("still running");
+
+    await click(rows()[1]);
+    expect(withText(page.host, "article button", "Carry out this plan")).toBeUndefined();
+  });
+
   it("says so when there are none", async () => {
     page.unmount();
     artifacts.mockResolvedValueOnce([]);

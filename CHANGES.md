@@ -32,6 +32,12 @@
 - **A new, empty project** (25 December). Importing a project offers a
   third way beside a folder and a Git address: name a folder and it is
   made.
+- **Build a kept plan later** (25 December). A plan that a task stopped at
+  has a "Carry out this plan" button, on the task's result and under
+  Artifacts. It starts a coding task that takes the plan as it stands,
+  so nothing is asked or analysed a second time. Once built, the button
+  leads to that task; if its changes are discarded, the plan can be
+  built again. `POST /projects/{id}/artifacts/{a}/build`.
 - **Keep just the plan** (25 December). A finished plan offers a third
   choice beside building and changing it: the task ends there, with the
   plan as its result and no file written. Asked for "only a plan", a
@@ -467,6 +473,9 @@
   request is; one that had just read an English project sometimes
   answered in English. More fixed labels of the agents' formats are
   shown in Chinese on the Chinese page.
+- **Marks in Chinese** (25 December). "[UNVERIFIED]", and an English label
+  repeated behind its Chinese one ("发现(Findings)"), are shown in
+  Chinese on the Chinese page, in older tasks too.
 - **Easier to read** (25 December). The blue of the selected stage and of
   the main buttons is a little darker, for enough contrast.
 - **A chat's plan is never built in a project nobody picked** (25

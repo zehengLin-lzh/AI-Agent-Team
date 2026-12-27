@@ -672,6 +672,7 @@ function ResultPanel({
   onOpenFile,
   onSeeReview,
   actions,
+  planActions,
   said,
   asAnswer,
 }: {
@@ -685,6 +686,8 @@ function ResultPanel({
   /** Show the review stage, where a verdict's reasons are. */
   onSeeReview?: () => void;
   actions?: ReactNode;
+  /** What can be done with a plan that is the run's result; shown above it. */
+  planActions?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const span = useSpan();
@@ -800,6 +803,7 @@ function ResultPanel({
         </div>
       ))}
 
+      {answer && !isAnswer && planActions}
       {answer && said && (
         <section className="border-t border-line pt-3">
           <header className="mb-2 flex flex-wrap items-baseline gap-x-2">
@@ -861,6 +865,7 @@ export function Timeline({
   changes,
   onOpenFile,
   actions,
+  planActions,
 }: {
   timeline: TimelineState;
   /** Sends the user's answer to the question the task is waiting on. */
@@ -871,6 +876,8 @@ export function Timeline({
   onOpenFile?: (path: string) => void;
   /** What the user can do with the changes once the run is over. */
   actions?: ReactNode;
+  /** What can be done with a plan that is the run's result; shown above it. */
+  planActions?: ReactNode;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -957,6 +964,7 @@ export function Timeline({
               onOpenFile={onOpenFile}
               onSeeReview={tabs.some((tab) => tab.key === "review") ? () => setPicked("review") : undefined}
               actions={actions}
+              planActions={planActions}
               said={said}
               asAnswer={asAnswer}
             />

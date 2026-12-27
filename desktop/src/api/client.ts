@@ -163,6 +163,9 @@ export class ApiClient {
     (await this.request<{ artifacts: ArtifactSummary[] }>("GET", `/projects/${project}/artifacts`)).artifacts;
   artifact = (project: string, id: string) =>
     this.request<Artifact>("GET", `/projects/${project}/artifacts/${id}`);
+  /** Build a plan that a task stopped at, in a new task. */
+  buildPlan = (project: string, id: string) =>
+    this.request<Task>("POST", `/projects/${project}/artifacts/${id}/build`);
 
   // Discussions
   listDiscussions = async () =>
