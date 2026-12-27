@@ -32,12 +32,14 @@ from agent_team.agents.complexity import TaskComplexity, classify_complexity
 from agent_team.llm import stream_llm, call_llm, SessionTokenTracker, get_active_model
 from agent_team.agents.closing import (
     ANSWER_FIX_INSTRUCTION, ANSWER_INSTRUCTION, ANSWER_RECHECK_INSTRUCTION, ANSWER_REVIEW_NOTE,
-    BRIEF_LANGUAGE_RULE, CLOSING_FORMAT, FIX_INSTRUCTION, LANGUAGE_RULE, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS, parse_closing, write_in,
+    BRIEF_LANGUAGE_RULE, CHANGE_FORMAT, CLOSING_FORMAT, FIX_INSTRUCTION, LANGUAGE_RULE, RECHECK_INSTRUCTION, REVIEW_FIX_ROUNDS,
+    parse_changes, parse_closing, write_in,
 )
 from agent_team.agents.questions import (
     MAX_QUESTION_ROUNDS, MAX_QUESTIONS, QUESTIONS_FORMAT, clarifications_text, parse_questions,
     questions_as_text,
 )
+from agent_team.files.change_report import is_test_file, locate, measure
 from agent_team.files.testrun import TestReport, TestRun, for_reviewer, may_have_tests, sandbox_works
 from agent_team.files.writer import (
     extract_and_write_files, extract_run_commands, resolve_inside, _resolve_base_dir,
@@ -213,6 +215,10 @@ class AgentTeam:
         self.prior_phase_outputs = prior_phase_outputs or {}
         self.phase_outputs: dict[str, str] = {}
         self.fix_loop_count = 0
+        # What each file this run wrote held before the run; None for a new one.
+        self.held_before: dict[Path, str | None] = {}
+        # The change lines of the first review, in case the second look leaves them out.
+        self.first_changes: dict[str, list] | None = None
         self.reloop_count = 0
         self.original_plan = ""
         self.mode = AgentMode.CODING
@@ -810,6 +816,8 @@ class AgentTeam:
 
         # A review closes with what was done and whether it passed.
         if (spec and spec.stage == "reviewer") or agent_name == "REVIEWER":
+            if not self.answers_in_words and not self.plan_only:
+                system_prompt += "\n\n" + CHANGE_FORMAT
             system_prompt += "\n\n" + CLOSING_FORMAT
             if self.answers_in_words:
                 system_prompt += "\n\n" + ANSWER_REVIEW_NOTE
@@ -1060,6 +1068,7 @@ class AgentTeam:
             extra_instruction=f"{RECHECK_INSTRUCTION.format(review=review, revision=revision)}\n\n{results}".strip(),
         )
         if recheck.strip():
+            self.first_changes = parse_changes(review)
             self.phase_outputs["STAGE_REVIEWER"] = recheck
         return fixed
 
@@ -1711,6 +1720,29 @@ class AgentTeam:
             message += f", {len(snapshot.not_shown)} not shown"
         await self.send_status(message + ".", "project")
 
+    async def _report_changes(self) -> None:
+        """Say what the run changed: the reviewer's words, with what the program counted beside them."""
+        if not self.held_before:
+            return
+        said = parse_changes(self.phase_outputs.get("STAGE_REVIEWER") or self.phase_outputs.get("REVIEWER") or "")
+        if not said["changes"] and self.first_changes:
+            said = self.first_changes
+        try:
+            facts = await asyncio.to_thread(measure, _resolve_base_dir(self.execution_path), self.held_before)
+        except Exception as exc:    # the work itself is done and written: a missing report must not fail it
+            await self.send_status(f"The change report could not be made: {type(exc).__name__}", "report")
+            return
+        if not facts:
+            return
+        changes = [{"what": c["what"], "why": c["why"], "places": locate(c["where"], facts["files"])}
+                   for c in said["changes"]]
+        # That tests were written is said where the tests are, unless tests were all there was to do.
+        work = [c for c in changes if not c["places"] or not all(is_test_file(p["path"]) for p in c["places"])]
+        await self.ws.send_json({
+            "type": "change_report", **facts, "affects": said["affects"], "try": said["try"],
+            "changes": work or changes,
+        })
+
     async def _warn_about_unseen_rewrites(self, replaced_paths) -> None:
         """Say so when a file was replaced by agents that never saw all of it."""
         if self.project_snapshot is None:
@@ -1746,6 +1778,8 @@ class AgentTeam:
                 "Warning: EXECUTOR output did not contain recognizable file blocks.",
                 "execute",
             )
+        for change in changes:
+            self.held_before.setdefault(change.path, change.old)
         if changes:
             base = _resolve_base_dir(self.execution_path)
             await self.ws.send_json({
@@ -2080,6 +2114,8 @@ class AgentTeam:
                     file_changes = write_code_artifacts(
                         artifacts, execution_path=self.execution_path,
                     )
+                    for change in file_changes:
+                        self.held_before.setdefault(Path(change["path"]), change.pop("old"))
                     if file_changes:
                         await self.ws.send_json({
                             "type": "file_changes",
@@ -2128,6 +2164,7 @@ class AgentTeam:
             )
             if closing["summary"] or closing["verdict"]:
                 await self.ws.send_json({"type": "outcome", **closing})
+            await self._report_changes()
 
             # Which of the project's rules the agents carried, for the task to show.
             if self.project is not None and self.project.available:

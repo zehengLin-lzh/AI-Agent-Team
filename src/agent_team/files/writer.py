@@ -91,6 +91,7 @@ class FileChangeInfo:
     is_new: bool
     diff: str | None = None       # unified diff for modified files
     preview: str | None = None    # first N lines for new files
+    old: str | None = None        # what the file held before; None for a new one
 
 
 def _resolve_base_dir(execution_path: str | None) -> Path:
@@ -165,6 +166,7 @@ def extract_and_write_files(
             is_new = not target.exists()
             preview_text = None
             diff_text = None
+            old = None if is_new else target.read_text(errors="replace")
             if is_new:
                 lines = code.splitlines()
                 preview_text = "\n".join(lines[:_MAX_PREVIEW_LINES])
@@ -172,14 +174,13 @@ def extract_and_write_files(
                     preview_text += f"\n... +{len(lines) - _MAX_PREVIEW_LINES} more lines"
             else:
                 try:
-                    old = target.read_text()
                     rel = str(target.relative_to(base_dir)) if target.is_relative_to(base_dir) else str(target)
                     diff_text = _compute_diff(old, code, rel) or None
                 except Exception:
                     pass
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(code)
-            changes.append(FileChangeInfo(path=target, is_new=is_new, diff=diff_text, preview=preview_text))
+            changes.append(FileChangeInfo(path=target, is_new=is_new, diff=diff_text, preview=preview_text, old=old))
         return changes
 
     for match in matches:
@@ -193,6 +194,7 @@ def extract_and_write_files(
 
         # Compute diff or preview before writing
         is_new = not target.exists()
+        old_content = None if is_new else target.read_text(errors="replace")
         diff_text = None
         preview_text = None
 
@@ -205,7 +207,6 @@ def extract_and_write_files(
         else:
             # Read existing content and compute diff
             try:
-                old_content = target.read_text()
                 rel_path = str(target.relative_to(base_dir)) if target.is_relative_to(base_dir) else str(target)
                 diff_text = _compute_diff(old_content, content, rel_path)
                 if not diff_text:
@@ -220,6 +221,7 @@ def extract_and_write_files(
             is_new=is_new,
             diff=diff_text,
             preview=preview_text,
+            old=old_content,
         ))
     return changes
 

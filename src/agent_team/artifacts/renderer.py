@@ -6,6 +6,9 @@ from pathlib import Path
 from agent_team.artifacts.types import Artifact, ArtifactType, ArtifactStatus
 
 
+MAX_DIFF_CHARS = 20_000     # kept in the task's log per file
+
+
 def write_code_artifacts(
     artifacts: list[Artifact],
     execution_path: str | None = None,
@@ -14,7 +17,7 @@ def write_code_artifacts(
 
     Delegates to the existing files/writer.py logic for diff generation.
     """
-    from agent_team.files.writer import _resolve_base_dir, resolve_inside
+    from agent_team.files.writer import _compute_diff, _resolve_base_dir, resolve_inside
 
     base_dir = _resolve_base_dir(execution_path)
     changes = []
@@ -40,6 +43,8 @@ def write_code_artifacts(
             "path": str(file_path),
             "is_new": is_new,
             "preview": artifact.content[:500],
+            "diff": _compute_diff(old_content, artifact.content, artifact.file_path)[:MAX_DIFF_CHARS],
+            "old": None if is_new else old_content,
         })
 
     return changes

@@ -76,7 +76,7 @@ describe("changes panel", () => {
     const task = pending();
     api.accept.mockResolvedValue({ ...task, review: "merged", worktree_path: null, branch: null });
     await show(task);
-    await click(button("Accept and merge into main"));
+    await click(button("Use these changes (merge into main)"));
     expect(api.accept).toHaveBeenCalledExactlyOnceWith("t1", "merge");
     expect(useStore.getState().tasks[0].review).toBe("merged");
   });
@@ -84,7 +84,7 @@ describe("changes panel", () => {
   it("explains a refused merge and names the files, leaving the choice open", async () => {
     api.accept.mockRejectedValue(new ApiError(409, "conflict", "conflict", ["app.py"]));
     await show(pending());
-    await click(button("Accept and merge into main"));
+    await click(button("Use these changes (merge into main)"));
     const alert = host.querySelector("[role=alert]")!;
     expect(alert.textContent).toContain("these changes conflict with main");
     expect(alert.textContent).toContain("app.py");
@@ -104,7 +104,7 @@ describe("changes panel", () => {
 
   it("offers only to keep the branch when there is none to merge into", async () => {
     await show(pending({ base_branch: null }));
-    expect(button("Accept and merge into main")).toBeUndefined();
+    expect(button("Use these changes (merge into main)")).toBeUndefined();
     expect(button("Keep branch only")).toBeDefined();
   });
 

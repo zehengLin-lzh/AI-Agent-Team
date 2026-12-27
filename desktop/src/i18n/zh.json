@@ -215,7 +215,7 @@
     "emptyFile": "空文件。",
     "truncated": "改动太长，只显示了前面一部分。",
     "whenDone": "任务结束后可以接受或丢弃这些改动。",
-    "merge": "接受并合并到 {{branch}}",
+    "merge": "用这些改动（合并到 {{branch}}）",
     "keep": "只保留分支",
     "discard": "丢弃",
     "confirmDiscard": "丢弃后无法恢复这些改动。",
@@ -382,6 +382,53 @@
     "needsWork": "评审认为还需要修改。",
     "seeReview": "查看评审",
     "reveal": "在访达中显示"
+  },
+  "report": {
+    "advice": {
+      "good": "可以用：测试全过，评审也通过了。",
+      "look": "可以用，但先看一下：",
+      "stop": "先别用："
+    },
+    "reason": {
+      "needsWork": "评审认为还有地方要改。",
+      "testsFailed": "有测试没通过。",
+      "failedBefore": "这个项目的测试在这次改动之前就没有全过，所以证明不了什么。",
+      "noVerdict": "评审没有给出结论。",
+      "testsChanged": "原有的测试被改过，要确认不是为了让测试通过才改的。",
+      "untested": "没有运行测试，只由评审读过代码。",
+      "large": "改动比较大。",
+      "warnings": "过程中有提醒，写在下面。"
+    },
+    "size": "改动大小",
+    "level": {
+      "small": "小",
+      "medium": "中",
+      "large": "大"
+    },
+    "newProject": "新项目",
+    "percent": "约占现在代码的 {{percent}}%（不算测试）",
+    "reach": "影响范围",
+    "usedBy": "{{count}} 个其他文件用到改过的代码",
+    "usedBy_other": "{{count}} 个其他文件用到改过的代码",
+    "usedByNone": "没找到其他文件用到改过的代码",
+    "what": "改了什么",
+    "why": "为什么：",
+    "lines": "第 {{from}}–{{to}} 行",
+    "line": "第 {{at}} 行",
+    "named": "{{names}}（{{lines}}）",
+    "more": "还有 {{count}} 处",
+    "more_other": "还有 {{count}} 处",
+    "comma": "，",
+    "newFile": "新文件",
+    "seeCode": "看代码",
+    "affects": "可能影响什么",
+    "affectsNone": "评审没有发现会影响原有功能的地方。",
+    "testsAdded": "有 {{count}} 个测试文件是新的，或加了新测试。",
+    "testsAdded_other": "有 {{count}} 个测试文件是新的，或加了新测试。",
+    "testsChanged": "改过原有的测试：",
+    "try": "你可以试一下：",
+    "allFiles": "全部 {{count}} 个文件",
+    "allFiles_other": "全部 {{count}} 个文件"
   },
   "span": {
     "seconds": "{{n}} 秒",

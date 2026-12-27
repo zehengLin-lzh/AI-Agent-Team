@@ -7,6 +7,7 @@ import { currentStatus, isCatchingUp, waitsForPlan } from "../state/tasks";
 import { emptyTimeline, type Timeline as TimelineState } from "../state/timeline";
 import { isActive, type Task } from "../types";
 import { BuildTaskPlan } from "./BuildPlan";
+import { adviceOn } from "../state/report";
 import { ReviewActions } from "./ReviewPanel";
 import { TaskProject } from "./TaskProject";
 import { Timeline } from "./Timeline";
@@ -156,7 +157,10 @@ export function TaskView({ taskId }: { taskId: string }) {
               onOpenFile={onBranch && !settled ? (path) => openFile(taskId, path) : undefined}
               actions={task && !active && (
                 <>
-                  <ReviewActions task={task} />
+                  <ReviewActions
+                    task={task}
+                    unsafe={timeline.report ? adviceOn(timeline.report, timeline.outcome, timeline.tests, 0).tone === "stop" : undefined}
+                  />
                   <RevealFiles task={task} timeline={timeline} />
                 </>
               )}

@@ -89,7 +89,7 @@ function Refusal({ error, task }: { error: unknown; task: Task }) {
  * What to do with a finished task's changes: merge them, keep the branch,
  * or throw them away. Shown under the diff and on the task's result page.
  */
-export function ReviewActions({ task }: { task: Task }) {
+export function ReviewActions({ task, unsafe }: { task: Task; /** The result says not to use the changes yet: then no button invites it. */ unsafe?: boolean }) {
   const { t } = useTranslation();
   const accept = useStore((s) => s.accept);
   const discard = useStore((s) => s.discard);
@@ -132,13 +132,13 @@ export function ReviewActions({ task }: { task: Task }) {
           {!task.base_branch && <p className="text-ink-soft">{t("review.detached")}</p>}
           <div className="flex flex-wrap gap-2">
             {task.base_branch && (
-              <Button variant="primary" disabled={busy} onClick={() => void run(() => accept(task.id, "merge"))}>
+              <Button variant={unsafe ? "quiet" : "primary"} disabled={busy} onClick={() => void run(() => accept(task.id, "merge"))}>
                 <GitMerge size={13} aria-hidden />
                 {t("review.merge", { branch: task.base_branch })}
               </Button>
             )}
             <Button
-              variant={task.base_branch ? "quiet" : "primary"}
+              variant={task.base_branch || unsafe ? "quiet" : "primary"}
               disabled={busy}
               onClick={() => void run(() => accept(task.id, "keep"))}
             >

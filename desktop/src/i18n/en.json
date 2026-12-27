@@ -215,7 +215,7 @@
     "emptyFile": "Empty file.",
     "truncated": "This diff is long; only the first part is shown.",
     "whenDone": "You can accept or discard these changes once the task finishes.",
-    "merge": "Accept and merge into {{branch}}",
+    "merge": "Use these changes (merge into {{branch}})",
     "keep": "Keep branch only",
     "discard": "Discard",
     "confirmDiscard": "Discarded changes cannot be recovered.",
@@ -383,6 +383,53 @@
     "needsWork": "The review says this still needs work.",
     "seeReview": "See the review",
     "reveal": "Show in Finder"
+  },
+  "report": {
+    "advice": {
+      "good": "Good to use: the tests and the review passed.",
+      "look": "Usable, but look at this first:",
+      "stop": "Do not use this yet:"
+    },
+    "reason": {
+      "needsWork": "The review says something still needs work.",
+      "testsFailed": "Some tests failed.",
+      "failedBefore": "The project's tests were failing before this change too, so they prove little.",
+      "noVerdict": "The review reached no verdict.",
+      "testsChanged": "Tests that were there before were edited. Make sure that was not just to make them pass.",
+      "untested": "No tests were run; the review only read the code.",
+      "large": "This is a large change.",
+      "warnings": "There were warnings along the way, shown below."
+    },
+    "size": "Size of the change",
+    "level": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    },
+    "newProject": "new project",
+    "percent": "about {{percent}}% of the code now, without tests",
+    "reach": "Reach",
+    "usedBy_one": "{{count}} other file uses the changed code",
+    "usedBy_other": "{{count}} other files use the changed code",
+    "usedByNone": "No other file found that uses the changed code",
+    "what": "What changed",
+    "why": "Why: ",
+    "lines": "lines {{from}}–{{to}}",
+    "line": "line {{at}}",
+    "named": "{{names}} ({{lines}})",
+    "more_one": "{{count}} more place",
+    "more_other": "{{count}} more places",
+    "comma": ", ",
+    "newFile": "new file",
+    "seeCode": "See the code",
+    "affects": "What it may affect",
+    "affectsNone": "The review found nothing that worked before and would change.",
+    "testsAdded_one": "{{count}} test file is new or has new tests.",
+    "testsAdded_other": "{{count}} test files are new or have new tests.",
+    "testsChanged": "Earlier tests that were edited:",
+    "try": "Try it: ",
+    "allFiles_one": "The {{count}} changed file",
+    "allFiles_other": "All {{count}} files"
   },
   "span": {
     "seconds": "{{n}} s",
