@@ -322,6 +322,9 @@ const REFUSALS_ZH: [RegExp, (...found: string[]) => string][] = [
   [/^Task has no changes waiting for review$/, () => "这个任务没有待审的改动。"],
   [/^Task is not running$/, () => "任务已经不在运行了。"],
   [/^The task's worktree no longer exists\.$/, () => "这个任务的工作文件夹已经不存在了。"],
+  [/^This name cannot be used\.$/, () => "这个名字不能用。请换一个，不超过 24 个字，也不要带方括号。"],
+  [/^Another agent already has this name\.$/, () => "已经有 agent 叫这个名字了，换一个吧。"],
+  [/^Each step needs at least one agent\.$/, () => "每一步至少要留一个 agent。"],
 ];
 
 export function localRefusal(text: string, language: string | undefined): string {

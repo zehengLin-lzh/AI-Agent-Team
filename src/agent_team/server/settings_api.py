@@ -1,4 +1,4 @@
-"""Settings API — manage provider API keys from a UI.
+"""Settings API — manage provider API keys, and the team of agents, from a UI.
 
 A key's value goes in but never comes back out: reads return only whether a
 key is set and a masked form of it.
@@ -8,6 +8,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from agent_team.agents import roster
 from agent_team.llm import keys
 from agent_team.server.auth import require_token
 
@@ -18,6 +19,13 @@ _KEY_PATTERN = re.compile(r"^[A-Za-z0-9._:/+=~@-]{8,512}$")
 
 class SetKeyRequest(BaseModel):
     key: str
+
+
+class AgentChange(BaseModel):
+    """One agent as the user wants it; what is empty follows the default."""
+    name: str = ""
+    persona: str = ""
+    off: bool = False
 
 
 router = APIRouter(prefix="/keys", tags=["settings"], dependencies=[Depends(require_token)])
@@ -126,3 +134,36 @@ async def delete_key(provider: str):
     _check_provider(provider)
     keys.remove_key(provider)
     return _status()
+
+
+team_router = APIRouter(prefix="/team", tags=["settings"], dependencies=[Depends(require_token)])
+
+
+def _kept(team: roster.Roster) -> dict:
+    """What differs from the defaults, by agent id."""
+    return {"changes": team.changes}
+
+
+@team_router.get("")
+async def get_team():
+    return _kept(roster.load())
+
+
+@team_router.put("/{agent_id}")
+async def change_agent(agent_id: str, body: AgentChange):
+    """Set one agent's name, persona and whether it takes part. Holds from the next run on."""
+    try:
+        team = roster.load().changed(agent_id, name=body.name, persona=body.persona, off=body.off)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Unknown agent: {agent_id}")
+    except roster.RosterError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    roster.save(team)
+    return _kept(team)
+
+
+@team_router.delete("")
+async def reset_team():
+    team = roster.Roster()
+    roster.save(team)
+    return _kept(team)

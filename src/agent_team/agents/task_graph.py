@@ -300,14 +300,13 @@ class GraphExecutor:
 
     def _peer_perspectives(self, node: TaskNode) -> str:
         """What the node's peers wrote, each under its author's name."""
-        from agent_team.agents.definitions import AGENT_REGISTRY_MAP
         from agent_team.agents.questions import strip_questions
 
         parts = []
         for peer_id in node.peers:
             peer_node = self.graph.get_node(peer_id)
             if peer_node and peer_node.status == NodeStatus.COMPLETED and peer_node.output:
-                spec = AGENT_REGISTRY_MAP.get(peer_node.config.agent_id)
+                spec = self.team.roster.spec(peer_node.config.agent_id)
                 label = spec.name if spec else peer_node.config.agent_id
                 parts.append(f"[{label}]:\n{strip_questions(peer_node.output)}")
         return "\n\n---\n\n".join(parts)

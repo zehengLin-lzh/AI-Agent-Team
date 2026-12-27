@@ -7,6 +7,7 @@ import subprocess
 
 import pytest
 
+from agent_team.agents.roster import Roster
 from agent_team.llm.base import TokenStats, note_usage
 from agent_team.projects import analysis, discussions
 from agent_team.projects.context import ProjectContext, files_in, glob_matches, stage_of
@@ -1342,7 +1343,7 @@ class TestWhatARunIsToldAndLeaves:
         produced.add(Artifact(type=ArtifactType.DOCUMENT, title="Design notes", content="# Notes\n"))
         produced.add(Artifact(type=ArtifactType.QUERY, title="Top customers", content="SELECT 1;"))
         produced.add(Artifact(type=ArtifactType.CODE_FILE, title="cart.py", content="x = 1\n", file_path="cart.py"))
-        team = SimpleNamespace(project=context, phase_outputs={"PLANNER": "## Plan\n1. Do it"},
+        team = SimpleNamespace(roster=Roster(), project=context, phase_outputs={"PLANNER": "## Plan\n1. Do it"},
                                reuse_plan=False, answers_in_words=False, artifact_store=produced,
                                complexity=SimpleNamespace(value="medium"))
 
@@ -1367,7 +1368,7 @@ class TestWhatARunIsToldAndLeaves:
         project = service.ensure(str(repo))
         written = ("[Atlas]\n\n**Execution plan:**\n\nStep 1: Add `due` -> todo.py (MODIFY)\n\n"
                    "---HANDOFF---\n{\"risks\": [\"none\"]}\n---END_HANDOFF---")
-        team = SimpleNamespace(project=None, phase_outputs={"PLANNER": written}, reuse_plan=False,
+        team = SimpleNamespace(roster=Roster(), project=None, phase_outputs={"PLANNER": written}, reuse_plan=False,
                                answers_in_words=False, artifact_store=None, complexity=SimpleNamespace(value="medium"))
 
         service.record_run(self.task(project), team)

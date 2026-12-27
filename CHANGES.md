@@ -6,6 +6,12 @@
 
 ### Added
 
+- **A team page in Settings** (27 December). The agents of each step can be
+  renamed, given another persona, or turned off; every step keeps at least
+  one, and when the usual one is off the next takes over. What an agent has
+  to output is not editable, since files and verdicts are read out of it.
+  Changes hold from the next task on, also for chats and the command line
+  (`GET`/`PUT`/`DELETE /team`, kept in `data/team.json`).
 - **A welcome for the first start** (27 December). It asks for English or
   Chinese, says what the app does, lets you click through a practice run
   that uses no model, connects an AI, picks a folder and a first request,

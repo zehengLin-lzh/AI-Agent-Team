@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from agent_team.agents.roster import Roster
 from agent_team.agents import runner as runner_module
 from agent_team.agents.questions import (
     MAX_OPTIONS, MAX_QUESTIONS, NO_MORE_QUESTIONS, clarifications_text, parse_questions,
@@ -275,6 +276,7 @@ class TestDiscussionRound:
 
         class Team:
             phase_outputs: dict = {}
+            roster = Roster()
 
             async def run_agent(self, agent_id, extra_instruction=""):
                 seen.append((agent_id, extra_instruction))

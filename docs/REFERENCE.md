@@ -55,6 +55,8 @@ This makes `desktop/src-tauri/target/release/bundle/dmg/Carma_<version>_aarch64.
 
 A bundled app opened from `bin/mat-agent-desktop` still runs this checkout with your own keys and data, because the script sets `AGENT_TEAM_HOME`.
 
+**The team.** Settings → Team lists the agents of the five steps. Each can be renamed, given another persona (who it is and what it looks after) and turned off; "Reset" brings back the default. Every step keeps at least one agent. Most tasks use only the first agent of a step that is on, and the others join on large tasks, so turning those off makes large tasks quicker and cheaper. The fixed instructions (how files are written, when to ask you, how a review ends) are not editable. Changes apply from the next task on and are kept in `data/team.json`.
+
 **Notifications.** The desktop app posts a system notification when an agent is waiting for your answer, when a task ends with changes to review, and when a task fails, unless you are looking at that task. The Dock icon shows how many tasks are waiting on you. Switches and a test button are in Settings.
 
 The backend only accepts browser requests from `localhost`. Phone access is planned.

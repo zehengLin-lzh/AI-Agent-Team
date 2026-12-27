@@ -16,6 +16,7 @@ import subprocess
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+from agent_team.agents import roster
 from agent_team.agents.questions import for_readers
 from agent_team.files.snapshot import build_project_snapshot
 from agent_team.llm.base import TokenStats, count_usage
@@ -615,13 +616,18 @@ class ProjectService:
         if not task.project_id or self.store.get_project(task.project_id) is None:
             return
         named = getattr(getattr(team, "complexity", None), "value", "") != "simple"
+
+        def who(role: str, unnamed: str) -> str:
+            lead = team.roster.lead(role.lower())
+            return lead.name if named or team.roster.stand_in(role) else unnamed
+
         # Kept as a person reads it: the planner's handoff to the executor is not part of the plan.
         plan = for_readers(team.phase_outputs.get("PLANNER") or "")
         if plan and not getattr(team, "reuse_plan", False):
             self.store.add_artifact(ArtifactRecord(
                 id="", project_id=task.project_id, task_id=task.id, created_at="",
                 kind="answer" if team.answers_in_words else "plan", title=task.title,
-                content=plan, agent="Atlas" if named else "Planner",
+                content=plan, agent=who("PLANNER", "Planner"),
             ))
         produced = getattr(team, "artifact_store", None)
         for artifact in (produced.all() if produced else []):
@@ -631,7 +637,7 @@ class ProjectService:
             self.store.add_artifact(ArtifactRecord(
                 id="", project_id=task.project_id, task_id=task.id, created_at="", kind=kind,
                 title=artifact.title or artifact.file_path or task.title, content=artifact.content,
-                agent="Kai" if named else "Executor",
+                agent=who("EXECUTOR", "Executor"),
             ))
 
     def artifacts(self, project_id: str) -> list[ArtifactRecord]:
@@ -719,7 +725,7 @@ class ProjectService:
         shown: list[str] = []
         if discussion.project_id is None:
             # A chat with no project: nothing is read, and the agent is told so.
-            system = talk.SYSTEM_FREE
+            name, system = talk.system_for(roster.load(), in_project=False)
             about = talk.material(rules=[], brief="", files_text="", plan=discussion.plan,
                                   conventions=discussion.conventions)
         else:
@@ -731,7 +737,7 @@ class ProjectService:
                 f"{r.text} (a rule file in the repository)" if r.origin is RuleOrigin.REPO else r.text
                 for r in self.rules(project.id) if r.status is RuleStatus.ACTIVE and r.id != EXPORTED_RULE
             ]
-            system = talk.SYSTEM
+            name, system = talk.system_for(roster.load(), in_project=True)
             if not Path(project.root).is_dir():
                 system += ("\n\nNOTE: this project's folder could not be read just now, so you were shown "
                            "none of its files. Say so when an answer depends on them.")
@@ -751,7 +757,7 @@ class ProjectService:
         content = reply.content or reply.plan["title"]
         # Of the files it was shown, name the ones the reply talks about.
         read = [p for p in shown if p.rsplit("/", 1)[-1] in content][:_READ_SHOWN]
-        self.store.add_message(discussion_id, "assistant", content, agent=talk.AGENT, read=read,
+        self.store.add_message(discussion_id, "assistant", content, agent=name, read=read,
                                usage=_usage(used))
         if reply.plan:
             self.store.update_discussion(discussion_id, plan=reply.plan, conventions=reply.conventions)
@@ -800,7 +806,7 @@ class ProjectService:
         return self.store.add_artifact(ArtifactRecord(
             id="", project_id=project_id, task_id=task_id, discussion_id=discussion.id,
             kind="plan", title=discussion.plan["title"], content=discussion.plan["markdown"],
-            created_at="", agent=talk.AGENT,
+            created_at="", agent=roster.load().lead("planner").name,
         ))
 
     def implement(self, discussion_id: str, project_id: str | None = None):

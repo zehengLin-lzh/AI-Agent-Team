@@ -33,7 +33,7 @@ from agent_team.agents.definitions import AgentMode
 from agent_team.plans.storage import save_plan_markdown
 from agent_team.security.validator import validate_plan_input, ValidationError
 from agent_team.server.auth import required_token
-from agent_team.server.settings_api import router as settings_router
+from agent_team.server.settings_api import router as settings_router, team_router
 from agent_team.server.tasks_api import repo_router, router as tasks_router
 from agent_team.projects import ProjectService, ProjectStore
 from agent_team.server.projects_api import discussions_router, router as projects_router
@@ -231,6 +231,7 @@ app.include_router(repo_router)
 app.include_router(projects_router)
 app.include_router(discussions_router)
 app.include_router(settings_router)
+app.include_router(team_router)
 
 # Browsers may call this API only from a page served by this machine or
 # from the desktop shell (see LOCAL_ORIGIN_REGEX). Non-browser clients (the

@@ -28,6 +28,8 @@ export interface ReplyAnswer {
 }
 
 export interface PendingQuestion {
+  /** What the asking agent goes by; missing from an older backend. */
+  display_name?: string;
   question?: string;
   agent?: string;
   /** "plan": the plan is written, and the task waits for the user to accept it. "tests": may the project's tests be run. */

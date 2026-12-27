@@ -1,3 +1,4 @@
+import type { AgentChange, TeamChanges } from "../state/team";
 import type {
   Artifact,
   ArtifactSummary,
@@ -189,4 +190,10 @@ export class ApiClient {
     this.request<KeyVerdict>("POST", `/keys/${provider}/check`, { key });
   deleteKey = async (provider: string) =>
     (await this.request<{ keys: KeyStatus[] }>("DELETE", `/keys/${provider}`)).keys;
+
+  /** What the user changed about the agents; an agent at its defaults is not in it. */
+  team = async () => (await this.request<{ changes: TeamChanges }>("GET", "/team")).changes;
+  changeAgent = async (id: string, change: AgentChange) =>
+    (await this.request<{ changes: TeamChanges }>("PUT", `/team/${id}`, change)).changes;
+  resetTeam = async () => (await this.request<{ changes: TeamChanges }>("DELETE", "/team")).changes;
 }
