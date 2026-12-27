@@ -70,6 +70,9 @@ describe("the team page of the settings", () => {
     expect(row("EXEC_DEV").textContent).toContain("Large tasks only");
     await press(toggle("EXEC_KAI"));
     expect(row("EXEC_DEV").textContent).not.toContain("Large tasks only");
+    // Off, but it would lead again if turned back on.
+    expect(row("EXEC_KAI").textContent).not.toContain("Large tasks only");
+    expect(row("EXEC_SAGE").textContent).toContain("Large tasks only");
   });
 
   it("says why a change was refused and keeps what was typed", async () => {

@@ -38,6 +38,14 @@ export function leadOf(changes: TeamChanges, agents: Agent[]): Agent {
   return agents.find((a) => !changes[a.id]?.off) ?? agents[0];
 }
 
+/**
+ * Whether an agent only joins a step on large tasks: an agent before it is on
+ * and does the ordinary ones. One that is off is told what it would be if on.
+ */
+export function onlyHelps(changes: TeamChanges, agents: Agent[], id: string): boolean {
+  return agents.slice(0, agents.findIndex((a) => a.id === id)).some((a) => !changes[a.id]?.off);
+}
+
 /** The names agents go by now, for each id and for each role of the short route. */
 export function namesOf(changes: TeamChanges): Record<string, string> {
   const names: Record<string, string> = {};

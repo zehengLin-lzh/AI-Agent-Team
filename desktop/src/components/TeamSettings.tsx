@@ -2,7 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
-import { isLastOn, leadOf, TEAM, type Agent, type AgentChange, type TeamChanges } from "../state/team";
+import { isLastOn, onlyHelps, TEAM, type Agent, type AgentChange, type TeamChanges } from "../state/team";
 import { Button, errorMessage, fieldClass } from "./ui";
 
 function Switch({ on, locked, label, describedBy, onChange }: { on: boolean; locked: boolean; label: string; describedBy?: string; onChange: (on: boolean) => void }) {
@@ -202,7 +202,7 @@ export function TeamSettings() {
                   key={agent.id}
                   agent={agent}
                   change={changes[agent.id] ?? {}}
-                  helps={leadOf(changes, agents).id !== agent.id}
+                  helps={onlyHelps(changes, agents, agent.id)}
                   locked={isLastOn(changes, agents, agent.id)}
                   busy={busy}
                   problem={problem?.agent === agent.id ? problem.text : ""}
