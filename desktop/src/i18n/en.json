@@ -438,7 +438,10 @@
   "project": {
     "rules": "Rules",
     "docs": "Docs",
+    "meetings": "Meetings",
     "artifacts": "Artifacts",
+    "toApprove_one": "{{count}} to approve",
+    "toApprove_other": "{{count}} to approve",
     "discussions": "Discussions",
     "tasks": "Tasks",
     "toAccept_one": "{{count}} to accept",
@@ -459,7 +462,7 @@
     "reviewInside_other": "{{count}} to review",
     "remove": "Remove from Carma…",
     "removeAsk": "Remove “{{project}}” from Carma?",
-    "removeGone": "This deletes what Carma keeps about it: tasks ({{tasks}}), discussions ({{discussions}}), rules, docs and artifacts. It cannot be undone.",
+    "removeGone": "This deletes what Carma keeps about it: tasks ({{tasks}}), discussions ({{discussions}}), meetings, rules, docs and artifacts. It cannot be undone.",
     "removeStays": "The folder on your computer stays as it is: {{path}}",
     "removeUnmerged_one": "{{count}} task has changes that are not merged. They are saved on its own Git branch first.",
     "removeUnmerged_other": "{{count}} tasks have changes that are not merged. They are saved on their own Git branches first.",
@@ -517,6 +520,7 @@
       "extracted": "Read from the project",
       "carma": "Suggested by Carma Doc",
       "discussion": "Agreed in discussions",
+      "meeting": "Decided in meetings",
       "user": "Added by you"
     },
     "originHint": {
@@ -524,6 +528,7 @@
       "extracted": "taken straight from config files, in force",
       "carma": "inferred by AI, given to agents once accepted",
       "discussion": "from a discussion, given to agents once accepted",
+      "meeting": "approved by you, in force",
       "user": "written by hand"
     },
     "repoEmpty": "The repository has no CLAUDE.md, AGENTS.md or .claude/rules yet. After an export the rules appear here, and Claude Code can read them too.",
@@ -632,16 +637,68 @@
       "actual": "Actual size"
     }
   },
+  "meetings": {
+    "title": "Meetings · {{project}}",
+    "hint": "Paste the notes of a meeting. AI picks out what was decided; you say yes or no. What you approve is kept, and agents keep to it.",
+    "add": "Add meeting notes",
+    "list": "Meetings",
+    "untitled": "Meeting",
+    "form": {
+      "notes": "Notes or transcript",
+      "placeholder": "Paste what was said or written down in the meeting…",
+      "hint": "The notes are sent to the AI you have connected. Leave out what should not go there.",
+      "title": "Title (optional)",
+      "read": "Pick out the decisions"
+    },
+    "status": {
+      "reading": "Reading",
+      "ready": "To approve",
+      "failed": "Failed",
+      "approved": "Approved"
+    },
+    "kind": {
+      "decision": "Decisions",
+      "action": "To do",
+      "question": "Open questions"
+    },
+    "reading": "Reading the notes…",
+    "yes": "Agree",
+    "no": "Disagree",
+    "leaveOut": "Leave out",
+    "putBack": "Put back",
+    "edit": "Change the wording",
+    "standing": "Make it a rule: agents follow it from now on",
+    "isRule": "Project rule",
+    "notQuoted": "The words this rests on were not found in the notes. Check it before you agree.",
+    "nothing": "Nothing to keep was found in these notes.",
+    "readAgain": "Read again",
+    "approve": "Approve and keep",
+    "unanswered_one": "{{count}} decision still needs your answer.",
+    "unanswered_other": "{{count}} decisions still need your answer.",
+    "nothingKept": "Nothing is left to keep.",
+    "willRule_one": "It is saved to Artifacts, and {{count}} decision becomes a project rule.",
+    "willRule_other": "It is saved to Artifacts, and {{count}} decisions become project rules.",
+    "willKeep": "It is saved to Artifacts. No decision becomes a rule.",
+    "approved": "Approved and saved to Artifacts. Its rules can be changed on the Rules page.",
+    "openArtifacts": "Open Artifacts",
+    "startTask": "Start a task",
+    "taskPrompt": "{{text}}\n\n(From the meeting “{{title}}”)",
+    "notes": "The notes",
+    "delete": "Delete",
+    "deleteAsk": "Delete these notes and what was found in them? It cannot be undone.",
+    "deleteApproved": "Delete these notes? It cannot be undone. The rules and the artifact made from them stay."
+  },
   "artifacts": {
     "title": "Artifacts · {{project}}",
-    "hint": "What this project's tasks wrote: plans, answers, documents, SQL. Code is not here; it is in each task's changes.",
+    "hint": "What this project's tasks wrote: plans, answers, documents, SQL, and the meetings you approved. Code is not here; it is in each task's changes.",
     "filter": "Filter by kind",
     "all": "All",
     "kind": {
       "plan": "Plan",
       "answer": "Answer",
       "document": "Document",
-      "query": "SQL"
+      "query": "SQL",
+      "meeting": "Meeting"
     },
     "by": "by {{agent}}",
     "list": "Artifacts",

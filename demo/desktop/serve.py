@@ -96,6 +96,14 @@ TEXT = {
         "plan_steps": ["`discount.py`: the codes, validation and `apply`", "`checkout.py`: a new `checkout_with_code`", "Tests for a valid, an unknown and an expired code"],
         "plan_convention": "An expired or unknown code never fails the order",
         "team": "**Soren:** a percentage with an expiry date covers every case the shop has today.\n\n**Vera:** the risk is rounding twice; keep it in one place.\n\n**Recommendation:** percentage codes, validated in a new `discount.py`, rounded once in `checkout`.",
+        "meeting": {
+            "title": "Refund rules", "summary": "The team settled how large refunds are handled and when the refund page ships. Whether shipping is refunded stayed open.",
+            "decisions": [
+                {"text": "A refund over 500 needs a person's approval before it is paid", "quote": "refunds over 500 have to be approved by a person", "who": "Ana", "standing": True},
+                {"text": "The refund page ships before the winter sale", "quote": "the refund page has to be out before the winter sale", "standing": False},
+                {"text": "Send customers a text message for each refund", "quote": "we text every customer", "standing": True}],
+            "actions": [{"text": "Write the refund page", "quote": "I'll write the refund page by Friday", "who": "Ben", "due": "Friday"}],
+            "questions": [{"text": "Is shipping refunded too?", "quote": "Do we refund shipping too?"}]},
         "chat": "This is the demo, so the answer is a prepared one. With a model connected, Atlas answers your question here directly. A chat belongs to no project: nothing is read and nothing is changed.",
     },
     "zh": {
@@ -141,6 +149,14 @@ TEXT = {
         "plan_steps": ["`discount.py`：折扣码、校验和 `apply`", "`checkout.py`：新增 `checkout_with_code`", "测试：有效的码、不存在的码、过期的码"],
         "plan_convention": "过期或不存在的折扣码不能让订单失败",
         "team": "**Soren：** 带过期日期的百分比折扣能覆盖商店现在的所有情况。\n\n**Vera：** 风险在于舍入两次，要只在一个地方做。\n\n**建议：** 用百分比折扣码，在新的 `discount.py` 里校验，在 `checkout` 里只舍入一次。",
+        "meeting": {
+            "title": "退款规则", "summary": "团队定下了大额退款怎么处理，以及退款页面的上线时间。运费退不退还没有定。",
+            "decisions": [
+                {"text": "退款超过 500 元，付款前必须由人工审核", "quote": "退款超过 500 元要人工审核", "who": "小安", "standing": True},
+                {"text": "退款页面在年货节之前上线", "quote": "退款页面要赶在年货节之前上线", "standing": False},
+                {"text": "每笔退款都给顾客发短信", "quote": "每个顾客都发短信", "standing": True}],
+            "actions": [{"text": "写退款页面", "quote": "我周五前把退款页面写完", "who": "小本", "due": "周五"}],
+            "questions": [{"text": "运费要不要一起退？", "quote": "运费退不退"}]},
         "chat": "这是演示模式，所以这里的回答是预置的。接上模型后，Atlas 会在这里直接回答你的问题。聊天不属于任何项目：不读任何文件，也不改任何东西。",
     },
 }
@@ -426,6 +442,8 @@ def build_project_model(text: dict, speed: float):
             return (f"{text['talk_plan']}\n\n<plan>\ntitle: {text['plan_title']}\nsteps:\n{steps}\n"
                     f"files:\n- discount.py\n- checkout.py\n- tests/test_discount.py\n"
                     f"conventions:\n- {text['plan_convention']}\n</plan>")
+        if "notes or transcript of a team's meeting" in system_prompt:
+            return json.dumps(text["meeting"], ensure_ascii=False)
         if "Mermaid" in system_prompt:
             return text["diagrams"][0 if "talk to each other" in asked else 1]
         if "JSON array" in system_prompt:

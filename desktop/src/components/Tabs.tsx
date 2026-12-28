@@ -1,11 +1,11 @@
-import { BookOpen, MessageCircle, MessagesSquare, Package, Plus, ScrollText, X } from "lucide-react";
+import { BookOpen, ClipboardList, MessageCircle, MessagesSquare, Package, Plus, ScrollText, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../state/store";
 import { parseTab, tabKey, viewOf, type View } from "../state/views";
 import { IconButton, StatusDot } from "./ui";
 
-const PAGE_ICON = { rules: ScrollText, docs: BookOpen, artifacts: Package } as const;
+const PAGE_ICON = { rules: ScrollText, docs: BookOpen, meetings: ClipboardList, artifacts: Package } as const;
 
 interface OpenTab {
   key: string;

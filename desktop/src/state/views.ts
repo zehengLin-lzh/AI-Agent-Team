@@ -1,8 +1,8 @@
 import type { DiscussionSummary } from "../types";
 
-/** A page of a project: its rules, what Carma Doc wrote about it, or what its tasks produced. */
-export type ProjectPage = "rules" | "docs" | "artifacts";
-export const PROJECT_PAGES: readonly ProjectPage[] = ["rules", "docs", "artifacts"];
+/** A page of a project: its rules, what Carma Doc wrote about it, its meetings, or what its tasks produced. */
+export type ProjectPage = "rules" | "docs" | "meetings" | "artifacts";
+export const PROJECT_PAGES: readonly ProjectPage[] = ["rules", "docs", "meetings", "artifacts"];
 
 /** What the centre shows when it is neither a task nor the new-task form. */
 export type Page =
@@ -40,7 +40,7 @@ export function tabKey(view: View): string | null {
 }
 
 export function parseTab(key: string): View {
-  const project = key.match(/^project:([\w-]+):(rules|docs|artifacts)$/);
+  const project = key.match(/^project:([\w-]+):(rules|docs|meetings|artifacts)$/);
   if (project) return { kind: "project", id: project[1], page: project[2] as ProjectPage };
   const discussion = key.match(/^discussion:([\w-]+)$/);
   if (discussion) return { kind: "discussion", id: discussion[1] };
@@ -69,7 +69,7 @@ export function viewHash(view: View): string {
 export function parseHash(hash: string): View | null {
   const task = hash.match(/^#\/task\/([\w-]+)$/);
   if (task) return { kind: "task", id: task[1] };
-  const project = hash.match(/^#\/project\/([\w-]+)(?:\/(rules|docs|artifacts))?$/);
+  const project = hash.match(/^#\/project\/([\w-]+)(?:\/(rules|docs|meetings|artifacts))?$/);
   if (project) return { kind: "project", id: project[1], page: (project[2] as ProjectPage) ?? "rules" };
   // The forms that start something are named before the ids, which could spell "new".
   if (hash === "#/chat/new") return { kind: "newChat" };

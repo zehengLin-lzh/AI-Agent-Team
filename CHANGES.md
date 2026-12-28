@@ -6,6 +6,14 @@
 
 ### Added
 
+- **Meetings** (28 December). A fourth page under each project. Paste the
+  notes of a meeting; the model picks out decisions, to-dos and open
+  questions, each with the words it rests on, and the program checks that
+  those words are in the notes. You agree or disagree with every decision.
+  On approval the result is kept among the Artifacts, the lasting decisions
+  become rules that planning, building and review are given, and a to-do can
+  be started as a task (`projects/meetings.py`, `/projects/{id}/meetings`).
+
 - **A project can be removed from Carma** (27 December). Right-click its name
   in the list. Its tasks, discussions, rules, docs and artifacts go; the
   folder on the computer is not touched. Changes that were not merged are

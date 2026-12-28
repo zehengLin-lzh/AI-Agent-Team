@@ -437,7 +437,10 @@
   "project": {
     "rules": "Rules",
     "docs": "文档",
+    "meetings": "会议",
     "artifacts": "Artifacts",
+    "toApprove": "{{count}} 待批准",
+    "toApprove_other": "{{count}} 待批准",
     "discussions": "讨论",
     "tasks": "任务",
     "toAccept": "{{count}} 待接受",
@@ -458,7 +461,7 @@
     "reviewInside_other": "{{count}} 个待审查",
     "remove": "从 Carma 移除…",
     "removeAsk": "从 Carma 移除“{{project}}”？",
-    "removeGone": "会删掉 Carma 里的 {{tasks}} 个任务、{{discussions}} 个讨论，还有规则、文档和 Artifacts，不能恢复。",
+    "removeGone": "会删掉 Carma 里的 {{tasks}} 个任务、{{discussions}} 个讨论，还有会议、规则、文档和 Artifacts，不能恢复。",
     "removeStays": "你电脑上的文件夹不会动：{{path}}",
     "removeUnmerged_one": "有 {{count}} 个任务的改动还没合并，会先存到任务自己的 Git 分支上。",
     "removeUnmerged_other": "有 {{count}} 个任务的改动还没合并，会先存到任务自己的 Git 分支上。",
@@ -516,6 +519,7 @@
       "extracted": "自动提取",
       "carma": "Carma Doc 建议",
       "discussion": "讨论里定下的",
+      "meeting": "会议里定下的",
       "user": "你添加的"
     },
     "originHint": {
@@ -523,6 +527,7 @@
       "extracted": "从配置文件里直接读出来，已生效",
       "carma": "AI 推断的，接受后才交给 agent",
       "discussion": "来自讨论，接受后才交给 agent",
+      "meeting": "你批准过的，已生效",
       "user": "手写的"
     },
     "repoEmpty": "仓库里还没有 CLAUDE.md、AGENTS.md 或 .claude/rules。导出后，规则会出现在这里，Claude Code 也能读到。",
@@ -631,16 +636,68 @@
       "actual": "原始大小"
     }
   },
+  "meetings": {
+    "title": "会议 · {{project}}",
+    "hint": "贴上会议记录，AI 挑出定下的事，你逐条同意或不同意。批准后会保存下来，agent 以后照着做。",
+    "add": "添加会议记录",
+    "list": "会议列表",
+    "untitled": "会议",
+    "form": {
+      "notes": "会议记录或逐字稿",
+      "placeholder": "把会上说的或记下的内容贴在这里…",
+      "hint": "这些内容会发给你连接的 AI。不该发出去的请先删掉。",
+      "title": "标题（可不填）",
+      "read": "挑出决定"
+    },
+    "status": {
+      "reading": "正在读",
+      "ready": "待批准",
+      "failed": "失败",
+      "approved": "已批准"
+    },
+    "kind": {
+      "decision": "决定",
+      "action": "待办",
+      "question": "还没定的问题"
+    },
+    "reading": "正在读会议记录…",
+    "yes": "同意",
+    "no": "不同意",
+    "leaveOut": "去掉",
+    "putBack": "放回来",
+    "edit": "改一下说法",
+    "standing": "设为规则：agent 以后都要遵守",
+    "isRule": "项目规则",
+    "notQuoted": "在会议记录里没找到它依据的原话，同意之前请核对。",
+    "nothing": "在这份记录里没有找到要保存的内容。",
+    "readAgain": "再读一次",
+    "approve": "批准并保存",
+    "unanswered": "还有 {{count}} 条决定等你回答。",
+    "unanswered_other": "还有 {{count}} 条决定等你回答。",
+    "nothingKept": "没有留下要保存的内容。",
+    "willRule": "会存到 Artifacts，其中 {{count}} 条决定成为项目规则。",
+    "willRule_other": "会存到 Artifacts，其中 {{count}} 条决定成为项目规则。",
+    "willKeep": "会存到 Artifacts，没有决定成为规则。",
+    "approved": "已批准，并存到 Artifacts。规则可以在 Rules 页面修改。",
+    "openArtifacts": "打开 Artifacts",
+    "startTask": "开始任务",
+    "taskPrompt": "{{text}}\n\n（来自会议“{{title}}”）",
+    "notes": "会议记录原文",
+    "delete": "删除",
+    "deleteAsk": "删除这份记录和挑出来的内容？删了就找不回来。",
+    "deleteApproved": "删除这份记录？删了就找不回来。由它生成的规则和 artifact 会保留。"
+  },
   "artifacts": {
     "title": "Artifacts · {{project}}",
-    "hint": "这个项目的任务写出来的东西：计划、回答、文档、SQL。代码不在这里，在各任务的改动里。",
+    "hint": "这个项目的任务写出来的东西：计划、回答、文档、SQL，还有你批准的会议。代码不在这里，在各任务的改动里。",
     "filter": "按类型筛选",
     "all": "全部",
     "kind": {
       "plan": "计划",
       "answer": "回答",
       "document": "文档",
-      "query": "SQL"
+      "query": "SQL",
+      "meeting": "会议"
     },
     "by": "{{agent}} 写的",
     "list": "产物列表",

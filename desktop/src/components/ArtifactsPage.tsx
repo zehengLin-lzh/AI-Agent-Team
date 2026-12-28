@@ -8,7 +8,7 @@ import { COLUMN, FilterChip, PageHead, Problem, relativeTime, useLoaded } from "
 import { Prose } from "./Timeline";
 import { Button } from "./ui";
 
-const KINDS: readonly ArtifactKind[] = ["plan", "answer", "document", "query"];
+const KINDS: readonly ArtifactKind[] = ["plan", "answer", "document", "query", "meeting"];
 
 /** One artifact, read in full: fetched when it is picked, since the list carries no content. */
 function Reader({ project, summary }: { project: Project; summary: ArtifactSummary }) {

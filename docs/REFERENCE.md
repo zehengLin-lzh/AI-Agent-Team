@@ -320,7 +320,7 @@ The defaults are in [Supported Providers](#supported-providers). For harder work
 
 A folder you work in is a project. A task started anywhere inside a git repository joins the project of that repository; a plain folder is a project of its own. What a project keeps is stored in `data/projects.db`, never in your repository.
 
-**Rules** are what the agents are told about working in the project. They come from five places:
+**Rules** are what the agents are told about working in the project. They come from six places:
 
 | From | Starts as | Example |
 |---|---|---|
@@ -328,6 +328,7 @@ A folder you work in is a project. A task started anywhere inside a git reposito
 | The project's configuration, read when it is added (no model, under a second) | active | "Run the tests with `uv run pytest`", "Do not edit `uv.lock` by hand" |
 | Analysis, written by the model | suggested | "Round money once, at the end of checkout" |
 | A discussion, when you state a standing rule in it | suggested | "Every new string goes through `t()`" |
+| A meeting you approved | active | "A refund over 500 needs a person's approval" |
 | You | active | anything |
 
 Rules read from configuration files are read again whenever the rules are listed and before each task, so they follow the files; a rule you reworded keeps your wording. A suggested rule does nothing until you accept it; removing one marks it ignored, so the next analysis does not suggest it again. Active rules are added to the instructions of the planner, executor and reviewer; a rule with `paths` is given only when the work touches matching files. Rules use at most about 1,200 tokens (400 with a local model), taken out of the allowance for project files rather than added to it. Each task reports which rules it carried in a `project_context` event. Export writes the active rules to `.claude/rules/agent-team.md` in your folder, uncommitted, for you to review.
@@ -335,6 +336,8 @@ Rules read from configuration files are read again whenever the rules are listed
 **Documents** are written on request (`POST /projects/{id}/analysis`, or "Understand this project" when importing): a brief, an overview, setup, development, modules, data flow and two Mermaid diagrams, plus suggested rules. They are written from the committed files (`HEAD`), not from what you are in the middle of editing, by the model you have configured. About ten model calls. What the model writes is checked against the files: a document naming a file that does not exist gets a warning, a diagram that is not a flowchart is dropped, and a suggested rule must point at files that exist. Documents are marked stale when `HEAD` moves on; refreshing is always a button, never automatic.
 
 **Artifacts** are what the project's tasks produced besides code: plans, answers from tasks that only answer, documents and queries.
+
+**Meetings** turn notes into decisions the agents keep to. Paste the notes or a transcript (up to 50,000 characters; they are sent to the model you have connected) and one model call picks out the decisions, the to-dos and the open questions, each with the words it rests on. The program looks those words up in the notes and says so when they are not there. You agree or disagree with every decision, and may reword it; only then can the meeting be approved. Approving saves the result among the Artifacts, and each agreed decision marked "make it a rule" becomes an active rule, given to the planner, executor and reviewer like any other. A to-do can be opened as a new task. A later decision does not switch off an earlier rule that says the opposite: do that on the Rules page. Deleting the notes leaves the rules and the artifact.
 
 **Discussions** are for talking work through before anyone writes code. One agent (Atlas) answers each message, having read the project's rules, brief and the files the message is about; it changes nothing. "Ask the team" runs one round of the brainstorming pipeline instead. Once it is clear what to build, the discussion carries a plan, and "Implement this plan" starts a coding task that builds that plan as it stands, skipping the planning stage.
 
@@ -352,6 +355,11 @@ Rules read from configuration files are read again whenever the rules are listed
 | POST | `/projects/{id}/rules/accept-all`, `/rules/export` | Accept every suggestion; write the rule file |
 | GET | `/projects/{id}/artifacts`, `/artifacts/{id}` | What tasks produced |
 | POST | `/projects/{id}/artifacts/{a}/build` | Build a plan a task stopped at, in a new coding task |
+| GET, POST | `/projects/{id}/meetings` | List; add `{notes, title}` and have the notes read |
+| GET, DELETE | `/projects/{id}/meetings/{m}` | One meeting (poll while `status` is `reading`); forget its notes |
+| PATCH | `/projects/{id}/meetings/{m}/items/{i}` | `{status: accepted\|rejected\|proposed, standing, text, who, due}` |
+| POST | `/projects/{id}/meetings/{m}/retry` | Read the notes again after a failure |
+| POST | `/projects/{id}/meetings/{m}/approve` | Keep it: an artifact, and rules. 409 while a decision has no answer |
 | POST | `/projects/{id}/discussions` | Start a discussion: `{content}` |
 | POST | `/discussions` | Start a chat that belongs to no project: `{content}` |
 | GET | `/discussions`, `/discussions/{id}` | Discussions and chats (a chat has `project_id: null`; poll while `pending`) |

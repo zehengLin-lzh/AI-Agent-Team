@@ -229,10 +229,14 @@ export interface Project {
     discussions: number;
     /** Active rules read from configuration files; absent on a backend that does not count them. */
     rules_extracted?: number;
+    /** Absent on a backend from before meetings. */
+    meetings?: number;
+    /** Meetings whose decisions wait for the user. */
+    meetings_ready?: number;
   };
 }
 
-export type RuleOrigin = "repo" | "extracted" | "carma" | "discussion" | "user";
+export type RuleOrigin = "repo" | "extracted" | "carma" | "discussion" | "meeting" | "user";
 export type RuleStatus = "active" | "proposed" | "off" | "ignored";
 
 export interface Rule {
@@ -265,7 +269,7 @@ export interface Rule {
   created_at: string;
 }
 
-export type ArtifactKind = "plan" | "answer" | "document" | "query";
+export type ArtifactKind = "plan" | "answer" | "document" | "query" | "meeting";
 
 export interface ArtifactSummary {
   id: string;
@@ -286,6 +290,42 @@ export interface ArtifactSummary {
 export interface Artifact extends ArtifactSummary {
   /** Markdown, or SQL for a query. */
   content: string;
+}
+
+export type MeetingKind = "decision" | "action" | "question";
+
+export interface MeetingItem {
+  id: string;
+  kind: MeetingKind;
+  text: string;
+  /** The words in the notes it rests on. */
+  quote: string;
+  /** Those words were found in the notes. */
+  quoted: boolean;
+  who: string;
+  /** By when, as the notes say it. */
+  due: string;
+  /** A decision that holds from now on: it becomes a rule when the meeting is approved. */
+  standing: boolean;
+  status: "proposed" | "accepted" | "rejected";
+  rule_id: string | null;
+}
+
+export interface MeetingSummary {
+  id: string;
+  project_id: string;
+  /** "" while the notes are read and no title was given. */
+  title: string;
+  created_at: string;
+  status: "reading" | "ready" | "failed" | "approved";
+}
+
+export interface Meeting extends MeetingSummary {
+  notes: string;
+  error: string | null;
+  summary: string;
+  items: MeetingItem[];
+  artifact_id: string | null;
 }
 
 export type DocGroup = "onboarding" | "architecture" | "context";

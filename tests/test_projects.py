@@ -161,6 +161,7 @@ class TestStore:
         store.add_message(d.id, "user", "How should search work?")
         assert store.counts("p1") == {
             "rules_active": 0, "rules_proposed": 1, "rules_extracted": 0, "artifacts": 1, "discussions": 1,
+            "meetings": 0, "meetings_ready": 0,
         }
 
         store.delete_project("p1")

@@ -348,9 +348,11 @@ function Group({
   );
 }
 
-const ORIGINS: readonly RuleOrigin[] = ["repo", "extracted", "carma", "discussion", "user"];
+const ORIGINS: readonly RuleOrigin[] = ["repo", "extracted", "carma", "discussion", "meeting", "user"];
 /** The origins whose rules start as suggestions. */
 const SUGGESTED: readonly RuleOrigin[] = ["carma", "discussion"];
+/** The origins whose rules are the user's own: written or approved by them, so theirs to reword and delete. */
+const YOURS: readonly RuleOrigin[] = ["meeting", "user"];
 type Filter = "all" | "active" | "proposed" | "ignored";
 
 /** Said on the Rules page while Carma Doc reads the project: its suggestions are on their way. */
@@ -562,9 +564,9 @@ export function RulesPage({ project }: { project: Project }) {
                         key={rule.id}
                         rule={rule}
                         onPatch={(body) => void quietly(patch(rule, body))}
-                        onEdit={rule.origin === "user" && rule.editable ? (changed) => patch(rule, changed) : undefined}
+                        onEdit={YOURS.includes(rule.origin) && rule.editable ? (changed) => patch(rule, changed) : undefined}
                         onDelete={
-                          rule.origin === "user"
+                          YOURS.includes(rule.origin)
                             ? () =>
                                 quietly(change(async () => {
                                   await api!.deleteRule(project.id, rule.id);

@@ -130,8 +130,8 @@ describe("a project in the list", () => {
   });
   afterEach(() => page.unmount());
 
-  it("has its three pages first, each saying what waits there", async () => {
-    expect([...page.host.querySelectorAll("[data-page]")].map((el) => el.getAttribute("data-page"))).toEqual(["rules", "docs", "artifacts"]);
+  it("has its four pages first, each saying what waits there", async () => {
+    expect([...page.host.querySelectorAll("[data-page]")].map((el) => el.getAttribute("data-page"))).toEqual(["rules", "docs", "meetings", "artifacts"]);
     expect(entry("rules").textContent).toContain("3 to accept");
     expect(entry("docs").textContent).toContain("Not written");
     expect(entry("artifacts").textContent).toContain("8");

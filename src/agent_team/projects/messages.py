@@ -57,6 +57,20 @@ ZH = {
     "The task this plan started is still running.": "这份计划启动的任务还在运行。",
     "Only a plan can be built.": "只有计划才能实现。",
     "This plan has been built already, or belongs to a discussion.": "这份计划已经实现过了，或者属于一个讨论。",
+    # meetings
+    "Paste the notes of the meeting first.": "请先贴上会议记录。",
+    "These notes have been read already.": "这份会议记录已经读过了。",
+    "Reading the notes was stopped.": "读取会议记录被中断了。",
+    "The AI's answer could not be read. Try again, or pick a stronger model.":
+        "没能读懂 AI 的回答。请重试，或换一个更强的模型。",
+    "This meeting is approved and can no longer be changed.": "这次会议已经批准，不能再改了。",
+    "The notes of this meeting have not been read yet.": "这次会议的记录还没有读完。",
+    "This cannot be empty.": "这里不能为空。",
+    "That is too long (at most {limit} characters).": "太长了（最多 {limit} 个字符）。",
+    "Only a decision can become a rule.": "只有决定才能成为规则。",
+    "Say yes or no to every decision first.": "请先对每条决定选择同意或不同意。",
+    "Nothing is left to keep from this meeting.": "这次会议没有留下要保存的内容。",
+    "Decided in the meeting “{title}”": "在会议“{title}”里定下的",
     # the request of a task that builds a kept plan
     "Build the plan: {title}": "实现计划：{title}",
     "The plan below is accepted: build it now and write the files. "

@@ -12,7 +12,7 @@ from pathlib import Path
 from agent_team.config import PROJECTS_DB_PATH
 from agent_team.projects.types import (
     ANALYSIS_ACTIVE, ORIGIN_ORDER, Analysis, AnalysisStatus, ArtifactRecord, Discussion, Docs,
-    Message, Project, Rule, RuleOrigin, RuleStatus,
+    ItemStatus, Meeting, MeetingItem, MeetingStatus, Message, Project, Rule, RuleOrigin, RuleStatus,
 )
 
 _SCHEMA = """
@@ -100,6 +100,19 @@ CREATE TABLE IF NOT EXISTS discussion_messages (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS discussion_messages_of ON discussion_messages (discussion_id, seq);
+CREATE TABLE IF NOT EXISTS meetings (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error TEXT,
+    summary TEXT NOT NULL DEFAULT '',
+    items TEXT NOT NULL DEFAULT '[]',
+    artifact_id TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS meetings_project ON meetings (project_id, created_at);
 """
 
 _PROJECT_FIELDS = {"name", "is_repo", "source", "git_url", "languages", "files", "docs_version",
@@ -113,6 +126,7 @@ _ADDED_COLUMNS = (
     ("projects", "run_tests", "TEXT NOT NULL DEFAULT ''"),
     ("discussion_messages", "usage", "TEXT"),
 )
+_MEETING_FIELDS = {"title", "status", "error", "summary", "items", "artifact_id"}
 _DISCUSSION_FIELDS = {"title", "pending", "pending_note", "error", "task_id", "plan", "conventions"}
 
 
@@ -217,7 +231,7 @@ class ProjectStore:
         )
         for table, column in (
             ("discussions", "project_id"), ("artifacts", "project_id"), ("docs", "project_id"),
-            ("rules", "project_id"), ("projects", "id"),
+            ("rules", "project_id"), ("meetings", "project_id"), ("projects", "id"),
         ):
             self.conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (project_id,))
         self.conn.commit()
@@ -237,6 +251,8 @@ class ProjectStore:
                                      " AND origin = 'extracted'"),
             "artifacts": count("SELECT COUNT(*) FROM artifacts WHERE project_id = ?"),
             "discussions": count("SELECT COUNT(*) FROM discussions WHERE project_id = ?"),
+            "meetings": count("SELECT COUNT(*) FROM meetings WHERE project_id = ?"),
+            "meetings_ready": count("SELECT COUNT(*) FROM meetings WHERE project_id = ? AND status = 'ready'"),
         }
 
     def _update(self, table: str, row_id: str, fields: dict) -> None:
@@ -388,6 +404,59 @@ class ProjectStore:
             (project_id,),
         )
         return [self._artifact(r) for r in rows]
+
+    # ── meetings ────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _meeting(row: sqlite3.Row) -> Meeting:
+        return Meeting(
+            id=row["id"], project_id=row["project_id"], title=row["title"], notes=row["notes"],
+            created_at=row["created_at"], status=MeetingStatus(row["status"]), error=row["error"],
+            summary=row["summary"], artifact_id=row["artifact_id"],
+            items=[MeetingItem(**{**item, "status": ItemStatus(item["status"])})
+                   for item in json.loads(row["items"])],
+        )
+
+    def add_meeting(self, project_id: str, title: str, notes: str) -> Meeting:
+        meeting = Meeting(id=new_id(), project_id=project_id, title=title, notes=notes, created_at=now())
+        self.conn.execute(
+            "INSERT INTO meetings (id, project_id, title, notes, status, created_at) VALUES (?,?,?,?,?,?)",
+            (meeting.id, project_id, title, notes, meeting.status.value, meeting.created_at),
+        )
+        self.conn.commit()
+        return meeting
+
+    def get_meeting(self, meeting_id: str) -> Meeting | None:
+        row = self.conn.execute("SELECT * FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
+        return self._meeting(row) if row else None
+
+    def list_meetings(self, project_id: str) -> list[Meeting]:
+        rows = self.conn.execute(
+            "SELECT * FROM meetings WHERE project_id = ? ORDER BY created_at DESC, rowid DESC", (project_id,),
+        )
+        return [self._meeting(r) for r in rows]
+
+    def update_meeting(self, meeting_id: str, **fields) -> None:
+        unknown = set(fields) - _MEETING_FIELDS
+        if unknown:
+            raise ValueError(f"Cannot update meeting fields: {sorted(unknown)}")
+        if "status" in fields:
+            fields["status"] = MeetingStatus(fields["status"]).value
+        if "items" in fields:
+            fields["items"] = json.dumps([item.to_dict() for item in fields["items"]])
+        self._update("meetings", meeting_id, fields)
+
+    def delete_meeting(self, meeting_id: str) -> None:
+        self.conn.execute("DELETE FROM meetings WHERE id = ?", (meeting_id,))
+        self.conn.commit()
+
+    def end_unread_meetings(self) -> None:
+        """Notes a previous process was still reading will not be read by it; say so."""
+        self.conn.execute(
+            "UPDATE meetings SET status = 'failed', error = 'The app was closed before the notes were read.'"
+            " WHERE status = 'reading'",
+        )
+        self.conn.commit()
 
     # ── discussions ─────────────────────────────────────────────────────
 

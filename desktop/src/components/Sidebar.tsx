@@ -1,5 +1,5 @@
 import {
-  BookOpen, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, MessageCircle, MessagesSquare, Package, Plus, ScrollText,
+  BookOpen, ChevronDown, ChevronRight, ClipboardList, Folder, FolderOpen, FolderPlus, MessageCircle, MessagesSquare, Package, Plus, ScrollText,
   SquarePen, Trash2,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -313,7 +313,7 @@ const rowClass = (current: boolean) =>
     current ? "bg-accent-wash shadow-[inset_2px_0_0_var(--accent)]" : "hover:bg-hover"
   }`;
 
-/** One of a project's three fixed pages: its rules, its docs, what its tasks produced. */
+/** One of a project's four fixed pages: its rules, its docs, its meetings, what its tasks produced. */
 function PageEntry({
   page,
   icon,
@@ -519,7 +519,7 @@ export function DiscussionRow({
 /** How many discussions a project shows before "show all". */
 const DISCUSSIONS_SHOWN = 5;
 
-/** Everything under a project's heading: its three pages, then its discussions, then its tasks. */
+/** Everything under a project's heading: its four pages, then its discussions, then its tasks. */
 function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Project; go: (act: () => void) => void }) {
   const { t } = useTranslation();
   const id = useId();
@@ -553,6 +553,15 @@ function ProjectBody({ group, project, go }: { group: ProjectGroup; project: Pro
         </PageEntry>
         <PageEntry page="docs" icon={<BookOpen size={13} aria-hidden />} current={onPage("docs")} onOpen={() => openPage("docs")}>
           <DocsState project={project} />
+        </PageEntry>
+        <PageEntry page="meetings" icon={<ClipboardList size={13} aria-hidden />} current={onPage("meetings")} onOpen={() => openPage("meetings")}>
+          {(counts.meetings_ready ?? 0) > 0 ? (
+            <span className="shrink-0 rounded-full border border-wait-line bg-wait-wash px-1.5 text-mini font-medium text-wait">
+              {t("project.toApprove", { count: counts.meetings_ready })}
+            </span>
+          ) : (
+            <span className="shrink-0 text-small text-ink-faint">{counts.meetings ?? 0}</span>
+          )}
         </PageEntry>
         <PageEntry page="artifacts" icon={<Package size={13} aria-hidden />} current={onPage("artifacts")} onOpen={() => openPage("artifacts")}>
           <span className="shrink-0 text-small text-ink-faint">{counts.artifacts}</span>

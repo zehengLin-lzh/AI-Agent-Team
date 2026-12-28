@@ -122,7 +122,8 @@ class TestProjects:
         assert project["name"] == "shop" and project["is_repo"] and project["source"] == "local"
         assert project["analysis"]["status"] == "none" and project["stale"] is False
         assert project["counts"] == {"rules_active": 1, "rules_proposed": 0, "rules_extracted": 1,
-                                     "artifacts": 0, "discussions": 0}
+                                     "artifacts": 0, "discussions": 0,
+                                     "meetings": 0, "meetings_ready": 0}
         assert project["files"] == 3 and project["languages"] == ["Python"]
 
         assert client.post("/projects", json={"path": str(repo)}).status_code == 200      # already there

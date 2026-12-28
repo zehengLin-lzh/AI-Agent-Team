@@ -338,6 +338,7 @@ const NOTES_REWORDED: [string, string][] = [
  * English sentences, like its notes. One this does not know is shown as it is.
  */
 const REFUSALS_ZH: [RegExp, (...found: string[]) => string][] = [
+  [/^The app was closed before the notes were read\.$/, () => "会议记录还没读完，应用就关了。"],
   [/^Folder not found: (.+)$/, (path) => `找不到文件夹：${path}`],
   [/^(.+) is a Git repository, but Git is not installed on this computer\. /,
     (path) => `${path} 是 Git 仓库，但这台电脑上没有安装 Git。请先安装（Mac 上在「终端」里运行 xcode-select --install）。`],

@@ -8,6 +8,9 @@ import type {
   Discussion,
   DiscussionSummary,
   KeyStatus,
+  Meeting,
+  MeetingItem,
+  MeetingSummary,
   KeyVerdict,
   Meta,
   ModelInfo,
@@ -59,6 +62,9 @@ export interface RulePatch {
   paths?: string[];
   detail?: string;
 }
+
+/** The user's answer to something found in a meeting's notes, or other words for it. */
+export type MeetingItemPatch = Partial<Pick<MeetingItem, "status" | "standing" | "text" | "who" | "due">>;
 
 export class ApiClient {
   constructor(private backend: Backend) {}
@@ -168,6 +174,22 @@ export class ApiClient {
   /** Build a plan that a task stopped at, in a new task. */
   buildPlan = (project: string, id: string) =>
     this.request<Task>("POST", `/projects/${project}/artifacts/${id}/build`);
+
+  // Meetings
+  meetings = async (project: string) =>
+    (await this.request<{ meetings: MeetingSummary[] }>("GET", `/projects/${project}/meetings`)).meetings;
+  meeting = (project: string, id: string) => this.request<Meeting>("GET", `/projects/${project}/meetings/${id}`);
+  /** Keep a meeting's notes; they are read in the background. */
+  addMeeting = (project: string, notes: string, title = "") =>
+    this.request<Meeting>("POST", `/projects/${project}/meetings`, { notes, title });
+  patchMeetingItem = (project: string, id: string, item: string, patch: MeetingItemPatch) =>
+    this.request<Meeting>("PATCH", `/projects/${project}/meetings/${id}/items/${item}`, patch);
+  retryMeeting = (project: string, id: string) =>
+    this.request<Meeting>("POST", `/projects/${project}/meetings/${id}/retry`);
+  approveMeeting = (project: string, id: string) =>
+    this.request<Meeting>("POST", `/projects/${project}/meetings/${id}/approve`);
+  deleteMeeting = (project: string, id: string) =>
+    this.request<null>("DELETE", `/projects/${project}/meetings/${id}`);
 
   // Discussions
   listDiscussions = async () =>

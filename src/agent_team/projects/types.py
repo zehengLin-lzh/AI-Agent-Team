@@ -25,6 +25,7 @@ class RuleOrigin(str, Enum):
     EXTRACTED = "extracted"      # read literally from the project's configuration
     CARMA = "carma"              # inferred while writing the project's documents
     DISCUSSION = "discussion"    # agreed in a discussion
+    MEETING = "meeting"          # decided in a meeting, and approved by the user
     USER = "user"                # typed by the user
 
 
@@ -111,7 +112,7 @@ class Rule:
         return d
 
 
-ARTIFACT_KINDS = ("plan", "answer", "document", "query")
+ARTIFACT_KINDS = ("plan", "answer", "document", "query", "meeting")
 
 
 @dataclass
@@ -200,8 +201,64 @@ class Discussion:
         }
 
 
+class MeetingStatus(str, Enum):
+    READING = "reading"          # its notes are being read
+    READY = "ready"              # waits for the user to go through it
+    FAILED = "failed"
+    APPROVED = "approved"        # kept as an artifact, its lasting decisions as rules
+
+
+class ItemStatus(str, Enum):
+    PROPOSED = "proposed"        # a decision the user has not answered yet
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
+@dataclass
+class MeetingItem:
+    id: str
+    kind: str                    # decision | action | question
+    text: str
+    quote: str = ""              # the words in the notes it rests on
+    quoted: bool = False         # those words were found in the notes
+    who: str = ""
+    due: str = ""                # as the notes say it
+    standing: bool = False       # a decision that holds from now on: it becomes a rule
+    status: ItemStatus = ItemStatus.PROPOSED
+    rule_id: str | None = None   # the rule it became
+
+    def to_dict(self) -> dict:
+        return {**asdict(self), "status": self.status.value}
+
+
+@dataclass
+class Meeting:
+    id: str
+    project_id: str
+    title: str
+    notes: str
+    created_at: str
+    status: MeetingStatus = MeetingStatus.READING
+    error: str | None = None
+    summary: str = ""
+    items: list[MeetingItem] = field(default_factory=list)
+    artifact_id: str | None = None
+
+    def overview(self) -> dict:
+        return {
+            "id": self.id, "project_id": self.project_id, "title": self.title,
+            "created_at": self.created_at, "status": self.status.value,
+        }
+
+    def to_dict(self) -> dict:
+        return {
+            **self.overview(), "notes": self.notes, "error": self.error, "summary": self.summary,
+            "items": [i.to_dict() for i in self.items], "artifact_id": self.artifact_id,
+        }
+
+
 class ProjectNotFoundError(KeyError):
-    """No project, rule, artifact or discussion with that id."""
+    """No project, rule, artifact, discussion or meeting with that id."""
 
 
 class _Worded:

@@ -15,6 +15,13 @@
     GET    /projects/{id}/artifacts          what its tasks produced
     GET    /projects/{id}/artifacts/{a}
     POST   /projects/{id}/artifacts/{a}/build   build a plan a task stopped at, in a new task
+    POST   /projects/{id}/meetings           keep a meeting's notes, and have them read
+    GET    /projects/{id}/meetings           list
+    GET    /projects/{id}/meetings/{m}       one (poll while its notes are read)
+    PATCH  /projects/{id}/meetings/{m}/items/{i}   say yes or no to an item, or reword it
+    POST   /projects/{id}/meetings/{m}/retry       read the notes again after a failure
+    POST   /projects/{id}/meetings/{m}/approve     keep it: an artifact, and rules
+    DELETE /projects/{id}/meetings/{m}
     POST   /projects/{id}/discussions        start a discussion
     POST   /discussions                      start a chat that belongs to no project
     GET    /discussions                      every discussion and chat
@@ -88,6 +95,21 @@ class AcceptAllRequest(BaseModel):
 class MessageRequest(BaseModel):
     content: str = ""
     team: bool = False
+
+
+class MeetingRequest(BaseModel):
+    notes: str = ""
+    title: str = ""
+
+
+class ItemChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["proposed", "accepted", "rejected"] | None = None
+    standing: StrictBool | None = None
+    text: str | None = None
+    who: str | None = None
+    due: str | None = None
 
 
 class ImplementRequest(BaseModel):
@@ -311,6 +333,76 @@ async def get_artifact(project_id: str, artifact_id: str,
                        projects: ProjectService = Depends(get_projects)):
     try:
         return projects.artifact(project_id, artifact_id).to_dict()
+    except _HANDLED as exc:
+        raise _fail(exc)
+
+
+# ── meetings ────────────────────────────────────────────────────────────
+
+
+@router.post("/{project_id}/meetings", status_code=201)
+async def add_meeting(project_id: str, body: MeetingRequest,
+                      projects: ProjectService = Depends(get_projects)):
+    if len(body.notes) > MAX_INPUT_LENGTH:
+        raise HTTPException(status_code=422, detail=worded(
+            "That is too long (at most {limit} characters).", limit=MAX_INPUT_LENGTH))
+    notes, title = sanitize_text(body.notes), sanitize_text(body.title)
+    _sound(notes, title)
+    try:
+        return projects.meetings.add(project_id, notes, title).to_dict()
+    except _HANDLED as exc:
+        raise _fail(exc)
+
+
+@router.get("/{project_id}/meetings")
+async def list_meetings(project_id: str, projects: ProjectService = Depends(get_projects)):
+    try:
+        return {"meetings": [m.overview() for m in projects.meetings.list(project_id)]}
+    except _HANDLED as exc:
+        raise _fail(exc)
+
+
+@router.get("/{project_id}/meetings/{meeting_id}")
+async def get_meeting(project_id: str, meeting_id: str, projects: ProjectService = Depends(get_projects)):
+    try:
+        return projects.meetings.get(project_id, meeting_id).to_dict()
+    except _HANDLED as exc:
+        raise _fail(exc)
+
+
+@router.patch("/{project_id}/meetings/{meeting_id}/items/{item_id}")
+async def change_meeting_item(project_id: str, meeting_id: str, item_id: str, body: ItemChange,
+                              projects: ProjectService = Depends(get_projects)):
+    _sound(body.text, body.who, body.due)
+    try:
+        return projects.meetings.change_item(project_id, meeting_id, item_id, **body.model_dump()).to_dict()
+    except _HANDLED as exc:
+        raise _fail(exc)
+
+
+@router.post("/{project_id}/meetings/{meeting_id}/retry", status_code=202)
+async def read_meeting_again(project_id: str, meeting_id: str,
+                             projects: ProjectService = Depends(get_projects)):
+    try:
+        return projects.meetings.read_again(project_id, meeting_id).to_dict()
+    except _HANDLED as exc:
+        raise _fail(exc)
+
+
+@router.post("/{project_id}/meetings/{meeting_id}/approve")
+async def approve_meeting(project_id: str, meeting_id: str,
+                          projects: ProjectService = Depends(get_projects)):
+    try:
+        return projects.meetings.approve(project_id, meeting_id).to_dict()
+    except _HANDLED as exc:
+        raise _fail(exc)
+
+
+@router.delete("/{project_id}/meetings/{meeting_id}", status_code=204)
+async def delete_meeting(project_id: str, meeting_id: str,
+                         projects: ProjectService = Depends(get_projects)):
+    try:
+        projects.meetings.delete(project_id, meeting_id)
     except _HANDLED as exc:
         raise _fail(exc)
 

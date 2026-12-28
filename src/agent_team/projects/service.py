@@ -23,6 +23,7 @@ from agent_team.llm.base import TokenStats, count_usage
 from agent_team.projects import discussions as talk
 from agent_team.projects.analysis import TOTAL_STEPS, WORDS, AnalysisResult, analyse_commit
 from agent_team.projects.context import LOCAL_PROVIDERS, ProjectContext
+from agent_team.projects.meetings import Meetings
 from agent_team.projects.messages import say
 from agent_team.projects.rules import extract_rules, list_files, overview, read_rule_files
 from agent_team.projects.store import ProjectStore, new_id, now
@@ -120,6 +121,10 @@ class ProjectService:
         # One analysis at a time: each is a dozen model calls.
         self._analysis_turn = asyncio.Lock()
         self._read_at: dict[str, float] = {}            # project id -> when its files were last read
+        self.meetings = Meetings(self)
+
+    async def ask_model(self, system: str, messages: list[dict], temperature: float) -> str:
+        return await self._llm(system, messages, temperature)
 
     # ── projects ────────────────────────────────────────────────────────
 
@@ -350,7 +355,7 @@ class ProjectService:
                                     reason=_without_secret(" ".join(lines[-2:])) or "unknown error")
 
     async def delete(self, project_id: str, discard: bool = False) -> None:
-        """Take a project off the list, with its tasks, discussions, rules, docs and artifacts.
+        """Take a project off the list, with its tasks, discussions, meetings, rules, docs and artifacts.
 
         Its folder is not touched. Changes nobody has merged are first saved
         on their task's branch there; if that cannot be done the project
@@ -367,6 +372,7 @@ class ProjectService:
         for job in jobs:
             if job:
                 job.cancel()
+        self.meetings.forget_project(project_id)
         if self.tasks:
             self.store.forget_tasks(self.tasks.forget_project(project_id))
         self.store.delete_project(project_id)
@@ -958,6 +964,7 @@ class ProjectService:
         """Put right what a previous process left behind. Call once at startup."""
         self.store.interrupt_analyses()
         self.store.end_pending_discussions()
+        self.store.end_unread_meetings()
         if self.tasks is None:
             return
         # Tasks from before projects existed: give each the project of its folder.
@@ -970,7 +977,7 @@ class ProjectService:
                 self.tasks.store.update_task(task.id, project_id=project.id)
 
     async def shutdown(self) -> None:
-        running = [*self._jobs.values(), *self._replies.values()]
+        running = [*self._jobs.values(), *self._replies.values(), *self.meetings.readings.values()]
         for job in running:
             job.cancel()
         if running:
