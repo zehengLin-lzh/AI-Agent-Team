@@ -1,5 +1,5 @@
-# Builds the app for Intel Macs on an Intel Mac, opens it there once, and
-# offers the .dmg with the install guides as a zip on the run's page.
+# Builds the app for Intel Macs, offers the .dmg with the install guides as a
+# zip on the run's page, and opens the app once on Intel Macs.
 name: Intel app
 
 on:
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +31,28 @@ jobs:
           cp desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/Carma_*_x64.dmg out/
           cp docs/INSTALL.md docs/INSTALL.zh.md out/
           (cd out && shasum -a 256 *.dmg)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Carma-Intel
+          path: out/
+          if-no-files-found: error
+
+  # Waits for one of GitHub's few Intel Macs; the zip above is there before it.
+  open:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-15-intel, macos-26-intel]   # the first runs it through Rosetta
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Carma-Intel
+          path: out
+      - run: uname -m; sw_vers
 
       - name: Install it from the .dmg and open it
         run: |
@@ -62,11 +84,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: check
+          name: screen-${{ matrix.mac }}
           path: screen.png
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Carma-Intel
-          path: out/
-          if-no-files-found: error
