@@ -1,0 +1,72 @@
+# Builds the app for Intel Macs on an Intel Mac, opens it there once, and
+# offers the .dmg with the install guides as a zip on the run's page.
+name: Intel app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/intel-app.yml", "desktop/scripts/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm --prefix desktop ci
+      - run: npm --prefix desktop run bundle:intel
+
+      - name: Gather the zip's contents
+        run: |
+          mkdir out
+          cp desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/Carma_*_x64.dmg out/
+          cp docs/INSTALL.md docs/INSTALL.zh.md out/
+          (cd out && shasum -a 256 *.dmg)
+
+      - name: Install it from the .dmg and open it
+        run: |
+          hdiutil attach out/*.dmg -mountpoint /tmp/dmg -nobrowse -quiet
+          cp -R /tmp/dmg/Carma.app /Applications/
+          hdiutil detach /tmp/dmg -quiet
+          for program in /Applications/Carma.app/Contents/MacOS/* $(find /Applications/Carma.app -name uv -o -name uvx); do
+            echo "$program: $(lipo -archs "$program")"
+            [ "$(lipo -archs "$program")" = x86_64 ]
+          done
+          codesign --verify --deep --strict /Applications/Carma.app
+          open /Applications/Carma.app
+          log="$HOME/Library/Logs/dev.matagent.desktop/backend.log"
+          for _ in $(seq 120); do
+            grep -q "Application startup complete" "$log" 2>/dev/null && ready=1 && break
+            sleep 2
+          done
+          sleep 8
+          screencapture -x screen.png || true
+          tail -n 40 "$log" || true
+          pgrep -fl Carma
+          [ "${ready:-}" = 1 ]
+          port=$(sed -nE 's/.*running on http:\/\/127\.0\.0\.1:([0-9]+).*/\1/p' "$log" | tail -1)
+          # Without the app's token the backend has to answer, and to refuse.
+          code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/tasks")
+          echo "backend on port $port answered $code"
+          [ "$code" = 401 ]
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check
+          path: screen.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Carma-Intel
+          path: out/
+          if-no-files-found: error
