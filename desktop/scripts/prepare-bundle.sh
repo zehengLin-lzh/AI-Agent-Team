@@ -40,7 +40,7 @@ BIN="$OUT/bin"
 # Names the kind of Mac too: a uv for the other kind would not run there.
 WANTED="$UV_VERSION $UV_TARGET"
 if [[ ! -x "$BIN/uv" || "$(cat "$BIN/.version" 2>/dev/null)" != "$WANTED" ]]; then
-  echo "Downloading uv $UV_VERSION for $UV_TARGET…"
+  echo "Downloading uv ${UV_VERSION} for ${UV_TARGET}..."
   TMP="$(mktemp -d)"
   trap 'rm -rf "$TMP"' EXIT
   curl -fsSL --retry 3 -o "$TMP/uv.tar.gz" \
