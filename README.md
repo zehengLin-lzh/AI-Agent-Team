@@ -14,7 +14,7 @@ A desktop app for the Mac in which a team of AI agents plans, writes and reviews
 
 ## Install
 
-You need a Mac with Apple silicon. Someone gives you the `.dmg`, or you build it with [Node.js 20+](https://nodejs.org), [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/):
+You need a Mac. Someone gives you the `.dmg`, or you build it with [Node.js 20+](https://nodejs.org), [Rust](https://rustup.rs) and [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/zehengLin-lzh/AI-Agent-Team.git

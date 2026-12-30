@@ -1,10 +1,13 @@
 # Installing Carma (Mac)
 
-For Apple-silicon Macs (M1 and later) on macOS 12 or newer.
+For Macs on macOS 12 or newer. There are two files, and only the one for your Mac opens. Apple menu → **About This Mac** says which you have:
+
+- **Chip: Apple M1** or later: `Carma_x.y.z_aarch64.dmg`
+- **Processor: Intel**: `Carma_x.y.z_x64.dmg`
 
 ## 1. Install
 
-1. Double-click `Carma_x.y.z_aarch64.dmg`.
+1. Double-click the `.dmg` file for your Mac.
 2. Drag **Carma** onto the **Applications** folder.
 
 If you had "Mat Agent Team": Carma is its new name. Move the old app to the Trash once Carma is installed; your tasks and settings stay.

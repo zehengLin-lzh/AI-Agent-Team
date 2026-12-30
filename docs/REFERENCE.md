@@ -45,13 +45,21 @@ npm --prefix desktop run tauri build
 
 The app lands in `desktop/src-tauri/target/release/bundle/macos/`. It starts the backend itself when it opens and stops it when it quits, so there is nothing else to run. It is unsigned and uses this checkout and `uv`; set `AGENT_TEAM_HOME` if you move the checkout. If the backend fails to start, the window shows the reason; the full output is in `~/Library/Logs/dev.matagent.desktop/backend.log`. `npm --prefix desktop run tauri dev` runs the app with hot reload.
 
-**An app you can give to someone else** (Apple-silicon Macs):
+**An app you can give to someone else** (Macs of the same kind as yours; see below for Intel):
 
 ```bash
 npm --prefix desktop run bundle
 ```
 
 This makes `desktop/src-tauri/target/release/bundle/dmg/Carma_<version>_aarch64.dmg` (about 22 MB). That app carries the backend and its own `uv`, so the other person needs neither this repository nor Python. The program is built without the paths of the machine that made it, so your home folder and user name do not travel with it. The first time it opens it downloads Python and the libraries (a minute or two, needs the internet); after that it opens in a second or two. Everything it writes (API keys, `mcp.json`, databases, the Python environment) goes to `~/Library/Application Support/dev.matagent.desktop/`, never into the app. They still need an API key or a running Ollama; the app says so until one is there. The app is not signed by Apple, so macOS asks before the first open: see [docs/INSTALL.md](INSTALL.md) ([中文](INSTALL.zh.md)). Updating means installing a newer dmg over the old app; the data stays.
+
+**For an Intel Mac**, built on an Apple-silicon one:
+
+```bash
+npm --prefix desktop run bundle:intel
+```
+
+This makes `desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/Carma_<version>_x64.dmg`. An Apple-silicon app does not open on an Intel Mac, so give each person the file for theirs: `aarch64` for Apple silicon, `x64` for Intel. Rust has to come from [rustup](https://rustup.rs), which adds the Intel target the first time.
 
 A bundled app opened from `bin/mat-agent-desktop` still runs this checkout with your own keys and data, because the script sets `AGENT_TEAM_HOME`.
 

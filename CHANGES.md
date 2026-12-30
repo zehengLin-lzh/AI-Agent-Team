@@ -6,6 +6,10 @@
 
 ### Added
 
+- **An app for Intel Macs** (30 December). `npm --prefix desktop run
+  bundle:intel` makes a second `.dmg`, on an Apple-silicon Mac too. The
+  existing one only opens on Apple silicon.
+
 - **A project can be removed from Carma** (27 December). Right-click its name
   in the list. Its tasks, discussions, rules, docs and artifacts go; the
   folder on the computer is not touched. Changes that were not merged are

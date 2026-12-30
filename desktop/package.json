@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
-    "bundle": "bash scripts/prepare-bundle.sh && bash scripts/build-bundle.sh"
+    "bundle": "bash scripts/prepare-bundle.sh && bash scripts/build-bundle.sh",
+    "bundle:intel": "rustup target add x86_64-apple-darwin && bash scripts/prepare-bundle.sh x86_64 && bash scripts/build-bundle.sh --target x86_64-apple-darwin"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

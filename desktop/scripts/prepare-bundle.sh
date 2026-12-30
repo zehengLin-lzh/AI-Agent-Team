@@ -2,28 +2,45 @@
 # Gather what the distributable app carries besides the UI:
 #   src-tauri/bundle/backend/  the Python backend (tracked files only)
 #   src-tauri/bundle/bin/      uv and uvx, which install and run it
-# Run by `npm run bundle`. Both folders are git-ignored.
+# Run by `npm run bundle` for the kind of Mac it runs on, and by
+# `npm run bundle:intel`, which names the other kind: prepare-bundle.sh x86_64.
+# Both folders are git-ignored.
 
 set -euo pipefail
 
 UV_VERSION="0.10.7"
-# From the release's own uv-aarch64-apple-darwin.tar.gz.sha256.
-UV_SHA256="1eb4dcc5e0fc8669fa0b33cf1151b64ba3b8c26b60dceff4f7a686129e2af22b"
-UV_TARGET="aarch64-apple-darwin"
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "The app can only be bundled on a Mac (this is $(uname -s))." >&2
+  exit 1
+fi
+
+# The checksums are from the release's own uv-<target>.tar.gz.sha256 files.
+case "${1:-$(uname -m)}" in
+  arm64)
+    UV_TARGET="aarch64-apple-darwin"
+    UV_SHA256="1eb4dcc5e0fc8669fa0b33cf1151b64ba3b8c26b60dceff4f7a686129e2af22b"
+    ;;
+  x86_64)
+    UV_TARGET="x86_64-apple-darwin"
+    UV_SHA256="4fed9d4f4608fb3850db714ee37244436f850a2b6e485bc510795679c2d08866"
+    ;;
+  *)
+    echo "No bundle for '${1:-$(uname -m)}': use arm64 or x86_64." >&2
+    exit 1
+    ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 OUT="$HERE/../src-tauri/bundle"
 
-if [[ "$(uname -s)-$(uname -m)" != "Darwin-arm64" ]]; then
-  echo "The bundled app is built for Apple-silicon Macs only (this is $(uname -s) $(uname -m))." >&2
-  exit 1
-fi
-
 # ── uv ──────────────────────────────────────────────────────────────────────
 BIN="$OUT/bin"
-if [[ ! -x "$BIN/uv" || "$(cat "$BIN/.version" 2>/dev/null)" != "$UV_VERSION" ]]; then
-  echo "Downloading uv $UV_VERSION…"
+# Names the kind of Mac too: a uv for the other kind would not run there.
+WANTED="$UV_VERSION $UV_TARGET"
+if [[ ! -x "$BIN/uv" || "$(cat "$BIN/.version" 2>/dev/null)" != "$WANTED" ]]; then
+  echo "Downloading uv $UV_VERSION for $UV_TARGET…"
   TMP="$(mktemp -d)"
   trap 'rm -rf "$TMP"' EXIT
   curl -fsSL --retry 3 -o "$TMP/uv.tar.gz" \
@@ -40,7 +57,7 @@ if [[ ! -x "$BIN/uv" || "$(cat "$BIN/.version" 2>/dev/null)" != "$UV_VERSION" ]]
   mkdir -p "$BIN"
   cp "$TMP/uv-$UV_TARGET/uv" "$TMP/uv-$UV_TARGET/uvx" "$BIN/"
   chmod 755 "$BIN/uv" "$BIN/uvx"
-  echo "$UV_VERSION" > "$BIN/.version"
+  echo "$WANTED" > "$BIN/.version"
 fi
 
 # ── backend ─────────────────────────────────────────────────────────────────

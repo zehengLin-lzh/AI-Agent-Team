@@ -1,10 +1,13 @@
 # 安装 Carma（Mac）
 
-适用于 Apple 芯片的 Mac（M1 及以后），macOS 12 或更新。
+适用于 macOS 12 或更新的 Mac。安装文件有两个，只有对应你电脑的那个能打开。点左上角苹果菜单 → **关于本机** 就能看到是哪种：
+
+- **芯片：Apple M1** 或更新：`Carma_x.y.z_aarch64.dmg`
+- **处理器：Intel**：`Carma_x.y.z_x64.dmg`
 
 ## 1. 安装
 
-1. 双击 `Carma_x.y.z_aarch64.dmg`。
+1. 双击对应你电脑的那个 `.dmg` 文件。
 2. 把 **Carma** 拖到 **应用程序** 文件夹。
 
 以前装过「Mat Agent Team」的话：Carma 就是它的新名字。装好后把旧的那个拖进废纸篓，任务和设置都会保留。
